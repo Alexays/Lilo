@@ -59,10 +59,10 @@ No mounted subscribers, host dispatch or rendering.
 
 ## Regular spaces
 
-Restore only the saved regular space's selected page, falling back to the first regular space. Reject other profiles and private creation until isolated. Switching reuses the slot and acknowledges pager tokens even on reselection. Ignore stale switch and close commands. The graphical journey covers creation and switching, excluding editor and gestures.
+Restore only the saved regular space's selected page, falling back to the first regular space. Reject other profiles and private creation until isolated. Switching reuses the slot and acknowledges pager tokens even on reselection. Ignore stale switch and close commands. The graphical journey covers creation and switching. Settings can edit inactive regular spaces without switching. Test 2d1ceb6ec (+63) reproduced a missing spaceUpdated event and checks persisted name, theme and archive delay. make core-test passed 141 tests and offscreen relaunch. Editor gestures remain unverified. Editing spaces in use by another window is still blocked.
 The core-channel moveSpace command reuses the restore order, writes changed positions only and keeps the selected space. Test 5bfa53d1a (+66) failed at the missing route. Private, stale and redundant moves emit nothing. Oversized indices clamp to the end. Test 7186e6958 (−1) then caught the selection changing from 1 to 4 after a reorder and reopen without a saved preference. 9fe9a1360 (−5) saves the initial fallback once so ordering cannot change it.
 
-Deletion tests 2bbfd0343 (+39), 62d8593c2 (−1) reproduced retained pages offscreen. 70d5e7abd (+47) covers other windows, private spaces and the last regular space. 1f055e257 (+114) removes histories and releases forgotten pages after switching. Background removal keeps the mounted page. Check deletion during interrupted writes before migration.
+952bcc9b0 (−3) routes deletion. Tests 2bbfd0343 (+39), 62d8593c2 (−1) reproduced retained pages offscreen. 70d5e7abd (+47) covers other windows, private spaces and the last regular space. 1f055e257 (+114) removes histories and releases forgotten pages after switching. Background removal keeps the mounted page. Check deletion during interrupted writes before migration.
 
 ### Folder moves between spaces
 

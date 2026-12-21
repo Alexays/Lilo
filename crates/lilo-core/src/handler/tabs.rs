@@ -463,10 +463,7 @@ pub(super) fn space_fields(out: &mut Vec<u8>, id: Id, profile: Option<Id>, props
         ("colorMode", &props.color_mode),
         ("material", &props.material),
     ] {
-        out.push(b',');
-        json::string(out, key);
-        out.push(b':');
-        json::string(out, value);
+        super::sidebar::string_field(out, key, value);
     }
     out.extend_from_slice(br#","isPrivate":"#);
     out.extend_from_slice(if props.private { b"true" } else { b"false" });
@@ -763,7 +760,7 @@ pub(super) fn sidebar_action(
     out: &mut Vec<u8>,
     now: i64,
 ) -> io::Result<()> {
-    let Some(space) = window.and_then(|w| tabs.shown_space(w)) else {
+    let Some((window, space)) = window.zip(window.and_then(|w| tabs.shown_space(w))) else {
         return Ok(());
     };
     let here = |id| tabs.node(id).filter(|n| n.space == space);
@@ -797,13 +794,14 @@ pub(super) fn sidebar_action(
             space_list(out, tabs, ids, Some(super::spaces::PROFILE));
             out.push(b'}');
         }
-        ("updateSpace", _) if id_of(payload, "id") == Some(space) => {
-            let Some(current) = tabs.space(space) else {
+        ("updateSpace", _) => {
+            let space = required(payload, "id")?;
+            let Some((_, current)) = super::spaces::editable(tabs, window, space) else {
                 return Ok(());
             };
-            let mut props = current.props.clone();
+            let mut props = current.clone();
             super::app::update_props(&mut props, payload);
-            if current.props != props {
+            if *current != props {
                 props.modified_at = now;
                 out.extend_from_slice(br#"{"event":"spaceUpdated","#);
                 space_fields(out, space, Some(super::spaces::PROFILE), &props);

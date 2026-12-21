@@ -124,7 +124,7 @@ pub(super) fn home_title(tab: &Tab, section: Section) -> Option<String> {
     )
 }
 
-fn string_field(out: &mut Vec<u8>, key: &str, value: &str) {
+pub(super) fn string_field(out: &mut Vec<u8>, key: &str, value: &str) {
     out.push(b',');
     json::string(out, key);
     out.push(b':');

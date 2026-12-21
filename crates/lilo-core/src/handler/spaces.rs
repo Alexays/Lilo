@@ -1,7 +1,7 @@
 mod removal;
 use std::io;
 
-use lilo_store::tabs::{Field, Id, Section, Tab, Tabs};
+use lilo_store::tabs::{Field, Id, Section, SpaceProps, Tab, Tabs};
 use stitch_sdk::json::Value;
 
 use super::tabs::{format_id, ordered, parse_id, space_fields, space_list, write_id};
@@ -26,17 +26,31 @@ fn public(tabs: &Tabs, id: Id) -> bool {
     tabs.space(id).is_some_and(|s| !s.props.private)
 }
 
+pub(super) fn editable(tabs: &Tabs, window: u64, id: Id) -> Option<(Id, &SpaceProps)> {
+    let current = tabs.shown_space(window)?;
+    let props = &tabs.space(id)?.props;
+    if props.private || !public(tabs, current) || tabs.shown().any(|(w, s)| w != window && s == id)
+    {
+        return None;
+    }
+    Some((current, props))
+}
+
+fn select(tabs: &Tabs, preferred: Option<Id>, except: Option<Id>) -> Option<Id> {
+    if preferred != except && preferred.is_some_and(|id| public(tabs, id)) {
+        return preferred;
+    }
+    tabs.spaces()
+        .filter(|(id, s)| Some(*id) != except && !s.props.private)
+        .min_by_key(|(id, s)| (s.props.sort_order, *id))
+        .map(|(id, _)| id)
+}
+
 impl Core {
     pub fn restore_window(&self, window: u64) -> io::Result<String> {
         let saved = self.settings.get(LAST, |s| s.and_then(parse_id));
         let active = self.edit_tabs(|tabs, now| {
-            let existing = saved.filter(|id| public(tabs, *id)).or_else(|| {
-                tabs.spaces()
-                    .filter(|(_, s)| !s.props.private)
-                    .min_by_key(|(id, s)| (s.props.sort_order, *id))
-                    .map(|(id, _)| id)
-            });
-            let id = existing.unwrap_or_else(|| {
+            let id = select(tabs, saved, None).unwrap_or_else(|| {
                 let occupied = tabs.space(1).is_some() || tabs.node(1).is_some();
                 let id = if occupied { fresh(tabs) } else { 1 };
                 let mut props = new_props(&Value::Null, now);
