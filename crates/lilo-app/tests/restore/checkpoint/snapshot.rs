@@ -1,3 +1,4 @@
+mod downloads;
 mod find;
 mod permissions;
 use super::{Browser, Path, Result, WindowApp, fs};
@@ -6,18 +7,16 @@ use std::process::Command;
 pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let expected = std::env::var("LILO_TEST_DESTINATION")?;
     super::loaded(b, app, &expected, "Loaded");
-    let state = b.view().unwrap().state()?;
-    if std::env::var_os("LILO_TEST_MIXED").is_some() {
-        assert_eq!(state.history_count(), 1, "stale stack attached");
-        if expected == "/entry" {
-            find::check(b, app)?;
-        } else {
-            permissions::check(b, app)?;
-        }
-    } else {
-        super::navigation::check(b, app)?;
+    if std::env::var_os("LILO_TEST_MIXED").is_none() {
+        return super::navigation::check(b, app);
     }
-    Ok(())
+    assert_eq!(b.view().unwrap().state()?.history_count(), 1);
+    if expected == "/entry" {
+        find::check(b, app)?;
+        downloads::check(b, app)
+    } else {
+        permissions::check(b, app)
+    }
 }
 
 // The original process stays alive. Only the files on disk survive in each copy.
@@ -27,18 +26,18 @@ pub(super) fn check(
     previous_log: &[u8],
     previous_history: &[u8],
 ) -> Result<()> {
-    let current_log = fs::read(dir.join("tabs.log"))?;
-    let current_history = fs::read(dir.join(path))?;
-    assert_ne!(previous_history, current_history);
-    let (log, history) = (current_log.as_slice(), current_history.as_slice());
+    let log = fs::read(dir.join("tabs.log"))?;
+    let history = fs::read(dir.join(path))?;
+    assert_ne!(previous_history, history);
     for (name, log, history, expected) in [
-        ("old-history", log, previous_history, "/entry"),
-        ("old-log", previous_log, history, "/destination"),
-        ("consistent", log, history, "/entry"),
+        ("old-history", log.as_slice(), previous_history, "/entry"),
+        ("old-log", previous_log, history.as_slice(), "/destination"),
+        ("consistent", &log, &history, "/entry"),
     ] {
         let snapshot = dir.join(name);
         fs::create_dir_all(snapshot.join(path.parent().unwrap()))?;
         fs::copy(dir.join("settings.log"), snapshot.join("settings.log"))?;
+        downloads::prepare(&snapshot)?;
         fs::write(snapshot.join("tabs.log"), log)?;
         fs::write(snapshot.join(path), history)?;
         let mut child = Command::new(std::env::current_exe()?);
