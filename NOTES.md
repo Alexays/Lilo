@@ -200,18 +200,12 @@ injecting the native shortcut.
 
 ## Committed destinations during a session
 
-A bookmark after an HTTP redirect used the requested /go URL instead of /final.
-Leaving a page after navigation outside the chrome left /entry in the tab log
-instead of /destination. Both regressions were reproduced with a local server.
-The graphical journey drains the writer and reopens the store while the browser
-is running, checking URL and title. It selects the same live handle again and
-navigates back to /entry before close to test reopening independently.
-
-a10ce0229 (−4) reproduced stale /go before the first bookmark command. ViewHandle::create_with
-now delivers URL, title, loading and history changes on the window loop. Match the ID and handle
-before reading committed metadata. No read on switch, bookmark or reopen. Temporary surfaces own
-the same Hosted page (d0d187e03, +60) until dismissal or transfer to a tab. No polling or receiver thread.
-make core-test passed 142 tests and the offscreen journey. Reopen the store before bookmarking, first after the redirect and again after a key changes only the title.
+Before a10ce0229 (−4), a redirect left /go in the store until bookmarking /final. A page-initiated
+navigation also left /entry instead of /destination. The offscreen test reopens the store before
+bookmarking and after a title-only keypress, then reselects the same handle across tab switches.
+Hosted (d0d187e03, +60) supplies ViewHandle::create_with callbacks for URL, title, loading and
+history. Match ID and handle on the window loop. No polling, receiver thread or read on switch,
+bookmark or reopen. Temporary surfaces own their page until dismissal or transfer to a tab.
 
 Three interleaved pairs on the same host, core-test, 60 warm switches per run.
 Before (7ecde56bf) 569.708, 552.875, 549.833 µs. After (70d5d6b77) 557.375,
@@ -221,31 +215,25 @@ of the cost to present the new page follows from these timings.
 
 ## Session restoration
 
-Before shutdown, cc8e7e823 (+62) and 5f86da173 (−20) failed with missing history.
-After going back, copy tabs.log, settings.log and one opaque stack to a fresh test directory.
-An offscreen process restores /entry, goes forward to /destination and back to /entry.
-No clean shutdown supplies these files. The test drains queued writes before taking the snapshot.
-A title-only change updates the tab log without replacing the stack. Test 91789f371 (+30)
-covers 32 rapid replacements, read after write and deletion with writes pending.
+cc8e7e823 (+62) and 5f86da173 (−20) exposed missing history before shutdown. Multi-entry navigation
+queues opaque ViewHandle::save_history bytes on the store writer. Replacements coalesce per path.
+Title changes update only tabs.log. Retire writers before deletion. Test 91789f371 (+30) covers
+32 replacements, read after write and deletion. Shutdown retries the checkpoint and skips cold tabs.
+At 714e0839d, make core-test passed 143 tests and two offscreen relaunches. Snapshots copy tabs.log,
+settings.log and the stack after draining writes. The matching case restores /entry, goes forward to
+/destination and back. A queued write can still be lost on interruption.
 
-Multi-entry navigation hands ViewHandle::save_history bytes to the existing store writer.
-make core-test passed 143 tests and the offscreen journey with two relaunches. Whole replacements coalesce per path. Closing the tab or deleting a space retires writers before unlink.
-Shutdown retries the final checkpoint and leaves cold tabs alone. Invalid history falls back to the URL.
-The stack and tab log are separate files. Killing the process during a queued write can still lose
-the last change or leave different generations. The snapshot test does not simulate power failure.
-Regression test: submit to a silent loopback listener and exit the child without pumping events. The parent must read the submitted URL, which previously reverted.
+7ba034dcb (+68) and 88fb2ee46 (−13) mixed the files from either side of Back. An old stack opened /destination instead of /entry.
+Stitch debfa2d01f (+57), 7ca1a8ad4c (+90), 7974bf8906 (−41) add ViewConfig::session_state_if_current. Require the exact tab URL at the selected index. Identical URLs cannot distinguish generations.
+SDK tests cover adjacent fragments, truncation, trailing bytes and format changes. The previous session_state API remains unconditional.
+
+Submit to a silent loopback listener and exit without pumping events. The parent must read the requested URL.
 Until the delivered navigation start, history index or count changes, ignore the previous committed state. This needs no URL copy, snapshot or timer.
 Stitch needs a navigation ID to disambiguate rapid requests and cancellation.
 
-The Rust host updates one opaque history at a time. Removed Core::put_states,
-states.retain and the bulk directory load, replace and prune APIs. A missing
-space list in that obsolete Core action deleted every saved history in a test.
-It was inaccessible through the Rust UI allowlist. The migration test imports
-SQLite blobs through legacy.moveIn and checks that existing spaces win.
-A separate store regression covers a miss cached before import. Previously an
-explicit close skipped the file because the cache still said it was absent.
-Each imported tab now invalidates its own cache entry. The full make core-test
-passed at cb1f79f86, including the browser relaunch and migration regressions.
+Removed Core::put_states, states.retain and bulk history APIs. A missing space list could prune all
+history outside the UI allowlist. Migration tests at cb1f79f86 cover legacy.moveIn, keeping existing
+spaces and invalidating cached misses after import so explicit close removes the imported file.
 The app does not promise form or scroll restoration beyond the history supplied by Stitch.
 
 ### Site zoom and lazy restoration
