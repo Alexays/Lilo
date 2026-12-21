@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch d2401ddba6 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch cfeb048c72 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session. Browser tests, relaunch and measurements use Window::new_offscreen except LILO_MEASURE=present. It requires a desktop window because Stitch capture uses CGWindowListCreateImage, which returned no image offscreen. Plain `make app-rs` launches the desktop app. LILO_PROFILE overrides ~/.lilo.
 Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
@@ -447,12 +447,12 @@ Lilo 7495ddb0b, a9968d55b3 → 8a5038794b with matching helpers, including upstr
 Idle 16–28 s: one tab medians 0% CPU and 0 interrupt wakes/s on both. At 20 tabs 0 → 0.000456% CPU and 0 → 0.083 interrupt wakes/s. The new host woke once in one of three single-tab and two of three 20-tab runs. No measured helper CPU, helper wakes or package wakes.
 make core-test passed Clippy, formatting, 137 Rust tests and graphical relaunch. One make app-rs LILO_MEASURE=present run had incoming content 0/6 at 0 and 8 ms, 6/6 at 16, 32 and 100 ms. Actual 16 ms starts ranged from 16.51 to 27.47 ms, median 26.08 ms. First physical frame timing remains unknown.
 
-### Offscreen windows
+### Offscreen windows and switch costs
 
-Stitch 762d9db00c (+43 new test), ad8e935a75 (+124 new module), 7db1f200e4 (−8). Window::new_offscreen keeps native views and uses a screen display link. Local focus and visibility allow a hosted tab to change red to green on a keystroke after hide and resume. The native window remains invisible and never becomes key.
-One offscreen and five desktop tests passed, including visibility, stacking, capture and keyboard traversal. Formatting, embed and SDK Clippy, rules and commit lint passed. The backend requires a macOS graphical session. Native occlusion, physical focus and presentation timing still require separate desktop checks.
-
-Lilo's old startup watchdog aborted twice while NSApplication::run waited in an offscreen session. Waiting directly for chromeVisualReady with run_until keeps the 12 s deadline and handles readiness before the loop starts. The isolated browser test and make core-test passed, including relaunch, 137 Rust checks, formatting and Clippy.
+Stitch 762d9db00c (+43 new test), ad8e935a75 (+124 new module), 7db1f200e4 (−8). Window::new_offscreen keeps native views invisible and non-key in a graphical session. Five desktop cases and an offscreen hide, resume and keyboard pixel test passed. Two startup watchdog aborts led to waiting directly for chromeVisualReady with run_until (12 s). Physical focus, occlusion and display latency still require desktop checks.
+Lilo 28677ad67, Stitch d2401ddba6. One diagnostic run, 60 alternating switches. Median µs for core 37.79, lookup 0.63, replace 757.67, focus 3.25. Logging inside the command affects its total. A separate 200 × 150 offscreen Stitch fixture alternated two pages every 40 ms. Last 60 medians in µs: swap 564.04, removal 161.35, display link creation 125.75, input view 68.73, refresh 39.44. The two fixtures have different workloads.
+Stitch 9fb86590a0 (−1) reproduced eager display link creation. cfeb048c72 (−2) creates it on frame demand and validates attachment identity. Offscreen animation, static return, 33 embed tests, Clippy, rules and commit lint passed. Same Mac, three alternating pairs against 86c54a66c5, median of last 60 swaps per run in µs (200 × 150): 479.81/422.29/398.92 → 362.58/373.15/369.04.
+Lilo 015be12e5, d2401ddba6 → cfeb048c72 including upstream filter changes, fresh matching helpers. Three interleaved offscreen pairs. Switch command µs 758.04/735.71/740.75 → 549.71/538.96/535.33 (median −27.2%). CPU ms per animation callback 2.192 → 2.165, elapsed 8.049 → 8.033. Idle seconds 16–28, 1 / 20 tabs (4 / 23 processes): median CPU % 0.00069 / 0.00040 → 0 / 0.00048 and interrupt wakes/s 0.083 / 0.083 → 0 / 0.083. No helper, GPU or package wakes. make core-test passed 138 tests, relaunch, formatting and Clippy.
 
 ### Visibility in the test loop
 
@@ -679,10 +679,6 @@ Targeted Clippy and the graphical journey passed, with retries noted below. Idle
 With pointerdown/up markers all six fresh profiles reached tick 2 and a textarea edit. Loaded to tick ≥2 took 44/46/45 ms immediately, 303/303/304 after a 300 ms delay. All six reported loading=false.
 With 6da61b74d6 on the pin, Lilo missed a textarea edit after closing Popup and twice timed out waiting for tick 2. A marked fixture missed the edit after tick 2. The SDK experiment without native event dispatch failed before a frame and was replaced by the visible attach fixture.
 A diagnostic recording key, focus and active element passed 10 Popup and 10 Panel cycles and relaunch. The unchanged journey then missed a Peek click (peek.rs:21). Check input during promotion and other backends. No proven link to Settings.
-
-## Offscreen switch breakdown
-
-Lilo 28677ad67, Stitch d2401ddba6. One diagnostic run, 60 alternating switches. Median µs for core 37.79, lookup 0.63, replace 757.67, focus 3.25. Logging inside the command affects its total. A separate 200 × 150 offscreen Stitch fixture alternated two pages every 40 ms. Last 60 medians in µs: swap 564.04, removal 161.35, display link creation 125.75, input view 68.73, refresh 39.44. The two fixtures have different workloads. Before reusing a link, test queued ticks and input ownership after a swap.
 
 ## Selection latency
 
