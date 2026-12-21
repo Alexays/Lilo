@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch a9968d55b3 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch 8a5038794b on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
@@ -17,7 +17,7 @@ The graphical journey uses a synthetic key in an isolated directory. Relaunch fa
 Lilo persists tabs, spaces, material, settings and final sidebar width. Regular web data lives in LILO_PROFILE/web. Removing FFI broke the Swift link.
 Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate handles. Only lazy creation reads geometry.
 Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen visibility. Promotion survives delayed dismissal.
-Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Draws, focus changes and window transfers can still scan.
+Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Explicit keyboard focus updates the previous and next slots. Paint, pointer focus, window state and wake checks can still scan.
 Keep geometry and order independent of the bound view. Commit visibility, pointer, keys and AX subtree together. Retarget stationary hover without synthetic moves.
 
 Stitch 037ad64be1 releases the registry before Rust delivery and retains names through teardown (fc3c8a991e). A 1 MiB drain allocated zero bytes outside JS and parsing.
@@ -315,22 +315,9 @@ promotion. At this revision activation still checked active windows and could co
 
 ### Selection across spaces
 
-Truncating the last byte of the activation following a move restored tab 11 in
-both spaces. Replay now applies the same space and open-tab check to explicit
-window selections and history. The test reads the restored selection before
-any later edit can repair it.
-
-An activation alone cannot invalidate another window's selection. Only a tree
-or tab change triggers reselection at the end of a batch. Closing a pinned tab
-still moves both windows showing it and preserves a third window's explicit
-empty selection. Log compaction remains possible for durable spaces.
-The full make core-test passed, including the graphical browser and both new store tests.
-
-Store microbenchmark against 460d10fe1, same machine and core-test profile.
-One window with a saved selection in each private space, two tabs per space.
-Increase the space count in one store, alternating the two tabs in space 1
-for 40,000 activate + finish pairs at each size. Each cell lists the mean ns
-per pair from three interleaved before/after runs. No UI, rendering or disk I/O.
+A truncated activation after a move restored tab 11 in both spaces. Replay now checks space and open state for explicit selections and history before any edit.
+Only tree or tab changes trigger reselection. Closing a pinned tab moves both windows showing it and preserves a third window’s empty selection. Durable logs can still compact. Both regressions and graphical core-test passed.
+Store-only benchmark against 460d10fe1 on one machine, core-test profile. One window with saved selections in private spaces, two tabs each. Alternate in space 1 for 40,000 activate + finish pairs as spaces increase. Mean ns per pair, three interleaved runs. Excludes UI and disk.
 
 | Spaces | Before | After | Median ns |
 | ---: | --- | --- | --- |
@@ -411,6 +398,16 @@ Columns are target, requested ms, actual start and capture cost in µs, then obs
 Tests use Accessory activation, a watchdog and a loopback server. Production stays Regular. The journey checks animation suspension, handle reuse and the first key after tab and window restoration.
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
 At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
+
+### Explicit focus between slots
+
+Stitch 89fc1d9204 (−2) reproduced 20 lifecycle visits on a transfer between two of 20 surfaces. 8a5038794b (−4) tracks focus by slot index and repairs it on swap removal. Two visits for the transfer, none for refocusing the moved slot. Replacing the focused tab still visits one slot.
+Native test a_window_places_every_visible_slot on 2ccbf009b7 and the patch. Same Mac and helpers, three interleaved pairs. Alternate s0/s19 for 200 warmups then 2,000 transfers. Mean ns/transfer 11798/12055/12927 → 11962/12118/11805, medians 12055 → 11962. No reliable latency gain.
+Discarded the first probe with mismatched helpers. With rebuilt helpers, all 33 embed tests and 10 attachment tests passed, including traversal, hover, wheel, capture and AX. Formatting, Clippy and rules passed.
+
+Lilo 7495ddb0b, a9968d55b3 → 8a5038794b with matching helpers, including upstream changes. Three interleaved pairs on the same Mac. Median command 516.33 → 517.50 µs, CPU per animation callback 2.153 → 2.172 ms, elapsed 7.959 → 7.953 ms.
+Idle 16–28 s: one tab medians 0% CPU and 0 interrupt wakes/s on both. At 20 tabs 0 → 0.000456% CPU and 0 → 0.083 interrupt wakes/s. The new host woke once in one of three single-tab and two of three 20-tab runs. No measured helper CPU, helper wakes or package wakes.
+make core-test passed Clippy, formatting, 137 Rust tests and graphical relaunch. One make app-rs LILO_MEASURE=present run had incoming content 0/6 at 0 and 8 ms, 6/6 at 16, 32 and 100 ms. Actual 16 ms starts ranged from 16.51 to 27.47 ms, median 26.08 ms. First physical frame timing remains unknown.
 
 ### Visibility in the test loop
 
@@ -755,15 +752,8 @@ The benchmark creates tabs with URLs directly. The switch timer excludes present
 | 20 tabs, interrupt wakeups/s | 3.71, 4.95, 3.70 | 3.46, 2.98, 4.22 | 3.71 → 3.46 |
 | Package idle wakeups/s, 1 and 20 | 0, 0, 0 | 0, 0, 0 | 0 → 0 |
 
-Switch time rose 3.4% with overlapping ranges. Idle process counts varied by one on two B
-samples. The single animated tab never switches. Retain the change for zoom correctness
-and the removal of one full state submission per replacement. No overall speedup established.
-
-With focus transfer enabled, three fresh interleaved pairs against 9087c04d1 gave
-494417, 483708, 486959 ns versus 546584, 582709, 579208 ns at f91d001a9.
-Median switch cost rose from 486959 to 579208 ns (+19%). This comparison includes
-both changes. The baseline fails keyboard delivery. No final idle or animation retest
-after the focus changes.
+Switch cost rose 3.4% with overlapping ranges. Idle process counts varied by one on two B samples. The animated tab never switches. Retained for zoom correctness and one fewer full state submission per replacement.
+With focus transfer, three pairs against 9087c04d1 gave 494417/483708/486959 → 546584/582709/579208 ns at f91d001a9. Median 486959 → 579208 ns (+19%). Includes both changes. Baseline fails keyboard delivery. Idle and animation were not rerun at that revision.
 
 ### Indexed selection in the Svelte sidebar
 
@@ -1232,3 +1222,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 0fc445942 | -9 | fix(app): drain test profile writes before relaunch and cleanup |
 | 48b2a2a17 | -2 | test(app): check chrome visibility alongside tab pixels and animation |
 | b6c4bca13 | -41 | test(core): check tab membership directly and reject redundant notifications |
+| 7495ddb0b | -34 | refactor(core): drop duplicate tab membership notifications |
