@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 8a5038794b on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch d89d27b880 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
@@ -17,7 +17,7 @@ The graphical journey uses a synthetic key in an isolated directory. Relaunch fa
 Lilo persists tabs, spaces, material, settings and final sidebar width. Regular web data lives in LILO_PROFILE/web. Removing FFI broke the Swift link.
 Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate handles. Only lazy creation reads geometry.
 Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen visibility. Promotion survives delayed dismissal.
-Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Explicit keyboard focus updates the previous and next slots. Paint, pointer focus, window state and wake checks can still scan.
+Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Pointer and keyboard focus update only the previous and next slots. Hit testing, paint, window state and wake checks can still scan.
 Keep geometry and order independent of the bound view. Commit visibility, pointer, keys and AX subtree together. Retarget stationary hover without synthetic moves.
 
 Stitch 037ad64be1 releases the registry before Rust delivery and retains names through teardown (fc3c8a991e). A 1 MiB drain allocated zero bytes outside JS and parsing.
@@ -399,6 +399,18 @@ Tests use Accessory activation, a watchdog and a loopback server. Production sta
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
 At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
 
+### Pointer focus between slots
+
+Stitch 58d910b369 (−5) reproduced 20 lifecycle visits on click. d89d27b880 (−2) uses the keyboard focus path after pointer delivery. The 20-slot fixture checks 2 visits across slots, 0 on repeat and 1 each way across chrome.
+Native dispatch on 34f722051e and the patch, same Mac and rebuilt helpers. Discarded a stale helper run. Three interleaved pairs, s0 → s19 → chrome, 30 warmup and 300 timed clicks per run. Mean ns/click 45167/52567/49257 → 48808/51358/50731. Medians 49257 → 50731 (+3.0%), overlapping ranges. This bounds lifecycle work, with no demonstrated speedup or presentation measurement.
+12 native attachment and 33 embed tests passed, including hover, AX, keyboard traversal and event order. Formatting, Clippy, rules and commit lint passed.
+Older standalone comparison binaries remain linked from the PSSD to ~/Library/Caches/lilo/archived-probes.zvlnf9. Cargo caches stayed in place.
+
+Lilo 81e68c8b7 with Stitch 8a5038794b → d89d27b880 including upstream changes. Three interleaved pairs per workload on the same busy Mac with matching helpers. Median command 588.33 → 605.63 µs, CPU per animation callback 2.364 → 2.349 ms, elapsed 7.893 → 7.802 ms. Ranges overlap.
+Idle 16–28 s, one tab (4 processes) median CPU 0.000424% → 0% and zero interrupt wakes/s on both. Twenty tabs (23 processes) 0% → 0.000607% and 0 → 0.083/s. Host interrupt counts 0/0/1 → 0/1/0 and 1/0/0 → 2/1/0 respectively. No measured helper CPU, helper wakes or package wakes.
+make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. Separate make app-rs LILO_MEASURE=present run saw incoming content 0/0/2/5/6 times out of six at 0/8/16/32/100 ms.
+Three further interleaved pairs, 180 captures. Both 0/18 at 0 and 8 ms, 16/18 → 17/18 at 16 ms, both 18/18 at 32 and 100 ms. Actual median capture starts 25.06 → 24.85 ms at the 16 ms target and 46.15 → 47.15 ms at 32 ms. No physical display timing guarantee.
+
 ### Explicit focus between slots
 
 Stitch 89fc1d9204 (−2) reproduced 20 lifecycle visits on a transfer between two of 20 surfaces. 8a5038794b (−4) tracks focus by slot index and repairs it on swap removal. Two visits for the transfer, none for refocusing the moved slot. Replacing the focused tab still visits one slot.
@@ -698,12 +710,7 @@ Run `make app-rs LILO_MEASURE=switch` with a temporary profile. Hold build profi
 
 ### Selection validation on the same machine
 
-Three interleaved pairs per workload. The same 48f90ccf5 driver was built
-against the previous and current Rust sources with the same production
-bundle, before removing hover polling. Both versions already embed directly,
-freeze hidden views and transfer focus. This measures the cost of the new
-selection path. The earlier unembed versus direct replacement comparison
-above answers a different question.
+Three interleaved pairs per workload with driver 48f90ccf5 and the same production bundle before hover polling removal. Both builds embed directly, freeze hidden views and transfer focus. This isolates selection.
 
 | Metric | d6ad906be | 290100155 | Median |
 | --- | --- | --- | --- |
@@ -719,27 +726,12 @@ above answers a different question.
 | 20 tabs, 16–28 s, CPU % | 0.01214, 0.00599, 0.08525 | 0.02012, 0.00556, 0.18578 | 0.01214 → 0.02012 |
 | 20 tabs, 16–28 s, interrupts/s | 0.167, 0.083, 1.334 | 0.083, 0.0, 1.169 | 0.167 → 0.083 |
 
-All animation samples counted 360 callbacks and four processes. Package idle
-wakeups were zero for all idle samples. No process joined or left within an
-individual sample. One-tab windows had three or four processes early and four
-late. Twenty-tab windows had 22 or 23 early and 23 late. The test machine was
-shared. A separate headless UI test ran during one single-tab launch.
-Keep the spikes in the table. The timing ranges overlap, and these data show
-neither a reliable speedup nor zero idle work. The selection change fixes stale
-commands. The process counters cannot identify a particular renderer.
+Animation counted 360 callbacks and four processes. No package idle wakes or membership changes within samples. One tab had 3–4 processes early and 4 late, twenty had 22–23 early and 23 late. Shared Mac with a concurrent headless UI test during one launch. Ranges overlap. These counters do not isolate renderers or show a reliable speedup. Selection fixes stale commands.
 
 ### Detached state and zoom
 
-The old bind path sent a fresh ViewState on every replacement. That reset the page zoom
-(913 CSS px became 1004 on return). The graphical test zooms a local page, switches away,
-checks a 30 ms interval stays stopped for 1.3 s, switches back and checks both the resumed
-counter and the zoomed width. The main tab separately exercises animation suspension.
-A page released before it has an attachment may only get Hidden in embed.rs release.
-The test covers a mounted view. A visibility guarantee for every backend still needs SDK support.
-
-Same protocol as above, three A/B pairs with two core-test executables from the same checkout.
-A uses the 9087c04d1 bind path, B the 896242247 path. Neither includes the later focus changes.
-The benchmark creates tabs with URLs directly. The switch timer excludes presentation.
+Sending ViewState on every replacement reset zoom (913 → 1004 CSS px). The graphical test checks width after switching away and back, a 30 ms interval stopped for 1.3 s then resumed, and animation suspension. A never-attached page may only get Hidden on release.
+Three interleaved core-test pairs on one checkout before focus changes. A binds as in 9087c04d1, B as in 896242247. Tabs start with URLs and switch timing excludes presentation.
 
 | Metric | A | B | Median A → B |
 | --- | --- | --- | --- |
@@ -1223,3 +1215,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 48b2a2a17 | -2 | test(app): check chrome visibility alongside tab pixels and animation |
 | b6c4bca13 | -41 | test(core): check tab membership directly and reject redundant notifications |
 | 7495ddb0b | -34 | refactor(core): drop duplicate tab membership notifications |
+| 81e68c8b7 | -9 | build(stitch): pin indexed keyboard focus transfers |
