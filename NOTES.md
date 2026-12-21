@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 12c308b4c9 is on origin/main. No local override.
+Base 3ae68da21 on feat/lilo-app. Stitch b94be41919 on origin/main supplies window::profile_key. No local override.
 Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
@@ -13,10 +13,8 @@ Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen 
 Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Draws, focus changes and window transfers can still scan.
 Keep geometry and order independent of the bound view. Commit visibility, pointer, keys and AX subtree together. Retarget stationary hover without synthetic moves.
 
-Stitch 037ad64be1 releases the registry before Rust message delivery and retains names through teardown (regression test fc3c8a991e). 86 script tests, 7 SDK tests, window_macos and targeted Clippy passed. Draining a 1 MiB message allocated zero bytes, excluding JS posting and parsing.
-The SDK queues each reply from its command buffer. Lilo borrows each message, rejects sizes over 1 MiB and ignores the remaining batch after shutdown.
-
-At 037ad64be1 formatting, Clippy, 137 Rust tests and Linux x86_64 type checking passed. The graphical journey failed at initial navigation, then at the first key after popup dismissal. Both a traced run and the unchanged retry passed through relaunch. Cause unknown.
+Stitch 037ad64be1 releases the registry before Rust delivery and retains names through teardown (fc3c8a991e). A 1 MiB drain allocated zero bytes outside JS and parsing.
+Lilo borrows messages up to 1 MiB and stops dispatch at shutdown. Navigation and typing after popup dismissal failed intermittently on 037ad64be1.
 
 ## Tab layout state coverage
 
@@ -967,8 +965,7 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 ## Lilo follow-up
 
-Finish space deletion, reordering, profile switching, persistent profile, permission and download handling, extension management,
-localized menus and live session updates. Test non-macOS backends.
+Finish space deletion and ordering, profiles, permissions, downloads, extensions, menu localization and live session updates. Test non-macOS backends.
 
 ## Verification
 
