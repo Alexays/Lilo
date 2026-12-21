@@ -53,19 +53,11 @@ No mounted subscribers, host dispatch or rendering.
 
 ## Regular spaces
 
-The window shows one regular space in the default profile. Its last selection lives
-in settings and each space keeps its own selected tab in the tab store. Restore
-publishes the sorted regular spaces and loads only the selected page. A private or
-missing saved ID falls back to the first regular space. A request to create a private
-space, create another profile or use a different profile is ignored until the host
-can isolate those sessions. Do not silently use the ordinary profile for them.
+Settings remember the regular space in the default profile. Each space stores its selected tab. Restore publishes sorted regular spaces and loads only the selected page.
+A missing or private saved ID falls back to the first regular space. Reject private creation and other profiles until sessions are isolated.
 
-A switch replaces the page in the existing slot. An acknowledgement includes the
-pager token even when the requested space was already selected. Late switch and
-close commands for a tab in another space cannot select or destroy its view.
-Before wiring this up, the graphical test failed immediately after createSpace
-because the previous tab was still mounted. The test drives space commands through
-the host. It does not automate the editor or swipe gestures.
+Switch in the existing slot and acknowledge the pager token even on reselection. Ignore stale switch and close commands from other spaces.
+The graphical test caught the previous tab remaining mounted after createSpace. It drives host commands and excludes the editor and swipe gestures.
 
 ## Hover preview lifetime
 
@@ -467,6 +459,12 @@ At 037ad64be1, 60 direct switches gave median µs 38.79 core, 0.67 handle, 532.0
 11 native checks passed, including returning a retired view to a different slot, keyboard traversal, hover and AX. Both visible and hidden idle checks recorded 4 host and 0 helper wakes over 2 s.
 Three interleaved pairs on b5c6ce534f → 12c308b4c9, load 20–21. Whole 20-slot test median 206 → 193 ms, reattach test 111 → 112 ms. Includes fixture costs. No isolated speed claim.
 Lilo make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. The first launch probe timed out including build time. A standalone make app-rs retry opened a window.
+
+e4e6b9d21 / 037ad64be1 → e1b60ad68 / 12c308b4c9, same UI and driver, matching helpers, three interleaved pairs. Load 17–63. Includes upstream changes.
+- Median switch 595.54 → 631.79 µs. CPU ms/animation callback 2.343 → 2.314, wall 8.020 → 8.028. No reliable speedup.
+- Idle CPU % at 1 / 20 tabs 0.00977 / 0.35804 → 0.00891 / 0.32220. Interrupts/s 0.166 / 1.411 → 0.083 / 2.157. Package wakes zero. One 20-tab candidate had 22 processes instead of 23.
+- Standalone present passed. Two sets of three interleaved pairs completed 1/3 then 2/3 before, 0/3 then 1/3 after. Seven runs showed chrome at 100–101 ms instead of red. One baseline failed before clicking (transparent center).
+  Keep the 100 ms assertion. Correlate attachment ID, visibility, first submitted layer and capture before blaming either registry. No physical display timing from these PNGs.
 
 ### Direct message delivery
 
@@ -1286,3 +1284,4 @@ localized menus and live session updates. Test non-macOS backends.
 | c241f208e | -2 | build(stitch): pin reentrant UI message delivery |
 | 58de697bf | -6 | refactor(app): dispatch borrowed chrome commands with typed page handles |
 | e4e6b9d21 | -2 | docs(app): record message delivery and idle measurements |
+| e1b60ad68 | -5 | build(stitch): pin indexed native attachments and display links |
