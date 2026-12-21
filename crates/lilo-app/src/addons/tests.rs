@@ -3,9 +3,9 @@ use super::{Addon, Catalog};
 #[test]
 fn profile_count_excludes_the_pending_submission_until_stitch_accepts_it() {
     let dir = std::env::temp_dir().join(format!("lilo-count-{}", std::process::id()));
-    let catalog = Catalog::open(&dir, 1, std::sync::mpsc::channel().1).unwrap();
-    let submit = |id: &str| {
-        catalog.items.borrow_mut().push(Addon {
+    let mut catalog = Catalog::open(&dir).unwrap();
+    let submit = |catalog: &mut Catalog, id: &str| {
+        catalog.items.push(Addon {
             id: id.into(),
             name: id.into(),
             path: String::new(),
@@ -15,11 +15,11 @@ fn profile_count_excludes_the_pending_submission_until_stitch_accepts_it() {
         });
     };
     assert_eq!(catalog.count(), 0);
-    submit("first");
+    submit(&mut catalog, "first");
     assert_eq!(catalog.count(), 0);
-    catalog.items.borrow_mut()[0].origin = Some("first".into());
-    submit("second");
+    catalog.items[0].origin = Some("first".into());
+    submit(&mut catalog, "second");
     assert_eq!(catalog.count(), 1);
-    catalog.items.borrow_mut().pop();
+    catalog.items.pop();
     assert_eq!(catalog.count(), 1);
 }

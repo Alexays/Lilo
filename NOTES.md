@@ -157,6 +157,7 @@ Tests 328c810a7 (+62), c0847011b (−23) originally failed on unpacked-2 in the 
 another. The original popup and panel must still open under IDs 2 and 4 and the profile count must be two.
 At fd796b4fb (−30), extension_ready drained the channel and hid a stall. Passive test a2adcead1 (−2) timed out on the first install.
 Stitch f68b50a09a (+41), 4975c494ac (−4), 759330771f (+238), 50d5f8bd51 (−176) add ProfileHandle::create_with on the engine queue. SDK tests cover isolation, ordering and handler release, plus the channel API. Targeted Clippy, formatting, rules and commit lint passed.
+Lilo 6942fa744 (−4) pins that SDK. Profile events confirm installs, publish toolbar entries and advance restoration without input. make core-test passed 142 tests and the passive offscreen relaunch.
 Site access is applied after loading. The manifest check is not a sandbox for untrusted or changing directories.
 Stitch still needs atomic load-time restrictions and submission results per ID. An immediate rejection without a completion after another successful load can stall later loads. Removal, live extension calls, badge changes and action overrides remain unsupported.
 

@@ -17,6 +17,7 @@ use page::web_url;
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 use stitch_sdk::window::{
     ChildId, MenuAction, MenuItem, Rect, TitlebarStyle, Window, WindowApp, WindowConfig,
     WindowEvent,
@@ -43,7 +44,7 @@ struct Host {
     glanced: Cell<Option<Id>>,
     peek: Surface,
     extension: Surface,
-    addons: addons::Catalog,
+    addons: Arc<Mutex<addons::Catalog>>,
     shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
@@ -120,8 +121,14 @@ impl<'a> Browser<'a> {
             ..ProfileConfig::default()
         };
         config.options.remote = true;
-        let (profile, events) = ProfileHandle::create(&engine, &config)?;
-        let addons = addons::Catalog::open(dir, profile.raw(), events)?;
+        let addons = Arc::new(Mutex::new(addons::Catalog::open(dir)?));
+        let updates = Arc::clone(&addons);
+        let profile = ProfileHandle::create_with(&engine, &config, move |event| {
+            updates
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .update(event);
+        })?;
         lilo_core::extensions::register_profile(profile.raw(), false, Some(&core));
         lilo_core::session::configure(&core, profile.raw(), vec!["en-US".into()]);
         let host = Rc::new(Host {
@@ -278,7 +285,6 @@ impl Host {
     }
 
     fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
-        self.addons.finish();
         let text = |key| payload.get(key).and_then(Value::as_str);
         let id = || text("id").and_then(parse_id);
         let url = text("url").unwrap_or_default().trim();
@@ -288,14 +294,16 @@ impl Host {
         let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
         let close_peek = |next| self.dismiss(&self.peek, Self::PEEK_CLOSED, next);
         match action {
-            "chromeVisualReady" if !self.ready.replace(true) => self.addons.resume(),
+            "chromeVisualReady" if !self.ready.replace(true) => {
+                self.addons().resume(self.profile.raw());
+            }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
             "focusPage" => self.focus(&self.page)?,
             "focusPeek" => self.focus(&self.peek)?,
             "focusExtensionSurface" => self.focus(&self.extension)?,
-            "getProfileStats" => chrome::send(WINDOW, &ui::profile_stats(self.addons.count())),
+            "getProfileStats" => chrome::send(WINDOW, &ui::profile_stats(self.addons().count())),
             "loadUnpackedExtension" => self.pick_extension()?,
             "openExtensionPopup" => {
                 if let Some(id) = text("id") {

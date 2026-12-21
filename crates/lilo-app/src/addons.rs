@@ -6,7 +6,10 @@ mod manifest;
 mod tests;
 use super::{Browser, Host, Result, WINDOW};
 use lilo_core::{chrome, extensions};
-use std::{cell::RefCell, path::Path, sync::mpsc::Receiver};
+use std::{
+    path::Path,
+    sync::{MutexGuard, PoisonError},
+};
 use stitch_sdk::{
     ProfileEvent, ViewHandle, ViewKind,
     json::{self, Value},
@@ -24,18 +27,17 @@ struct Addon {
 
 pub(super) struct Catalog {
     installed: installed::Installed,
-    events: Receiver<ProfileEvent>,
-    items: RefCell<Vec<Addon>>,
+    items: Vec<Addon>,
 }
 
 impl Catalog {
     pub(super) fn count(&self) -> usize {
-        let items = self.items.borrow();
+        let items = &self.items;
         items.len() - usize::from(items.last().is_some_and(|item| item.origin.is_none()))
     }
 
     fn announce(&self) {
-        let items = self.items.borrow();
+        let items = &self.items;
         let mut out = br#"{"event":"extensionsChanged","ids":["#.to_vec();
         for (i, item) in items.iter().enumerate() {
             if i > 0 {
@@ -60,35 +62,30 @@ impl Catalog {
             out.push(b'}');
         }
         out.extend_from_slice(b"]}");
-        drop(items);
         chrome::send(WINDOW, &out);
     }
 
-    // Only one new directory is submitted per sync. The host owns the completion tag.
-    pub(super) fn finish(&self) {
-        for update in self.events.try_iter() {
-            for event in update.events {
-                let failed = event.error_domain != 0 || event.name.is_empty();
-                if !extensions::handle_done(update.profile, event.id, &event.name, failed) {
-                    continue;
-                }
-                if failed {
-                    self.items.borrow_mut().pop();
-                    self.announce();
-                } else if let Some(item) = self.items.borrow_mut().last_mut() {
-                    item.origin = Some(event.name);
-                    self.installed.confirm(item);
-                }
-                self.resume();
+    pub(super) fn update(&mut self, update: ProfileEvent) {
+        for event in update.events {
+            let failed = event.error_domain != 0 || event.name.is_empty();
+            if !extensions::handle_done(update.profile, event.id, &event.name, failed) {
+                continue;
             }
+            if failed {
+                self.items.pop();
+            } else if let Some(item) = self.items.last_mut() {
+                item.origin = Some(event.name);
+                self.installed.confirm(item);
+                self.announce();
+            }
+            self.resume(update.profile);
         }
     }
 
-    fn submit(&self, item: Addon, resume: bool) -> Result<()> {
-        let mut items = self.items.borrow_mut();
-        items.push(item);
+    fn submit(&mut self, profile: u64, item: Addon, resume: bool) -> Result<()> {
+        self.items.push(item);
         let mut wanted = vec![b'['];
-        for (i, item) in items.iter().enumerate() {
+        for (i, item) in self.items.iter().enumerate() {
             if i > 0 {
                 wanted.push(b',');
             }
@@ -102,25 +99,25 @@ impl Catalog {
             wanted.extend_from_slice(br#","access":{"mode":"withheld"}}"#);
         }
         wanted.push(b']');
-        drop(items);
-        let profile = self.installed.profile;
         extensions::sync_extensions(profile, &wanted);
         if !extensions::has_extensions(profile) {
-            self.items.borrow_mut().pop();
+            self.items.pop();
             return Err("Extension submission failed".into());
         }
-        self.announce();
         Ok(())
     }
 }
 
 impl Browser<'_> {
     pub fn load_unpacked(&self, path: &Path) -> Result<String> {
-        self.host.addons.load(path)
+        self.host.addons().load(self.host.profile.raw(), path)
     }
     pub fn extension_ready(&self, id: &str) -> bool {
-        let items = self.host.addons.items.borrow();
-        items.iter().any(|e| e.id == id && e.origin.is_some())
+        self.host
+            .addons()
+            .items
+            .iter()
+            .any(|e| e.id == id && e.origin.is_some())
     }
     pub fn extension_view(&self) -> Option<ViewHandle> {
         self.host.extension.view()
@@ -128,6 +125,10 @@ impl Browser<'_> {
 }
 
 impl Host {
+    pub(super) fn addons(&self) -> MutexGuard<'_, Catalog> {
+        self.addons.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(super) fn pick_extension(&self) -> Result<()> {
         let paths = Dialog::open_file(&FileDialogOptions {
             can_choose_directories: true,
@@ -135,14 +136,14 @@ impl Host {
             ..FileDialogOptions::default()
         })?;
         if let Some(path) = paths.first() {
-            self.addons.load(path)?;
+            self.addons().load(self.profile.raw(), path)?;
         }
         Ok(())
     }
 
     pub(super) fn open_extension(&self, id: &str) -> Result<()> {
-        let items = self.addons.items.borrow();
-        let Some(item) = items.iter().find(|item| item.id == id) else {
+        let catalog = self.addons();
+        let Some(item) = catalog.items.iter().find(|item| item.id == id) else {
             return Ok(());
         };
         let Some(origin) = &item.origin else {
@@ -166,7 +167,7 @@ impl Host {
         } else {
             return Ok(());
         };
-        drop(items);
+        drop(catalog);
         self.extension.open(self, url, kind)?;
         self.focus(&self.extension)?;
         let mut out = br#"{"event":"extensionSurfaceChanged","id":"#.to_vec();
