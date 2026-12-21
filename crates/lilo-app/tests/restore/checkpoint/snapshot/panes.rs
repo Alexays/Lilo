@@ -1,10 +1,8 @@
 mod divider;
 mod gesture;
+mod removal;
 use super::{Browser, Path, Result, WindowApp, fs};
-use crate::{
-    WAIT, payload,
-    support::{self, click_and_type, frame},
-};
+use crate::{WAIT, support};
 use lilo_core::{
     handler::tabs::{format_id, parse_id},
     page,
@@ -44,22 +42,10 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     }));
     divider::reset(b, app, left, right)?;
     for (x, id, view) in [(0.42, left, first), (0.85, right, second)] {
-        click_and_type(b, app, view, x)?;
+        support::click_and_type(b, app, view, x)?;
         assert_eq!(b.active(), Some(id));
         assert_eq!(b.view(), Some(view));
     }
 
-    b.command("bookmarkTab", &payload("id", right))?;
-    let start = frame(second);
-    assert!(
-        app.run_until(WAIT, || frame(second) > start + 10),
-        "bookmarking the selected pane left it bound to a removed slot"
-    );
-    let frozen = frame(first);
-    let at = click_and_type(b, app, second, 0.42)?;
-    assert!(app.run_until(WAIT, || frame(second) > at + 10));
-    assert_eq!(frame(first), frozen, "hidden pane kept animating");
-    assert_eq!(b.active(), Some(right));
-    assert_eq!(b.view(), Some(second));
-    Ok(())
+    removal::check(b, app, left, right, first, second)
 }

@@ -233,6 +233,9 @@ impl<'a> Browser<'a> {
     pub fn child(&self) -> ChildId {
         self.host.child
     }
+    pub fn post(&self, channel: &str, message: &str) {
+        self.host.message(channel, message);
+    }
     pub fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
         self.host.command(action, payload)
     }
