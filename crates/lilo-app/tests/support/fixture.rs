@@ -10,7 +10,7 @@ use stitch_sdk::window::ActivationPolicy;
 // Launching a regular app can switch desktops and suspend the page under test.
 pub fn open<'a>(context: &'a Context, dir: &Path) -> Result<(Rc<WindowApp>, Browser<'a>)> {
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
-    let browser = Browser::open(&app, context, dir)?;
+    let browser = Browser::open(&app, context, dir, |_| Ok([42; 32]))?;
     let runner = Rc::clone(&app);
     browser.window().set_always_on_top(true);
     browser.on_ready(move || runner.stop());

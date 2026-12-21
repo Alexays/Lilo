@@ -165,9 +165,7 @@ impl Catalog {
 
 impl Browser<'_> {
     pub fn load_unpacked(&self, path: &Path) -> Result<String> {
-        self.host
-            .addons
-            .load(self.host.profile.handle().raw(), path)
+        self.host.addons.load(self.host.profile.raw(), path)
     }
     pub fn extension_ready(&self, id: &str) -> bool {
         self.host.addons.finish();
@@ -191,7 +189,7 @@ impl Host {
             ..FileDialogOptions::default()
         })?;
         if let Some(path) = paths.first() {
-            self.addons.load(self.profile.handle().raw(), path)?;
+            self.addons.load(self.profile.raw(), path)?;
         }
         Ok(())
     }
@@ -204,7 +202,7 @@ impl Host {
         let Some(origin) = &item.origin else {
             return Ok(());
         };
-        let info = extensions::side_panel_info_json(self.profile.handle().raw(), id, None);
+        let info = extensions::side_panel_info_json(self.profile.raw(), id, None);
         let info = json::parse(&info)?;
         let popup = item
             .popup

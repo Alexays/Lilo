@@ -8,7 +8,9 @@ fn main() -> Result<()> {
         .ok_or("Set LILO_PROFILE to a profile directory")?;
     let app = std::rc::Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = stitch_sdk::Context::new()?;
-    let _browser = Browser::open(&app, &context, &dir)?;
+    let _browser = Browser::open(&app, &context, &dir, |web| {
+        stitch_sdk::window::profile_key("fr.arouillard.lilo.stitch", web)
+    })?;
     app.run();
     Ok(())
 }

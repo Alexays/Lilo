@@ -68,8 +68,15 @@ impl<'a> Browser<'a> {
         clippy::cast_sign_loss,
         reason = "Stitch returns positive window dimensions in points"
     )]
-    pub fn open(app: &Rc<WindowApp>, context: &'a Context, dir: &Path) -> Result<Self> {
+    pub fn open(
+        app: &Rc<WindowApp>,
+        context: &'a Context,
+        dir: &Path,
+        key: fn(&Path) -> std::io::Result<[u8; 32]>,
+    ) -> Result<Self> {
         std::fs::create_dir_all(dir)?;
+        let web = dir.join("web");
+        let cookie_key = key(&web)?;
         let core = Core::open(dir, |_| {})?;
         let initial = core.restore_window(WINDOW)?;
         let boot = format!("window.__liloBootstrapEvents=[{initial}];");
@@ -106,13 +113,15 @@ impl<'a> Browser<'a> {
             &helpers.join("stitch-gpu"),
         ))?;
         let mut config = ProfileConfig {
+            directory: Some(&web),
+            cookie_key: &cookie_key,
             languages: &["en-US"],
             ..ProfileConfig::default()
         };
         config.options.remote = true;
         let (profile, events) = ProfileHandle::create(&engine, &config)?;
-        lilo_core::extensions::register_profile(profile.handle().raw(), false, Some(&core));
-        lilo_core::session::configure(&core, profile.handle().raw(), vec!["en-US".into()]);
+        lilo_core::extensions::register_profile(profile.raw(), false, Some(&core));
+        lilo_core::session::configure(&core, profile.raw(), vec!["en-US".into()]);
         let host = Rc::new(Host {
             core,
             window,
@@ -227,7 +236,7 @@ impl Host {
         if let Err(error) = self.core.save_session() {
             let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
         }
-        lilo_core::session::end(self.profile.handle().raw());
+        lilo_core::session::end(self.profile.raw());
         self.window.hide();
         lilo_store::drain();
     }

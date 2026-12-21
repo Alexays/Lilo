@@ -5,9 +5,17 @@ Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JO
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
+## Regular web profile
+
+All 72 tracked Stitch commits are ancestors of b94be41919. The latest pair adds the credential store and tests (adb83e7c64, +119 new file) and SDK integration with redacted Debug (b94be41919, −1).
+
+Stitch obtains the cookie key before opening web/. The macOS Keychain service is fr.arouillard.lilo.stitch, keyed by canonical parent and directory name. Moving a profile requires migrating its key. Other backends return Unsupported.
+Never replace a missing key for an existing profile. Session cookies keep Stitch defaults. This does not encrypt localStorage.
+The graphical journey uses a synthetic key in an isolated directory. Relaunch failed on 2e7b3b48b without disk storage. With disk storage, make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. Check Keychain prompts separately on a signed app.
+
 ## Ownership
 
-Lilo persists tabs, spaces, material, settings and final sidebar width. Web profiles remain ephemeral. Removing FFI broke the Swift link.
+Lilo persists tabs, spaces, material, settings and final sidebar width. Regular web data lives in LILO_PROFILE/web. Removing FFI broke the Swift link.
 Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate handles. Only lazy creation reads geometry.
 Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen visibility. Promotion survives delayed dismissal.
 Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Draws, focus changes and window transfers can still scan.
@@ -416,6 +424,8 @@ Five document points must match the target or sidebar background (chrome), other
 Dispatch can exceed the requested delay. Capture includes composition and encoding and cannot time physical presentation.
 
 ### Window visibility during capture
+
+At b94be41919 two runs saw chrome and a hidden blue page at click ten (100 ms). Another failed at initial visibility. Two traced 30-click runs and a final unmodified run passed. Tracing caught both documents hidden at 16 ms despite correct selection and binding. No cause established. Keep the 100 ms assertion.
 
 At 12c308b4c9 a temporary probe found hidden documents on failed switches, including a window off the active desktop. A 1004 × 784 slot had no surface, no color and no frame in flight even 450 ms later.
 A native attachment's provisional visibility does not prove its document is visible. The earlier failures lack lifecycle traces. Keep the 100 ms pixel assertion and check the document title reporting visibility at initial capture and 100 ms.
@@ -973,46 +983,20 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
   The isolated 04c19b3e80 patch kept focus in 5/5 trials with identical helpers. The journey checks focus at click and the first input after a rendered frame.
 - Canvas gradient cells 1 and 5 measured (309, 2) and (1780, 255) on unmodified Stitch cdd64ca0d0 and the focus build. The recorded bounds are (286, 2) and (1779, 255).
 
-- At 2ae01a22c and 9627ae328 make core-test passed formatting, Clippy, 136 Rust tests and graphical relaunch. At 2ae01a22c make app-rs created a 1280 × 800 window with a temporary profile.
-- At c33851cd5a 33 embed, 8 attach and 3 memory/recovery cases passed. The two ignored embed cases are benchmarks.
-  Before the attachment pool fix, retired hosts remained alive after switching. The stricter test failed before teardown and passed after the fix.
-- Evaluate private app views (a58914f84a, dedicated profile only) for internal navigation. Do not grant a page privileges based on the displayed URL.
-- Settings timed out at visibility/address.rs:45 on a619c69d1 and on 46f12a3b16 over 9fe0d61a8f. Reruns passed. Cause unknown.
-- At faf57f550 and dd9bdf9d1 Clippy, 136 tests and relaunch passed. UI lint, 703 UI tests and three Process Manager cases passed at faf57f550.
-- At 177c62671 Clippy, 135 tests and relaunch passed. Removing manual focus lost the first popup/panel key. Close Tab restores focus.
-- A frozen zoomed tab paused over duplicate resizes, resuming on the same handle. Only 1184 × 800 then 1280 × 800 appeared.
-- At edb052163 and after copy and selection, make core-test, UI lint and 703 UI tests passed, with 52 and four targeted Chrome cases respectively.
-  Full Lilo make validate regenerates extension outputs and builds Swift, so it was excluded.
-- Earlier, 133 Rust and 701 UI tests passed. Installed Chrome passed 53/54
-  tabPosition, fullscreen, windowControls and narrowSidebar cases. At line 41
-  of narrowSidebar, Agents moved offscreen and timed out. The unchanged test
-  passed alone. The intermittent visibility change remains unexplained.
+- 2ae01a22c and 9627ae328 passed core-test (136 tests plus graphical relaunch). The former opened a temporary 1280 × 800 window.
+- At c33851cd5a 33 embed, 8 attach and 3 recovery checks passed, excluding two benchmarks. Retired hosts used to outlive switches.
+- Use dedicated private app views (a58914f84a) for internal navigation. Never trust a displayed URL.
+- Intermittent Settings timeout at visibility/address.rs:45 on a619c69d1 and 46f12a3b16 over 9fe0d61a8f. Reruns passed.
+- Manual focus remains necessary for popup and panel typing. Close Tab restores focus. A frozen zoomed tab resumed on the same handle after duplicate resizes.
+- UI lint, 703 tests and three Process Manager cases passed at faf57f550. Full make validate regenerates excluded extension outputs and builds Swift.
+- Chrome narrowSidebar:41 intermittently moved Agents offscreen. The isolated retry passed. The headless shell timeout also reproduced on 3ae68da21.
 
-### Earlier regression coverage
+### Regression coverage
 
-- The graphical test types a loopback URL, clicks the chrome, checks address isolation,
-  Escape, immediate typing after switching and continued editing on return. Explicit
-  focus after navigation prevents losing edits even when the first click starts animation.
-  It closes a tab and reopens the store in another process to verify ID, final redirect
-  destination, history and zoom. Regular spaces restore the second space and load the
-  original lazily. The HTTPS run passed. tabs_bench listed 500 stored tabs on reopen,
-  without restoring 500 renderers.
-- Preview and Peek check animation pause, resume, promotion without changing the handle
-  and menu dismissal preserving the underlying page. The two local MV3 fixtures check
-  title, origin, keyboard isolation and a single textarea edit after menu close. Outside
-  dismissal preserves the click target. Host permissions, activeTab and content scripts
-  are rejected. Physical shortcuts, pointer motion and assistive technology remain open.
-  focus_embedded(child, "") returns Invalid before the first binding.
-- Installed Chrome with a simulated host passed targeted sets covering extensions (14),
-  named documents, positions and previews (53), indexed sidebar and stationary hover (42),
-  theme, editor, rail and dismissal (38), Peek and Shift+Tab (8), and Glass with emulated
-  preferences (8). The headless shell timeout also reproduced on 3ae68da21. The private
-  profile switch passed in isolation after emitting extensionsChanged separately from
-  browserStateChanged. Actual private profiles still need host support.
-- make core-test passed after closed-tab restoration (e8a75036e), snapshot adapter removal,
-  progress changes, regular spaces and hover timer removal. The hover build opened a fresh
-  1280 × 800 window and passed UI lint and 698 tests. The indexed sidebar production
-  bundle matched the measured bundle byte for byte.
+- Loopback address entry, Escape, immediate typing after navigation and switching, closing and relaunching with the final redirect, cookies, localStorage, history, zoom and regular space selection. tabs_bench listed 500 stored tabs without loading them.
+- Preview and Peek check pause, resume, promotion and dismissal. Two MV3 fixtures cover title, origin, keyboard isolation and dismissal. Reject host permissions, activeTab and content scripts. Verify physical shortcuts, motion and assistive technology separately.
+- Chrome with a simulated host covered extensions (14), named documents, positions and previews (53), indexed sidebar and stationary hover (42), theme, editor, rail and dismissal (38), Peek and Shift+Tab (8) and Glass (8). Private switching passed in isolation after splitting extensionsChanged from browserStateChanged. The host still needs private profile isolation.
+- Earlier core-test runs covered closed tabs, snapshot adapter removal, progress, spaces and hover. Production and measured indexed sidebar bundles matched byte for byte.
 
 ## Implementation commits
 
@@ -1258,3 +1242,6 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | e1b60ad68 | -5 | build(stitch): pin indexed native attachments and display links |
 | 59906150d | -6 | test(app): check document visibility alongside captured tab pixels |
 | f207be652 | -3 | fix(app): launch graphical tests and measurements as accessories |
+| 6c9856d50 | -15 | test(app): check animation and typing after window and tab restoration |
+| 2e7b3b48b | -4 | test(app): require site storage and persistent cookies after relaunch |
+| 7d5149dd9 | -1 | build(stitch): pin window profile key support |
