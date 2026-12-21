@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { flushSync } from "svelte";
 import type { BridgeInitialStatePayload } from "../lib/bridge/protocol";
 import { tab } from "./testFixtures";
 import { freshStores, stubBridgeWindow } from "./testHarness";
 
-async function withBar() {
+async function withBar(t: TestContext) {
 	const sent = stubBridgeWindow({ document: true });
 	const loadStore = await freshStores();
 	const tabs = await loadStore("/src/stores/tabs.svelte.ts");
@@ -15,6 +15,7 @@ async function withBar() {
 	const bar = await loadStore("/src/stores/commandBar.svelte.ts");
 	tabs.initTabStore();
 	bar.initCommandBarStore();
+	t.after(() => bar.closeCommandBar());
 
 	const initial = {
 		activeSpaceId: "home",
@@ -42,15 +43,13 @@ async function withBar() {
 	sidebar.applySidebarTabInitialState(initial);
 	flushSync();
 
-	const receive = (
-		globalThis as { window: { __lilo?: { receive(msg: Record<string, unknown>): void } } }
-	).window.__lilo!.receive;
+	const receive = window.__lilo!.receive;
 	const last = (action: string) => sent.filter((message) => message.action === action).at(-1)?.payload;
 	return { sent, bar, receive, last };
 }
 
-test("a tab row answers split, peek, copy, close and move; Option+Return splits it beside the current tab", async () => {
-	const { bar, last } = await withBar();
+test("a tab row answers split, peek, copy, close and move; Option+Return splits it beside the current tab", async (t) => {
+	const { bar, last } = await withBar(t);
 	bar.openCommandBar("@docs");
 
 	assert.equal(bar.getSelectedResult()?.id, "tab-docs");
@@ -62,8 +61,8 @@ test("a tab row answers split, peek, copy, close and move; Option+Return splits 
 	assert.equal(bar.isCommandBarOpen(), false);
 });
 
-test("Shift+Return peeks a history row; Cmd+Backspace removes it from history, never closes a tab", async () => {
-	const { bar, receive, last } = await withBar();
+test("Shift+Return peeks a history row; Cmd+Backspace removes it from history, never closes a tab", async (t) => {
+	const { bar, receive, last } = await withBar(t);
 	bar.openCommandBar("/rust ");
 	receive({ event: "historyResults", query: "rust", results: [
 		{ id: "1", title: "Rust", url: "https://rust.example/", visitCount: 2, lastVisitedAt: Date.now() },
@@ -87,8 +86,8 @@ test("Shift+Return peeks a history row; Cmd+Backspace removes it from history, n
 	assert.equal(bar.isCommandBarOpen(), false);
 });
 
-test("Option+Return on a typed address opens it in a split; an action row takes none of the row keys", async () => {
-	const { bar, last } = await withBar();
+test("Option+Return on a typed address opens it in a split; an action row takes none of the row keys", async (t) => {
+	const { bar, last } = await withBar(t);
 	bar.openCommandBar("example.org");
 	assert.equal(bar.getSelectedResult()?.kind, "navigate");
 	assert.equal(bar.runSelectedResultKey("split"), true);
@@ -103,8 +102,8 @@ test("Option+Return on a typed address opens it in a split; an action row takes 
 	assert.equal(bar.isCommandBarOpen(), true);
 });
 
-test("Cmd+Backspace closes the selected tab in place and the next row takes the selection", async () => {
-	const { bar, last } = await withBar();
+test("Cmd+Backspace closes the selected tab in place and the next row takes the selection", async (t) => {
+	const { bar, last } = await withBar(t);
 	bar.openCommandBar("@");
 	assert.deepEqual(bar.getResults().map((result: { id: string }) => result.id), ["tab-docs", "tab-mail", "tab-waybar"]);
 
@@ -116,8 +115,8 @@ test("Cmd+Backspace closes the selected tab in place and the next row takes the 
 	assert.equal(bar.getSelectedResult()?.id, "tab-mail");
 });
 
-test("Cmd+M on a tab row picks a Space to move it to; Escape goes back to the query", async () => {
-	const { bar, last } = await withBar();
+test("Cmd+M on a tab row picks a Space to move it to; Escape goes back to the query", async (t) => {
+	const { bar, last } = await withBar(t);
 	bar.openCommandBar("@docs");
 
 	assert.equal(bar.runSelectedResultKey("move"), true);
@@ -138,8 +137,8 @@ test("Cmd+M on a tab row picks a Space to move it to; Escape goes back to the qu
 	assert.equal(bar.isMovingTab(), false);
 });
 
-test("the Move Tab action opens the Space level for the current tab, and leaving it keeps the bar open", async () => {
-	const { bar, last } = await withBar();
+test("the Move Tab action opens the Space level for the current tab, and leaving it keeps the bar open", async (t) => {
+	const { bar, last } = await withBar(t);
 	bar.openCommandBar();
 	const move = bar.getResults().find((result: { payload: { action?: string } }) => result.payload.action === "moveActiveTab");
 
@@ -158,8 +157,8 @@ test("the Move Tab action opens the Space level for the current tab, and leaving
 	assert.equal(bar.isCommandBarOpen(), false);
 });
 
-test("Cmd+C copies the selected row's address", async () => {
-	const { bar } = await withBar();
+test("Cmd+C copies the selected row's address", async (t) => {
+	const { bar } = await withBar(t);
 	const copied: string[] = [];
 	Object.defineProperty(globalThis.navigator, "clipboard", {
 		configurable: true,
@@ -173,8 +172,8 @@ test("Cmd+C copies the selected row's address", async () => {
 	assert.equal(bar.isCommandBarOpen(), false);
 });
 
-test("a Space row switches to it, and a Move row moves the current tab", async () => {
-	const { bar, last } = await withBar();
+test("a Space row switches to it, and a Move row moves the current tab", async (t) => {
+	const { bar, last } = await withBar(t);
 	bar.openCommandBar(":work");
 	const rows = bar.getResults().filter((result: { kind: string }) => result.kind === "space" || result.kind === "moveToSpace");
 
@@ -186,8 +185,8 @@ test("a Space row switches to it, and a Move row moves the current tab", async (
 	assert.deepEqual(last("moveTabToSpace"), { tabId: "active", spaceId: "work" });
 });
 
-test("the selection stays on the top row while history arrives, unless the user picked another row", async () => {
-	const { bar, receive } = await withBar();
+test("the selection stays on the top row while history arrives, unless the user picked another row", async (t) => {
+	const { bar, receive } = await withBar(t);
 	const news = [{ id: "n", title: "Hacker News", url: "https://news.ycombinator.com/", visitCount: 50, lastVisitedAt: Date.now() }];
 
 	bar.openCommandBar("news");
@@ -203,8 +202,8 @@ test("the selection stays on the top row while history arrives, unless the user 
 	assert.equal(bar.getSelectedResult()?.id, picked);
 });
 
-test("over a local top row, the ghost text only names the site root that row opens", async () => {
-	const { bar } = await withBar();
+test("over a local top row, the ghost text only names the site root that row opens", async (t) => {
+	const { bar } = await withBar(t);
 
 	bar.openCommandBar("doc");
 	assert.equal(bar.getSelectedResult()?.id, "tab-docs");
@@ -215,8 +214,8 @@ test("over a local top row, the ghost text only names the site root that row ope
 	assert.equal(bar.getAutocompleteSuggestion(), "github.com");
 });
 
-test("a search suggestion never puts ghost text over a top row that does something else", async () => {
-	const { bar, receive } = await withBar();
+test("a search suggestion never puts ghost text over a top row that does something else", async (t) => {
+	const { bar, receive } = await withBar(t);
 	bar.openCommandBar("zebr");
 	receive({ event: "searchSuggestions", query: "zebr", suggestions: ["zebra crossing"] });
 
@@ -224,8 +223,8 @@ test("a search suggestion never puts ghost text over a top row that does somethi
 	assert.equal(bar.getAutocompleteSuggestion(), "");
 });
 
-test("on a slow link, the suggestions for a prefix of the query show what still matches until the exact ones land", async () => {
-	const { bar, receive } = await withBar();
+test("on a slow link, the suggestions for a prefix of the query show what still matches until the exact ones land", async (t) => {
+	const { bar, receive } = await withBar(t);
 	bar.openCommandBar("zebra c");
 	const suggestions = () => bar.getResults().filter((result: { id: string }) => result.id.startsWith("search-suggestion-")).map((result: { title: string }) => result.title);
 
@@ -239,8 +238,8 @@ test("on a slow link, the suggestions for a prefix of the query show what still 
 	assert.deepEqual(suggestions(), ["zebra cake"], "a reply to another query is dropped");
 });
 
-test("a site the query starts leads, and its ghost text and Enter both go there", async () => {
-	const { bar, receive, last } = await withBar();
+test("a site the query starts leads, and its ghost text and Enter both go there", async (t) => {
+	const { bar, receive, last } = await withBar(t);
 	bar.openCommandBar("wiki");
 	receive({ event: "historyResults", query: "wiki", results: [
 		{ id: "w", title: "Wikipedia", url: "https://wikipedia.org/", visitCount: 30, lastVisitedAt: Date.now() },
@@ -252,8 +251,8 @@ test("a site the query starts leads, and its ghost text and Enter both go there"
 	assert.deepEqual(last("navigate"), { url: "https://wikipedia.org/", typed: false });
 });
 
-test("a host prefix completes to the site even when history ranks a deep page of it first", async () => {
-	const { bar, receive, last } = await withBar();
+test("a host prefix completes to the site even when history ranks a deep page of it first", async (t) => {
+	const { bar, receive, last } = await withBar(t);
 	bar.openCommandBar("plex.");
 	receive({ event: "historyResults", query: "plex.", results: [
 		{ id: "deep", title: "Plex", url: "http://plex.home.example/web/index.html#!/", visitCount: 40, lastVisitedAt: Date.now() },
@@ -274,8 +273,8 @@ test("a host prefix completes to the site even when history ranks a deep page of
 	assert.equal(bar.getAutocompleteSuggestion(), "", "a host seen once does not complete");
 });
 
-test("after a deletion, or Delete over the completion, the typed text stays what Enter opens", async () => {
-	const { bar, receive } = await withBar();
+test("after a deletion, or Delete over the completion, the typed text stays what Enter opens", async (t) => {
+	const { bar, receive } = await withBar(t);
 	const history = [{ id: "w", title: "Wikipedia", url: "https://wikipedia.org/", visitCount: 30, lastVisitedAt: Date.now() }];
 	bar.openCommandBar("wikip");
 	receive({ event: "historyResults", query: "wikip", results: history });
