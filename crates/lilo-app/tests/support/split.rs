@@ -19,7 +19,7 @@ pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pa
     super::loaded(b, app, "/pane", "Loaded");
     let right = b.view().unwrap();
     assert_ne!(left, right);
-    crate::restore::checkpoint::snapshot::panes::restart(dir, first, second)?;
+    crate::restore::checkpoint::snapshot::panes::restart(b, dir, first, second)?;
     let before = super::click_and_type(b, app, right, 0.85)?;
     super::click_and_type(b, app, left, 0.42)?;
     assert!(app.run_until(WAIT, || b.active() == Some(first) && frame(right) > before));

@@ -1,4 +1,6 @@
+mod bookmark;
 mod divider;
+mod gesture;
 use super::{Browser, Path, Result, WindowApp, fs};
 use crate::{WAIT, support};
 use lilo_core::{
@@ -8,14 +10,14 @@ use lilo_core::{
 use lilo_store::tabs::Id;
 use std::{env, process::Command};
 
-pub(crate) fn restart(dir: &Path, left: Id, right: Id) -> Result<()> {
-    lilo_store::drain();
+pub(crate) fn restart(b: &Browser<'_>, dir: &Path, left: Id, right: Id) -> Result<()> {
+    gesture::drag(b, dir, left, right)?;
     let snapshot = dir.join("split");
     fs::create_dir(&snapshot)?;
     for file in ["settings.log", "tabs.log"] {
         fs::copy(dir.join(file), snapshot.join(file))?;
     }
-    divider::prepare(&snapshot, left, right)?;
+    support::visibility::address::submit(b)?;
     let child = Command::new(env::current_exe()?)
         .env("LILO_TEST_CHECKPOINT", snapshot)
         .env("LILO_TEST_DESTINATION", "/pane")
@@ -44,5 +46,5 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         assert_eq!(b.active(), Some(id));
         assert_eq!(b.view(), Some(view));
     }
-    Ok(())
+    bookmark::check(b, app, right)
 }

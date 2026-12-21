@@ -21,6 +21,7 @@ pub fn frame(view: ViewHandle) -> u32 {
 }
 
 pub fn click_and_type(b: &Browser<'_>, app: &WindowApp, view: ViewHandle, x: f64) -> Result<u32> {
+    let edits = frame(view) / 1_000_000;
     let (width, height) = b.window().content_size();
     b.window()
         .dispatch_ui_mouse_click(b.child(), width * x, height * 0.5)?;
@@ -29,8 +30,8 @@ pub fn click_and_type(b: &Browser<'_>, app: &WindowApp, view: ViewHandle, x: f64
         return Err(format!("click stalled at {} on {}", s.title(), s.url()).into());
     }
     b.window().dispatch_ui_key_text(b.child(), 0, "a")?;
-    let edited = || frame(view) >= 1_000_000;
-    assert!(app.run_until(WAIT, edited), "first edit missing");
+    let edited = || frame(view) / 1_000_000 > edits;
+    assert!(app.run_until(WAIT, edited), "edit missing after click");
     Ok(frame(view))
 }
 
