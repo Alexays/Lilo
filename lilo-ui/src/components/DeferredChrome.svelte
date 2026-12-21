@@ -18,6 +18,7 @@
   import TabSharePicker from "./page/TabSharePicker.svelte";
   import ShareStatus from "./page/ShareStatus.svelte";
   import TabPreviewCard from "./sidebar/TabPreviewCard.svelte";
+  import FolderRemoval from "./sidebar/FolderRemoval.svelte";
   import TabSwitcher from "./sidebar/TabSwitcher.svelte";
   import SidebarLinkDrop from "./sidebar/SidebarLinkDrop.svelte";
   import WhatsNewHost from "./whatsnew/WhatsNewHost.svelte";
@@ -108,6 +109,7 @@
 {/if}
 <NoticeCapsule />
 <UndoToast />
+<FolderRemoval />
 <FindBar />
 {#if getResponsiveMode().active}
   {#await import("./page/DeviceToolbar.svelte") then toolbar}

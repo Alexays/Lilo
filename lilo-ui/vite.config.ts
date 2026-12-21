@@ -39,9 +39,7 @@ function cspPlugin(): Plugin {
 	};
 }
 
-// Dialog copy loads with the sheet, agents' and settings' copy with their first surface; native strings
-// compile into Swift, and release headlines travel with the optional local notes. None belongs in the
-// chrome's first frame.
+// Keep only the native strings shared with chrome. Other catalogs load with their surfaces.
 function stripNativeStringsPlugin(): Plugin {
 	return {
 		name: "strip-native-strings",
@@ -55,7 +53,8 @@ function stripNativeStringsPlugin(): Plugin {
 		transform(code, id) {
 			if (!/\/i18n\/locales\/[^/]+\.json$/.test(id)) return null;
 			const catalog = JSON.parse(code);
-			delete catalog.native;
+			const shared = ["Delete %@?", "Delete %@ and its %d tabs?", "Its tabs stay in the sidebar.", "This cannot be undone."];
+			catalog.native = Object.fromEntries(shared.map(key => [key, catalog.native[key]]));
 			if (id.endsWith("/en.json")) {
 				delete catalog.whatsNew;
 				delete catalog.agents;

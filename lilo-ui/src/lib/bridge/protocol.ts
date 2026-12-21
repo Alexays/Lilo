@@ -829,7 +829,7 @@ export interface BridgeCommandPayloadMap {
 	};
 
 	updateTabFolder: { id: string; name: string; color: string };
-	deleteTabFolder: { id: string };
+	deleteTabFolder: { id: string; requestId?: string; confirmed?: boolean };
 	setTabFolderCollapsed: { id: string; collapsed: boolean };
 	setTabFolderLock: { id: string; password: string; allowsBiometrics: boolean };
 	unlockTabFolder: { id: string; password?: string; method?: "biometrics" | "deviceOwner" };
@@ -1108,6 +1108,7 @@ export interface BridgeEventPayloadMap {
 	// The selected tab another window shows, or "" when this window shows its own content again.
 	// lockedFolderId is set when the selected tab sits in a locked folder.
 	contentPlaceholder: { tabId: string; lockedFolderId?: string };
+	confirmFolderRemoval: { id: string; requestId: string; name: string; count: number; split: boolean };
 	beginFolderUnlock: { id: string };
 	beginFolderLockSetup: { id: string };
 	folderUnlockFailed: { id: string };

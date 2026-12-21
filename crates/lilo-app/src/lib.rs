@@ -1,6 +1,7 @@
 //! A single Stitch window. The interface owns the layout of its named surfaces.
 mod addons;
 mod address;
+mod folder;
 mod history;
 mod menus;
 mod overlays;
@@ -48,6 +49,7 @@ struct Host {
     page: Surface,
     glance: Surface,
     glanced: Cell<Option<Id>>,
+    folder: folder::Confirmation,
     peek: Surface,
     extension: Surface,
     addons: Arc<Mutex<addons::Catalog>>,
@@ -153,6 +155,7 @@ impl<'a> Browser<'a> {
             page: Surface::new("page"),
             glance: Surface::new("glance"),
             glanced: Cell::default(),
+            folder: folder::Confirmation::default(),
             peek: Surface::new("peek"),
             extension: Surface::new("extension"),
             addons,
@@ -380,6 +383,7 @@ impl Host {
                 }
             }
             "hideTabGlance" => self.glance(None)?,
+            "deleteTabFolder" => self.delete_folder(id(), payload)?,
             "moveTabToSpace" | "moveFolderToSpace" => self.transfer(action, payload)?,
             "createSpace" | "switchSpace" | "deleteSpace" | "switchToRecentTab" => {
                 self.change_space(action, payload)?;

@@ -17,19 +17,19 @@ impl Host {
                 return Ok(());
             }
             if let Some(request) = dialog.pending.take()
-                && request.id() == id
+                && request.id == id
                 && data.get("confirmed") == Some(&Value::Bool(true))
             {
                 let active = self.active();
-                self.release_tabs(self.core.remove_folder(WINDOW, request)?, active)?;
+                self.release_tabs(self.core.remove_folder(WINDOW, &request)?, active)?;
             }
         } else if let Some(request) = self.core.folder_removal(WINDOW, id) {
             let serial = dialog.serial.get().wrapping_add(1);
             let mut msg = format!(
                 r#"{{"event":"confirmFolderRemoval","id":"{}","requestId":"{serial}","count":{},"split":{},"name":"#,
-                format_id(id), request.count(), request.split()
+                format_id(id), request.count, request.split
             ).into_bytes();
-            json::string(&mut msg, request.name());
+            json::string(&mut msg, &request.name);
             msg.push(b'}');
             dialog.serial.set(serial);
             dialog.pending.set(Some(request));

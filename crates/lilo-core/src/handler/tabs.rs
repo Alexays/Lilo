@@ -5,6 +5,7 @@
 //! Each affected window receives its sidebar patch directly on its chrome page.
 
 mod batch;
+pub mod removal;
 use std::collections::{HashMap, HashSet};
 use std::io;
 
@@ -1292,12 +1293,7 @@ fn act(
             tabs.set_layout(required(payload, "folder")?, layout, now)?;
         }
         "folders.delete" => {
-            let id = required(payload, "folder")?;
-            if flag(payload, "withTabs") {
-                tabs.delete_folder_with_tabs(id, now)?;
-            } else {
-                tabs.delete_folder(id, now)?;
-            }
+            tabs.delete_folder(required(payload, "folder")?, flag(payload, "withTabs"), now)?;
         }
         // Newest first. With `reopenableIn`, only those a window showing that space (or none) reopens: none in another
         // private space; `limit` caps them.

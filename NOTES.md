@@ -70,6 +70,9 @@ Avoiding a subtree clone reduced the isolated tree median from 285.782 to 265.84
 Regular transfers stage immutable stacks by hard link or copy, then sync the tree before unlinking sources. Interruption can leave unused links. Test crash recovery and the copy fallback before release.
 Core tests restore nested folders. Offscreen tests retain a live view and Back history and expect a single space snapshot and archive refresh only when crossing spaces. Ctrl+Tab still needs modifier release events from Stitch.
 
+### Folder removal
+deleteTabFolder asks the chrome once and rechecks the shown space, name, split status and ordered descendant IDs. Ordinary folders release tabs and histories. Split removal keeps the panes. Locked and agent-owned trees stay protected until their owners can clean up. Verify modal focus, Escape and screen reader behavior in a real window.
+
 ## Hover preview lifetime
 
 ### Trigger ownership and effect counts

@@ -1,6 +1,7 @@
 mod batch;
 mod downloads;
 mod find;
+mod folder;
 mod permissions;
 mod saved;
 mod transfer;
@@ -11,19 +12,19 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let expected = std::env::var("LILO_TEST_DESTINATION")?;
     super::loaded(b, app, &expected, "Loaded");
     let case = std::env::var("LILO_TEST_CASE")?;
-    if case == "consistent" {
-        return super::navigation::check(b, app);
+    match case.as_str() {
+        "consistent" => return super::navigation::check(b, app),
+        "folder" => return folder::check(b),
+        _ => assert_eq!(b.view().unwrap().state()?.history_count(), 1),
     }
-    assert_eq!(b.view().unwrap().state()?.history_count(), 1);
     if case == "old-history" {
         find::check(b, app)?;
-        downloads::check(b, app)
-    } else {
-        permissions::check(b, app)?;
-        saved::check(b, app)?;
-        batch::check(b, app)?;
-        transfer::check(b, app)
+        return downloads::check(b, app);
     }
+    permissions::check(b, app)?;
+    saved::check(b, app)?;
+    batch::check(b, app)?;
+    transfer::check(b, app)
 }
 
 // The original process stays alive. Only the files on disk survive in each copy.
@@ -39,6 +40,7 @@ pub(super) fn check(
     for (name, log, history, expected) in [
         ("old-history", log.as_slice(), previous_history, "/entry"),
         ("old-log", previous_log, history.as_slice(), "/destination"),
+        ("folder", log.as_slice(), history.as_slice(), "/entry"),
         ("consistent", &log, &history, "/entry"),
     ] {
         let snapshot = dir.join(name);
@@ -47,6 +49,9 @@ pub(super) fn check(
         downloads::prepare(&snapshot)?;
         fs::write(snapshot.join("tabs.log"), log)?;
         fs::write(snapshot.join(path), history)?;
+        if name == "folder" {
+            folder::prepare(&snapshot, path)?;
+        }
         let child = Command::new(std::env::current_exe()?)
             .env("LILO_TEST_CHECKPOINT", snapshot)
             .env("LILO_TEST_DESTINATION", expected)

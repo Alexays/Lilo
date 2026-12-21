@@ -2455,9 +2455,13 @@ impl Tabs {
         Ok(())
     }
 
-    /// Removes a folder; its children take its place in its own parent.
-    pub fn delete_folder(&mut self, id: Id, now: i64) -> io::Result<()> {
+    /// Without its contents, the folder is replaced by its children in order.
+    pub fn delete_folder(&mut self, id: Id, with_tabs: bool, now: i64) -> io::Result<()> {
         let (node, folder) = self.folder_node(id)?;
+        if with_tabs {
+            self.detach_from_tree(id, false, now);
+            return Ok(());
+        }
         let (space, parent, section) = (node.space, node.parent, node.section);
         let children = folder.children.clone();
         let at = self.index_of(id);
@@ -2467,13 +2471,6 @@ impl Tabs {
             self.settle(child, now);
         }
         self.remove(id);
-        Ok(())
-    }
-
-    /// Removes a folder with all it holds.
-    pub fn delete_folder_with_tabs(&mut self, id: Id, now: i64) -> io::Result<()> {
-        self.folder_node(id)?;
-        self.detach_from_tree(id, false, now);
         Ok(())
     }
 
