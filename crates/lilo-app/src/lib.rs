@@ -294,6 +294,7 @@ impl Host {
             "focusPage" => self.focus(&self.page)?,
             "focusPeek" => self.focus(&self.peek)?,
             "focusExtensionSurface" => self.focus(&self.extension)?,
+            "getProfileStats" => chrome::send(WINDOW, &ui::profile_stats(self.addons.count())),
             "loadUnpackedExtension" => self.pick_extension()?,
             "openExtensionPopup" => {
                 if let Some(id) = text("id") {

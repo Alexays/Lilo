@@ -881,9 +881,10 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 ## Lilo follow-up
 
-Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. 015be12e5 (−2) added moveSpace for 55 routes. deleteSpace brings this to 56. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
+Keep the installed Nightly intact until full parity. At e571de675 (−1), 54 of 287 BridgeCommandPayloadMap keys had an explicit Rust chrome route. Count the TypeScript members including quoted names against ui::handles on the posted channel, Host::command and Host::history. 015be12e5 (−2) added moveSpace for 55 routes. deleteSpace and getProfileStats bring this to 57. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
 
 ## Verification
+- 85ca7c6af (+40) and a2f6d3263 (−2) initially missed all events. Register the probe at document start (618f1b52a, −3). Without the route only the control event arrived. The test attaches a capture page at shutdown before and after relaunch. Only the current default profile is available. Count confirmed session extensions in constant time by excluding the only possible outstanding load at the tail (2277806c9, +24). make core-test passed 142 tests and the offscreen journey (two loaded, zero after relaunch). Unpacked extensions are not yet restored.
 
 - Peek above Settings on dc69e93a74 lost focus between pointerdown and click in 5/5 trials. An unexpected Tab blurred the textarea.
   The isolated 04c19b3e80 patch kept focus in 5/5 trials with identical helpers. The journey checks focus at click and the first input after a rendered frame.

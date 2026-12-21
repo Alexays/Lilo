@@ -14,6 +14,16 @@ pub(super) const ACTIONS: &[&str] = &[
     "setSetting",
 ];
 
+pub fn profile_stats(count: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(96);
+    out.extend_from_slice(br#"{"event":"profileStats","extensionCounts":{"#);
+    super::tabs::write_id(&mut out, super::spaces::PROFILE);
+    out.push(b':');
+    json::integer(&mut out, count as u64);
+    out.extend_from_slice(b"}}");
+    out
+}
+
 fn visible(settings: &Settings) -> bool {
     settings.get("sidebarVisible", |v| v != Some("false"))
 }

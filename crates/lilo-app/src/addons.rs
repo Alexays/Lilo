@@ -1,5 +1,7 @@
 //! User-selected unpacked extensions for the current browser session. Only the
 //! picker and trusted Rust callers supply directories. Chrome sends an ID.
+#[cfg(test)]
+mod tests;
 use super::{Browser, Host, Result, WINDOW};
 use lilo_core::{chrome, extensions};
 use std::{cell::RefCell, path::Path, sync::mpsc::Receiver};
@@ -31,6 +33,11 @@ impl Catalog {
         }
     }
 
+    pub(super) fn count(&self) -> usize {
+        let items = self.items.borrow();
+        items.len() - usize::from(items.last().is_some_and(|item| item.origin.is_none()))
+    }
+
     fn announce(&self) {
         let items = self.items.borrow();
         let mut out = br#"{"event":"extensionsChanged","ids":["#.to_vec();
@@ -52,11 +59,8 @@ impl Catalog {
             out.extend_from_slice(br#","version":"#);
             json::string(&mut out, &item.version);
             out.extend_from_slice(br#","isUnpacked":true,"isEnabled":true,"hasPopup":"#);
-            out.extend_from_slice(if item.popup.is_some() {
-                b"true"
-            } else {
-                b"false"
-            });
+            let popup = item.popup.is_some();
+            out.extend_from_slice(if popup { b"true" } else { b"false" });
             out.push(b'}');
         }
         out.extend_from_slice(b"]}");
@@ -101,27 +105,14 @@ impl Catalog {
         {
             return Err("Only unpacked MV3 surfaces without site access are supported".into());
         }
-        let name = manifest
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or("Missing extension name")?;
-        let version = manifest
-            .get("version")
-            .and_then(Value::as_str)
-            .ok_or("Missing extension version")?;
-        let popup = manifest
-            .get("action")
-            .and_then(|a| a.get("default_popup"))
-            .and_then(Value::as_str)
+        let text = |key| manifest.get(key).and_then(Value::as_str);
+        let name = text("name").ok_or("Missing extension name")?;
+        let version = text("version").ok_or("Missing extension version")?;
+        let entry = |key, field| manifest.get(key)?.get(field)?.as_str();
+        let popup = entry("action", "default_popup")
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
-        if popup.is_none()
-            && manifest
-                .get("side_panel")
-                .and_then(|v| v.get("default_path"))
-                .and_then(Value::as_str)
-                .is_none()
-        {
+        if popup.is_none() && entry("side_panel", "default_path").is_none() {
             return Err("Missing popup or side panel".into());
         }
         let mut items = self.items.borrow_mut();
@@ -169,12 +160,8 @@ impl Browser<'_> {
     }
     pub fn extension_ready(&self, id: &str) -> bool {
         self.host.addons.finish();
-        self.host
-            .addons
-            .items
-            .borrow()
-            .iter()
-            .any(|e| e.id == id && e.origin.is_some())
+        let items = self.host.addons.items.borrow();
+        items.iter().any(|e| e.id == id && e.origin.is_some())
     }
     pub fn extension_view(&self) -> Option<ViewHandle> {
         self.host.extension.view()
