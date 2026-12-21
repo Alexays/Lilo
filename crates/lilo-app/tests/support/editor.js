@@ -1,21 +1,20 @@
-// Resolve hit targets after layout. All pointer and keyboard input comes from Stitch.
+// The settings panel moves during opening. Require the same hit point on consecutive frames.
 window.locate = step => {
-  function locate() {
-    const row = [...document.querySelectorAll(".ui-list-row-title")].find(el => el.textContent === (step === "saved" ? "Travelz" : "Travel"));
+  let last;
+  requestAnimationFrame(function locate() {
+    const title = step === "saved" ? "Travelz" : "Travel";
     const el = step === "search" ? document.querySelector(".settings-search input")
-      : (step === "edit" || step === "saved") ? row?.closest(".ui-list-row")?.querySelector("button")
-      : document.querySelector(".identity-name-input");
-    if (el) {
-      const {x, y, width, height} = el.getBoundingClientRect(), cx = Math.round(x + width / 2), cy = Math.round(y + height / 2);
-      if (width && height && el.contains(document.elementFromPoint(cx, cy))) {
-        if (step === "search") document.addEventListener("pointerdown", e => {
-          if (e.target !== el) window.webkit.messageHandlers.lilo.postMessage({action: "reportChromeError", step, hit: e.target.tagName});
-        }, {once: true, capture: true});
-        window.webkit.messageHandlers.probe.postMessage({x: cx, y: cy, value: el.value});
-        return;
-      }
+      : step === "name" ? document.querySelector(".identity-name-input")
+      : [...document.querySelectorAll(".ui-list-row-title")].find(e => e.textContent === title)?.closest(".ui-list-row")?.querySelector("button");
+    const box = el?.getBoundingClientRect();
+    const x = Math.round(box?.x + box?.width / 2), y = Math.round(box?.y + box?.height / 2);
+    if (!el || last?.x !== x || last.y !== y || !el.contains(document.elementFromPoint(x, y))) {
+      last = {x, y};
+      return requestAnimationFrame(locate);
     }
-    requestAnimationFrame(locate);
-  }
-  requestAnimationFrame(locate);
+    if (step === "search") document.addEventListener("pointerdown", e => {
+      if (e.target !== el) window.webkit.messageHandlers.lilo.postMessage({action: "reportChromeError", step, hit: e.target.tagName});
+    }, {once: true, capture: true});
+    window.webkit.messageHandlers.probe.postMessage({x, y, value: el.value});
+  });
 };
