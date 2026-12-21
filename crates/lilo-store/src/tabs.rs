@@ -2200,19 +2200,18 @@ impl Tabs {
         Ok(placed)
     }
 
-    /// Records the window closing on the space it shows, with its active tab: reopening it shows them again.
-    /// The window closes and its active tabs go, a later window of its number starting from each space's history; the
-    /// recently closed keeps the space it showed and its active tab when `recent`.
+    /// Reused window IDs start from space history. Only regular selections need a log record.
     pub fn close_window(&mut self, window: u64, recent: bool, now: i64) {
-        if let Some(space) = self.shown.remove(&window)
-            && recent
-        {
+        if let Some(space) = self.shown.remove(&window).filter(|_| recent) {
             let tab = self.active(window, space);
             self.push_bounded(Vec::new(), Some((space, tab)), now);
         }
-        let before = self.active.len();
-        self.active.retain(|&(id, _), _| id != window);
-        if self.active.len() != before {
+        let mut forget = false;
+        self.active.retain(|&(id, space), _| {
+            forget |= id == window && self.spaces.get(&space).is_some_and(|s| !s.props.private);
+            id != window
+        });
+        if forget {
             self.records.push(WINDOW_FORGET);
             self.records.extend_from_slice(&window.to_le_bytes());
         }
