@@ -1,6 +1,7 @@
 //! The download list: the profile's in lilo-store's downloads store, a private space's in memory until its last row
 //! goes. A row travels as the app's `DownloadItem` encodes it.
 
+mod files;
 mod transfer;
 use std::collections::HashMap;
 use std::io::{self, Write as _};

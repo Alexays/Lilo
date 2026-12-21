@@ -102,6 +102,7 @@ impl Profiles {
         let ended = ended.map(|at| open.remove(at));
         drop(open);
         if let Some(profile) = ended {
+            profile.core.stop_downloads(None);
             session::end(profile.web.raw());
             // Its folder is about to go, so nothing may write there any more.
             if let Some(profile) = Rc::into_inner(profile) {
@@ -174,6 +175,7 @@ impl Profiles {
     pub fn close(&self) -> io::Result<()> {
         let mut result = Ok(());
         for profile in self.open.borrow().iter() {
+            profile.core.stop_downloads(None);
             let saved = profile.core.save_session();
             result = result.and(saved);
         }

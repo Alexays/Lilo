@@ -1,8 +1,5 @@
 use super::{Download, Lists, now};
-use crate::{
-    chrome,
-    handler::{Core, tabs::format_id},
-};
+use crate::{chrome, handler::Core};
 use lilo_store::tabs::Id;
 use std::{
     path::{Path, PathBuf},
@@ -13,7 +10,7 @@ use stitch_embed::{
     STITCH_EVENT_DOWNLOAD_PROGRESS, StitchProfile, StitchStatus, stitch_profile_cancel_download,
 };
 use stitch_sdk::{
-    Decision, HostEvent, ProfileHandle,
+    Decision, HostEvent,
     json::Value,
     window::{Dialog, FileDialogOptions},
 };
@@ -49,12 +46,19 @@ fn available(dir: &Path, name: &str) -> Option<PathBuf> {
         .find(|path| matches!(path.try_exists(), Ok(false)))
 }
 
-fn updated(row: &Download) -> Vec<u8> {
+pub(super) fn updated(row: &Download) -> Vec<u8> {
     let mut out = Vec::new();
     row.write_bridge(&mut out);
     out.pop();
     out.extend_from_slice(br#","event":"downloadUpdated"}"#);
     out
+}
+
+/// A transfer cancelled, its unfinished file with it.
+fn interrupt(row: &mut Download) {
+    "interrupted".clone_into(&mut row.state);
+    row.ended = Some(now());
+    row.missing = true;
 }
 
 impl Core {
@@ -90,11 +94,7 @@ impl Core {
         if !self
             .settings
             .get("askDownloadLocation", |v| v == Some("true"))
-            && let Some(dir) = self
-                .settings
-                .get("downloadsFolder", |v| v.map(PathBuf::from))
-            && dir.is_absolute()
-            && dir.is_dir()
+            && let Some(dir) = self.chosen_folder()
         {
             return available(&dir, name);
         }
@@ -138,10 +138,18 @@ impl Core {
             source: source.into(),
         };
         let mut lists = self.lists();
-        let id = lists.of(private).insert(row);
+        let list = lists.of(private);
+        // The path was free: a row that had its file there has lost it.
+        let earlier = list.newest().into_iter();
+        let earlier = earlier.filter(|r| !r.missing && r.destination == row.destination);
+        let lost: Vec<_> = earlier.map(|r| r.id).collect();
+        let id = list.insert(row);
         lists.active.insert((private, e.id), id);
         let message = updated(lists.of(private).get(id)?);
         drop(lists);
+        for id in lost {
+            self.lose_file(private, id);
+        }
         Some(message)
     }
 
@@ -168,6 +176,8 @@ impl Core {
             if let Some(state) = terminal {
                 state.clone_into(&mut r.state);
                 r.ended = Some(now());
+                // Stitch removes the file of a download that failed.
+                r.missing = state != "complete";
                 r.error = (e.error_code != 0).then(|| e.error_code.to_string());
             }
         });
@@ -224,17 +234,21 @@ impl Core {
         });
     }
 
-    /// The private space is going: its transfers stop and their unfinished files are deleted.
-    pub(in crate::handler) fn forget_downloads(&self, space: Id, profile: ProfileHandle) {
-        let mut lists = self.lists();
-        lists.private.remove(&format_id(space));
-        let transfers: Vec<_> = lists
+    /// Runs before the Stitch profile goes, which would leave the unfinished files behind.
+    pub fn stop_downloads(&self, private: Option<Id>) {
+        let Some(profile) = self.profile(private) else {
+            return;
+        };
+        let profile = StitchProfile { raw: profile.raw() };
+        let transfers: Vec<_> = self
+            .lists()
             .active
-            .extract_if(|key, _| key.0 == Some(space))
+            .extract_if(|key, _| key.0 == private)
             .collect();
-        drop(lists);
-        for ((_, id), _) in transfers {
-            let _ = stitch_profile_cancel_download(StitchProfile { raw: profile.raw() }, id);
+        for ((_, transfer), id) in transfers {
+            if stitch_profile_cancel_download(profile, transfer) == StitchStatus::Ok {
+                self.lists().of(private).edit(id, interrupt);
+            }
         }
     }
 
@@ -277,6 +291,12 @@ impl Core {
             lists = self.lists();
             lists.active.remove(&key)?;
             let list = lists.of(private);
+            list.edit(id, interrupt);
+            return Some(updated(list.get(id)?));
+        }
+        let list = lists.of(private);
+        // The Swift app pauses downloads, and Stitch cannot resume them: what is on disk stays the row's.
+        if action == "cancelDownload" && list.get(id)?.state == "paused" {
             list.edit(id, |row| {
                 "interrupted".clone_into(&mut row.state);
                 row.ended = Some(now());
@@ -286,7 +306,7 @@ impl Core {
         if action != "eraseDownload" {
             return None;
         }
-        lists.of(private).remove(id);
+        list.remove(id);
         drop(lists);
         Some(format!(r#"{{"event":"downloadErased","id":{id}}}"#).into_bytes())
     }
