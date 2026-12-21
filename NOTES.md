@@ -918,7 +918,7 @@ Menus are filled and enabled as they open, nothing is kept up to date before. Ti
 A page gets its shortcuts first, as in Chrome, except the ones menus::reserved lists.
 The interface draws the recent tabs switcher. The keys are watched only while its modifiers are held.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
-Missing, each with its own lot: items for terminals, agents, captures, extensions, mute and split Move Pane, downloads' and extensions' context menus, folder locks. Stitch lacks: a reload without cache, the selection for Find, spelling, substitutions, transformations, speech and Delete items, menu icons, item tooltips, alternate items, context menus in cross-process frames.
+Missing, each with its own lot: items for terminals, agents, captures, extensions, mute and split Move Pane, extensions' context menus, folder locks. Stitch lacks: a reload without cache, the selection for Find, spelling, substitutions, transformations, speech and Delete items, menu icons, item tooltips, alternate items, context menus in cross-process frames.
 Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
 
 ## Data folder
@@ -929,7 +929,7 @@ app.log is the one list of spaces, for every profile and, in memory only, the pr
 A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits. A closed one costs nothing. A profile sends downloads and extensions to the windows on its spaces. On a copy of a real folder (3 profiles, 5 spaces), opening the stores of another profile took 4 to 16 ms, one run, without its Stitch session.
 Deleting the shown space shows the first of the list, then deletes. A tab or folder moved to another profile keeps its history, but its page reloads there, signed in as that profile. A crash between the two halves of that move leaves the tab in both: app.log can record the move, lilo-app does not use it yet.
 A whole space moves with its tree, archive, activation order and saved histories. The target is on disk, then app.log names the new owner, then the source drops its copy: a crash leaves a copy the next move replaces, never a lost space. Recently closed tabs stay behind and are forgotten, as in the Swift app.
-Deleting a profile moves its spaces to the chosen one, hands over the default role, erases its state keys and renames its folder to .deleted-<id> before erasing it on another thread. The next launch finishes an erasure cut short. Its downloads in progress are not cancelled first.
+Deleting a profile moves its spaces to the chosen one, hands over the default role, erases its state keys and renames its folder to .deleted-<id> before erasing it on another thread. The next launch finishes an erasure cut short. Its downloads in progress are cancelled first.
 Missing: extension counts of the profiles not opened yet. The command bar searches the shown profile only.
 Databases from before lilo-core (global.db, lilo.db, ArchivedTabs.json) are not moved in by lilo-app: open such a folder with the Swift app first.
 Sign-ins carry over both ways: lilo-app opens the profile's Stitch session (Profiles/<id>/Stitch) under the key the Swift app keeps in the Keychain. The folder's name (Lilo, Lilo-Nightly, Lilo-Debug) picks the key. Any other folder gets its own. Session cookies stay too, unless Lilo is set to open with an empty window. A session whose key is missing or refused stops lilo-app before the engine opens the folder.
@@ -954,7 +954,25 @@ The sidebar and host use Tabs::locked. Removed duplicate JSON writes for saved t
 
 A hosted link uses the profile's download folder or Stitch's save dialog. Automatic saves require a gesture and an existing configured directory. Stitch exclusively creates the file. The offscreen fixture checks a name collision, bytes, chrome events, reopening the log and erasing history without deleting the file.
 A stalled local response checks that cancellation interrupts the row and removes the partial file before the server closes. The compacted log lost its last update (0 instead of 42 bytes after reopen). Apply changes before encoding. Map session transfer IDs to durable row IDs and ignore late progress.
-Still check the actual picker and Downloads screen. Add retry, drag, context menu and file actions. Stitch needs a standard Downloads directory, safe file open/reveal, an SDK cancellation method and pause/resume with persisted state.
+A row says what its file is. After a crash, a transfer left in flight is complete when its file has the announced length, else interrupted with the bytes on disk, or missing. A failed or cancelled transfer has no file, since Stitch removes it. A file found gone when it is opened marks its row, and so does a new download that takes its path. Only a row that still has its file can delete it.
+Transfers stop before their Stitch profile does: when a private space or a profile is deleted, and on quit. Stitch has no resume, so nothing is worth keeping.
+Files open through Shell::open_external with a file URL, programs after a question. Show Downloads Folder opens the chosen folder, else the last download's, since without a chosen one each save asks where.
+
+## Browsing data
+
+Clear Browsing Data opens its dialog, but clearBrowsingData is not handled: Stitch clears cookies, storage and caches in its C interface only, and clearing the history alone would claim more than it does. Until then the dialog's Clear button waits for an answer that never comes, and can be cancelled. Sizes give the history alone, a kind left out being one not measured.
+allowPopups keeps the site's answer and clears the tab's mark. Nothing reads or sets either yet: that comes with opening page popups (STITCH_EVENT_NEW_VIEW).
+allowCertificateException waits too: session::allow_certificate and PageState::certificate are there, but nothing says the host requires HTTPS (HSTS), and such a host must get no exception, as in Chrome and the Swift app.
+
+Missing from the SDK, with the commands that wait:
+- ProfileHandle::clear_data(kinds, site: Option<&str>, since_ms, tag): clearBrowsingData, removeWebsiteData.
+- ProfileHandle::website_data(tag), each site with its kinds, and bytes by kind: getWebsiteData, websiteDataLoaded, the other sizes.
+- ProfileHandle::download(url): retryDownload. ProfileHandle::pause_download(id) and resume_download(id): pauseDownload, resumeDownload.
+- Shell::reveal(path): showDownloadInFinder. Window::quick_look(path): quickLookDownload. Window::drag_files(paths): startDownloadDrag.
+- CertificateRef::hsts: allowCertificateException. PageState::certificate for a page that loaded, and Window::show_certificate(chain, host): showTabSecurityInfo.
+
+The row's menu leaves out Retry, Quick Look, Show in Finder and Open in Terminal until their commands work.
+Not checked on screen: the save dialog, the Downloads screen, the row menu, opening a file and the question before a program.
 
 ## Site permissions
 
