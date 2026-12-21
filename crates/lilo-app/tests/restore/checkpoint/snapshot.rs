@@ -1,21 +1,16 @@
+mod find;
 use super::{Browser, Path, Result, WindowApp, fs};
 use std::process::Command;
 
 pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let expected = std::env::var("LILO_TEST_DESTINATION")?;
-    let view = b.view().unwrap();
-    assert!(app.run_until(crate::WAIT, || {
-        view.state()
-            .is_ok_and(|s| !s.loading() && s.title() == "Loaded")
-    }));
-    let state = view.state()?;
-    assert!(
-        state.url().ends_with(&expected),
-        "expected {expected}, got {}",
-        state.url()
-    );
+    super::loaded(b, app, &expected, "Loaded");
+    let state = b.view().unwrap().state()?;
     if std::env::var_os("LILO_TEST_MIXED").is_some() {
         assert_eq!(state.history_count(), 1, "stale stack attached");
+        if expected == "/entry" {
+            find::check(b, app)?;
+        }
     } else {
         super::navigation::check(b, app)?;
     }
