@@ -344,6 +344,9 @@ impl Host {
                         }
                         _ => tabs.set_bookmarked(id, false, now),
                     })?;
+                    if self.glanced.get() == Some(id) && self.core.tab_space(WINDOW, id).is_none() {
+                        self.end_glance()?;
+                    }
                 }
             }
             "showTabGlance" => {

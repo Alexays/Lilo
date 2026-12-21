@@ -135,28 +135,17 @@ snapshots use the tab URL if the view state cannot be read. The registry borrow
 ends before querying Stitch. A real failure reported by Stitch still carries
 its own URL and error.
 
-A closed favorite kept its helper view after hideTabGlance. Dismissing or replacing the preview now releases that handle.
-An open tab stays in the registry. Selecting the preview transfers ownership to the page. A late hide cannot destroy it.
-Shutdown skips history writes for closed favorites even while previewing. No timer or list walk is involved. Repeated hover may require a new load.
-The graphical test checks registry membership and ViewHandle::state after dismissal, promotion and close. It drives chrome commands.
-This does not measure physical pointer movement between renderers, process exit or reclaimed memory.
-Stitch fb490fb735 still had the pin's embed and input interface. At 8db39e732 make core-test passed and a fresh make app-rs profile opened at 1280 × 800.
+### Preview ownership
 
-### Foreground changes while previewing
-
-Creating a foreground tab kept a closed favorite's temporary page alive. Host::show now transfers a matching view or detaches an unrelated one.
-The journey checks creation, selection, redundant selection, an unrelated close and promotion without relying on mouseleave. It does not measure renderer wakes.
-Closing a previewed background tab used to call show, which closed Settings and woke the underlying page. Only closing the active tab should select its successor.
-The regression opens Settings from the palette, previews an open favorite, closes it and sends a late hide. Cmd+W then returns to the original page. Both the targeted journey and make core-test passed.
+Dismissal, replacement and removal of a closed favorite release its preview. Without a hide command, unbookmarking previously left the handle live.
+Open tabs keep their handles. Promotion transfers ownership before a late hide. Shutdown skips history writes for closed favorites.
+The graphical journey checks registry membership and view state after redundant selection, foreground creation, switching, removal and closing another tab.
+Closing a background preview leaves Settings open. Cmd+W returns to the underlying page. These checks cover no physical mouse movement, renderer wakes or memory reclamation.
 
 ### Preview activation and focus
 
-The old Rust integration test selected the preview before hiding it. Actual
-clicks on the card's Open button and the pinned row sent hideTabGlance first,
-destroying a closed favorite's temporary view. The tile and top strip left the
-card up pending host confirmation. All four failed the UI handoff test. Shared
-activation now clears the card locally and sends only switchTab for a matching
-preview. Switching elsewhere still dismisses the unrelated preview.
+The card and pinned row sent hideTabGlance before switchTab, destroying the temporary view. The tile and top strip waited for host confirmation.
+All four failed the UI handoff test. Shared activation now clears the card locally and sends only switchTab for a matching preview.
 
 Both pending and visible previews survived window focus loss in strip layouts
 with no sidebar. The app now owns preview dismissal. Only hovered rows and

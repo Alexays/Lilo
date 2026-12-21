@@ -35,13 +35,10 @@ impl Surface {
     }
 
     fn replace(&self, host: &Host, next: Option<ViewHandle>) -> Result<Option<ViewHandle>> {
-        if next == self.view() {
-            return Ok(None);
-        }
-        if let Some(view) = next {
-            host.window.embed_view(host.child, self.name, &view)?;
-        } else {
-            host.window.unembed_view(host.child, self.name)?;
+        match next {
+            _ if next == self.view() => return Ok(None),
+            Some(view) => host.window.embed_view(host.child, self.name, &view)?,
+            None => host.window.unembed_view(host.child, self.name)?,
         }
         Ok(self.shown.replace(next))
     }
@@ -81,6 +78,16 @@ impl Host {
         {
             view.destroy()?;
         }
+        Ok(())
+    }
+
+    pub(super) fn end_glance(&self) -> Result<()> {
+        if self.glance.transferred_to(&self.page) {
+            self.glanced.set(None);
+        } else {
+            self.glance(None)?;
+        }
+        chrome::send(WINDOW, GLANCE_ENDED);
         Ok(())
     }
 
@@ -130,12 +137,7 @@ impl Host {
             self.focus(&self.page)?;
         }
         if self.glanced.get().is_some() {
-            if self.glance.transferred_to(&self.page) {
-                self.glanced.set(None);
-            } else {
-                self.glance(None)?;
-            }
-            chrome::send(WINDOW, GLANCE_ENDED);
+            self.end_glance()?;
         }
         if self.peek.transferred_to(&self.page) {
             chrome::send(WINDOW, Self::PEEK_CLOSED);

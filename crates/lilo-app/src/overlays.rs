@@ -1,4 +1,4 @@
-use super::{GLANCE_ENDED, Host, Id, Result, WINDOW};
+use super::{Host, Id, Result, WINDOW};
 use lilo_core::{chrome, page};
 
 impl Host {
@@ -26,8 +26,7 @@ impl Host {
                 self.show()?;
             }
             if self.glanced.get() == Some(id) {
-                self.glance(None)?;
-                chrome::send(WINDOW, GLANCE_ENDED);
+                self.end_glance()?;
             } else if let Some(view) = page::detach(id) {
                 view.destroy()?;
             }
