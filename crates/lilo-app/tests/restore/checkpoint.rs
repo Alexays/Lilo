@@ -1,19 +1,15 @@
+mod snapshot;
 use super::{Browser, Result, Value, WindowApp, payload};
 use crate::support::loaded;
 use lilo_core::handler::tabs::format_id;
 use lilo_store::tabs::{Field, Id, Tabs};
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 pub fn reopen(dir: &Path) -> Result<()> {
     let context = stitch_sdk::Context::new()?;
     let (app, b) =
         crate::support::fixture::open(&context, dir, stitch_sdk::window::Window::new_offscreen)?;
-    loaded(&b, &app, "/entry", "Loaded");
-    b.command("goForward", &Value::Null)?;
-    loaded(&b, &app, "/destination", "Loaded");
-    b.command("goBack", &Value::Null)?;
-    loaded(&b, &app, "/entry", "Loaded");
-    Ok(())
+    snapshot::restore(&b, &app)
 }
 
 pub fn check(b: &Browser<'_>, app: &WindowApp, dir: &Path, previous: Id) -> Result<()> {
@@ -40,21 +36,12 @@ pub fn check(b: &Browser<'_>, app: &WindowApp, dir: &Path, previous: Id) -> Resu
     loaded(b, app, "/destination", "a");
     lilo_store::drain();
     assert_eq!(fs::read(&file)?, before, "title alone rewrote history");
+    let previous_log = fs::read(dir.join("tabs.log"))?;
     b.command("goBack", &Value::Null)?;
     loaded(b, app, "/entry", "Loaded");
     lilo_store::drain();
 
-    // Only the files already on disk survive. The original browser is still alive.
-    let snapshot = dir.join("interrupted");
-    fs::create_dir_all(snapshot.join(path.parent().unwrap()))?;
-    for name in ["tabs.log", "settings.log"] {
-        fs::copy(dir.join(name), snapshot.join(name))?;
-    }
-    fs::copy(&file, snapshot.join(path))?;
-    let status = Command::new(std::env::current_exe()?)
-        .env("LILO_TEST_CHECKPOINT", snapshot)
-        .status()?;
-    assert!(status.success(), "interrupted session did not restore");
+    snapshot::check(dir, &path, &previous_log, &before)?;
     b.command("closeTab", &Value::Null)?;
     lilo_store::drain();
     assert!(!file.exists(), "closed history was recreated");
