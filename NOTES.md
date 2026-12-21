@@ -1,12 +1,11 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch dc69e93a74 is on origin/main. No local override.
+Base 3ae68da21 on feat/lilo-app. Stitch c33851cd5a is on origin/main. No local override.
 Use CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 The UI bundle comes from build/chrome-ui. The helpers and SDK must use the same revision and ICU data.
 
-After 39a3b1ec33 → dc69e93a74 the shared debug target reused stale stitch-ipc output. Both targets failed with "stale helper program (build hash differs)".
-Make isolates helpers by revision (3.7 GiB here), preserving the old cache. Host and helper fingerprints now match.
+Make isolates helpers by revision (3.7 GiB here) to prevent stale stitch-ipc fingerprints across upgrades.
 
 ## Ownership
 
@@ -571,9 +570,7 @@ journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain o
 
 ### Slot placement, attachment and first key
 
-Root UI mounts separately. Local fix/embed-slot-swap (65 commits, -355 lines) is outside the pin.
-Use stitch-slot-6da61b74d6.patch on dc69e93a74 or stitch-slot-6da61b74d6-on-9fe0d61a8f.diff (-364 lines) on main.
-The latter resolves AX frame and reader test conflicts. Applies at b7967c2588, checked without building that later revision.
+Root UI mounts separately. The table uses pre-rebase IDs for the measurements. The published series (67 commits, -369 lines) drains host references on attachment and retains cross-process AX routing and URL tests.
 
 | Stitch | Lines | Change |
 | --- | ---: | --- |
@@ -996,9 +993,9 @@ window. Compare the rendered result, damage and wake counts with the effect off 
 
 At 1280 × 800 (2×), hidden titlebar centers stayed near (16,16), (39,16), (62,16) across a sidebar toggle at (95,22).
 Moving individual buttons clipped lower hits. Stitch 653e5542c5 moves the group. Tested centers, spacing and lower hits at widths 300 and 425. Passed 20 attach cases and Clippy.
-Local lilo-controls-816c4b68d.patch (-1 line) needs that SDK change. Lilo uses settings at startup and after layout changes.
+Lilo sets the control position at startup and after settings events through the window SDK.
 Captures (left → top → left) showed x=22/45/68 and y=22 → 26 → 22 pt, matching the 15 pt inset and 44/52 pt header centers.
-The journey passed again without captures, as did targeted Clippy. The pin is unchanged.
+The journey passed again without captures, as did targeted Clippy.
 
 Deriving visibility from window mode unless overridden fixed fullscreen toggle x=81 → 8.
 Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), spacing only.
@@ -1007,10 +1004,8 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 - Surface helper staging failure at engine creation. With TMPDIR on PSSD (ownership disabled), ProgramDirectory::open rejects the volume and the pin reports “not a session” until timeout. Both runs failed before sampling. Measurements used /tmp, builds stayed on PSSD.
 
-- At dc69e93a74 replacement clears lift, held and element. update_embeds zeroes missing groups before the next draw.
-  Trace layer transactions during resize, memory pressure and rounded clips between sampled deadlines. Check immediate freezing, input and AX focus transfer.
+- Trace layer transactions during resize, memory pressure and rounded clips. Verify focus transfer with assistive technology.
 - Lilo detaches covered tabs to restore Frozen. While bound, Stitch owns visibility. A missing slot alone means Hidden unless the window freezes.
-- Lilo skips empty focus on initial blank tabs. The pin returns Invalid before the first embed. Check the local fix after updating the pin.
 - Expose resident bytes, CPU sample interval and hosted IDs per helper via snapshots and cancellable subscriptions. Avoid polling or OS code in Lilo.
 - Compare examples/pages/selection.html under WindowApp::run and the test loop. Collect per-view display-link, deadline, callback, submit and present timestamps.
   Identify missed deadlines before changing scheduling or wake frequency.
@@ -1029,16 +1024,11 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 - Wire reduced transparency through to matchMedia. At 39a3b1ec33 stitch-style/src/media.rs
   returns 0.0 for Feature::ReducedTransparency. The current UI fallback can only react to
   changes the engine reports.
-- The pin leaves stale input targets and clears chrome hover over tabs. With dd684e69fb check
-  press and momentum cancellation, 250 ms grace, AX focus return and physical Tab/Shift+Tab
-  after body clicks (window/macos.rs around 859 and 1711). Keep explicit focus when leaving chrome.
-- Push committed URLs, redirects, titles and navigation history on the window loop.
-  Link commit/cancel to request IDs. The last-frame notification fix remains local.
-  At 39a3b1ec33 call_global_str uses thread-local THREAD via call_on. A receiver
-  thread cannot dispatch there. Polling notify_messages misses sleeping windows.
-- The pin truncates placement at 16. Local draws match slots and bindings linearly.
-  The C listing and native stack may sort on order changes. Expose detached
-  visibility and per-view render, present and wake counters.
+- Check press and momentum cancellation, AX focus return and physical Tab/Shift+Tab after body clicks.
+- Push committed URLs, redirects, titles and navigation history on the window loop. Link commit/cancel to request IDs.
+  call_global_str uses thread-local THREAD via call_on. A receiver thread cannot dispatch there.
+- Draws match slots and bindings linearly. Native stacking may sort on order changes.
+  Expose detached visibility and per-view render, present and wake counters.
 
 ## Lilo follow-up
 
@@ -1046,6 +1036,10 @@ Finish space deletion, reordering, profile switching, persistent profile, permis
 localized menus and live session updates. Test non-macOS backends.
 
 ## Verification
+
+- Peek above Settings on dc69e93a74 lost focus between pointerdown and click in 5/5 trials. An unexpected Tab blurred the textarea.
+  The isolated 04c19b3e80 patch kept focus in 5/5 trials with identical helpers. The journey checks focus at click and the first input after a rendered frame.
+- Canvas gradient cells 1 and 5 measured (309, 2) and (1780, 255) on unmodified Stitch cdd64ca0d0 and the focus build. The recorded bounds are (286, 2) and (1779, 255).
 
 - At a619c69d1 make core-test passed Clippy and four app tests. The journey timed out at visibility/address.rs:45 waiting for Settings after editing an address.
   The same journey passed alone. All 132 core/store tests passed separately. With 46f12a3b16 on 9fe0d61a8f the same timeout occurred.
@@ -1323,3 +1317,4 @@ localized menus and live session updates. Test non-macOS backends.
 | 1b01bd822 | -4 | test(app): close a previewed favorite without leaving Settings |
 | 12bcfe97a | -5 | fix(app): keep Settings open when closing a previewed background tab |
 | 27cb6e7a8 | -2 | docs(app): compare tab presentation and CPU with the pinned engine |
+| 8e5a152e9 | -1 | docs(app): record focus cost and last-frame delivery checks |
