@@ -515,10 +515,6 @@ impl Core {
                         .or_default()
                         .1 = None;
                     Ok(())
-                } else if action == "history.changed" {
-                    // Told on the chrome's thread, where its pages are: each asks for its diff, read off it.
-                    self.tell_history_readers();
-                    Ok(())
                 } else if action == "loadHistoryDiff" {
                     self.history_diff(window, &mut out);
                     Ok(())
@@ -611,14 +607,14 @@ impl Core {
     /// Tells each open History page the history changed. A window this core no longer shows (closed, or on another
     /// profile) drops its page.
     fn tell_history_readers(&self) {
-        let tabs = self.tabs.lock().unwrap_or_else(PoisonError::into_inner);
-        let windows: HashSet<u64> = tabs.shown().map(|(window, _)| window).collect();
-        drop(tabs);
         let mut readers = self
             .history_readers
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        readers.retain(|window, _| windows.contains(window));
+        if readers.is_empty() {
+            return;
+        }
+        self.with_tabs(|tabs| readers.retain(|window, _| tabs.shown_space(*window).is_some()));
         for (&window, (_, page)) in readers.iter() {
             if page.is_some() {
                 crate::chrome::send(window, b"{\"event\":\"historyChanged\"}");

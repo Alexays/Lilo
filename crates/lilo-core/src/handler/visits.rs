@@ -19,6 +19,9 @@ impl Core {
         if let Some(profile) = self.extension_profile() {
             extensions::publish_core_change(profile, changed);
         }
+        if changed.starts_with(br#"{"visited":"#) || changed.starts_with(br#"{"removed":"#) {
+            self.tell_history_readers();
+        }
         (self.changed)(changed);
     }
 
@@ -43,18 +46,11 @@ impl Core {
             && url == state.url()
             && url != "about:blank"
         {
-            let item = self
-                .history
+            self.history
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .record_visit(url, title, None, now)?;
-            if let Some(item) = item
-                && let Some(profile) = self.extension_profile()
-            {
-                let mut changed = Vec::new();
-                visited(&mut changed, &item);
-                extensions::publish_core_change(profile, &changed);
-            }
+            self.tell_history_readers();
         }
         Ok(true)
     }
