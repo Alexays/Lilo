@@ -1,5 +1,5 @@
 use super::Hosted;
-use lilo_store::tabs::Id;
+use lilo_store::tabs::{Field, Id};
 use std::{cell::RefCell, collections::HashMap};
 use stitch_sdk::{Navigate, PageState, ViewHandle};
 
@@ -53,19 +53,22 @@ pub fn attach(tab: Id, owned: Hosted) -> ViewHandle {
     page.view
 }
 
-pub fn load(tab: Id, url: &str) -> stitch_sdk::Result<()> {
-    let Some(view) = view(tab) else { return Ok(()) };
-    let before = position(&view.state()?);
-    view.navigate(Navigate::Load {
-        url,
-        replace: false,
-    })?;
-    PAGES.with_borrow_mut(|pages| {
-        if let Some((_, page)) = pages.get_mut(&tab).filter(|(_, page)| page.view == view) {
-            page.before_load = Some(before);
-        }
-    });
-    Ok(())
+/// Keep the request on disk without the previous document's title until commit.
+pub fn load(tab: Id, url: &str) -> stitch_sdk::Result<[(Field, Option<&str>); 2]> {
+    let pending = [(Field::Title, None), (Field::Url, Some(url))];
+    if let Some(view) = view(tab) {
+        let before = position(&view.state()?);
+        view.navigate(Navigate::Load {
+            url,
+            replace: false,
+        })?;
+        PAGES.with_borrow_mut(|pages| {
+            if let Some((_, page)) = pages.get_mut(&tab).filter(|(_, page)| page.view == view) {
+                page.before_load = Some(before);
+            }
+        });
+    }
+    Ok(pending)
 }
 
 pub fn detach(tab: Id) {

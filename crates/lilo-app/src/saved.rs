@@ -3,9 +3,8 @@ use lilo_store::tabs::Section;
 
 impl Host {
     pub(super) fn navigate_tab(&self, id: Id, url: &str) -> Result<()> {
-        page::load(id, url)?;
-        self.core
-            .edit_tabs(|tabs, _| tabs.update(id, &[(Field::Url, Some(url))]))?;
+        let pending = page::load(id, url)?;
+        self.core.edit_tabs(|tabs, _| tabs.update(id, &pending))?;
         if self.active() == Some(id) {
             if self.page().view().is_some() {
                 self.focus(self.page())?;

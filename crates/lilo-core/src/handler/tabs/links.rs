@@ -1,4 +1,4 @@
-use super::{Field, Section, Value, id_of, insert, io, number, text};
+use super::{Section, Value, id_of, insert, io, number, text};
 use crate::{handler::Core, page};
 use lilo_store::tabs::Siblings;
 
@@ -24,10 +24,10 @@ impl Core {
             }) else {
                 return Ok(false);
             };
-            page::load(id, url).map_err(io::Error::other)?;
+            let pending = page::load(id, url).map_err(io::Error::other)?;
             return self.edit_tabs(|tabs, now| {
                 tabs.activate(window, space, id, now)?;
-                tabs.update(id, &[(Field::Url, Some(url))])?;
+                tabs.update(id, &pending)?;
                 Ok(true)
             });
         }

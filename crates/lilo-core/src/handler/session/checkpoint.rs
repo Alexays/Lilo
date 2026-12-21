@@ -4,6 +4,8 @@ use stitch_sdk::PageState;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Checkpoint {
+    Initial,
+    Replace,
     Metadata,
     Navigation,
     Shutdown,
@@ -22,6 +24,10 @@ impl Core {
             return Ok(false);
         };
         let space = node.space;
+        // A commit stores a title even when it is empty. A pending URL has none.
+        let visit = matches!(mode, Checkpoint::Navigation)
+            || matches!(mode, Checkpoint::Initial)
+                && node.tab().is_some_and(|t| t.get(Field::Title).is_none());
         let committed = live.committed(state);
         if let Some((url, title)) = committed {
             tabs.update(id, &[(Field::Url, Some(url)), (Field::Title, Some(title))])?;
@@ -40,6 +46,6 @@ impl Core {
                 }
             }
         }
-        Ok(regular)
+        Ok(regular && visit)
     }
 }

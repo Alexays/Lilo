@@ -10,13 +10,9 @@ pub(super) fn visited(changed: &mut Vec<u8>, item: &Entry) {
 }
 
 impl Core {
-    fn extension_profile(&self) -> Option<u64> {
-        let profile = self.stitch_profile.load(Ordering::Acquire);
-        (profile != 0 && extensions::has_extensions(profile)).then_some(profile)
-    }
-
     pub(super) fn publish(&self, changed: &[u8]) {
-        if let Some(profile) = self.extension_profile() {
+        let profile = self.stitch_profile.load(Ordering::Acquire);
+        if profile != 0 && extensions::has_extensions(profile) {
             extensions::publish_core_change(profile, changed);
         }
         if changed.starts_with(br#"{"visited":"#) || changed.starts_with(br#"{"removed":"#) {
@@ -31,21 +27,13 @@ impl Core {
         live: &page::Live,
         state: &PageState,
         mode: Checkpoint,
-        visiting: bool,
     ) -> io::Result<bool> {
         let Some((url, title)) = live.committed(state) else {
             return Ok(false);
         };
-        let (regular, now) = self.edit_tabs(|tabs, now| {
-            self.save_tab(tabs, id, live, state, mode)
-                .map(|regular| (regular, now))
-        })?;
-        if regular
-            && visiting
-            && state.error_domain() == 0
-            && url == state.url()
-            && url != "about:blank"
-        {
+        let (visit, now) =
+            self.edit_tabs(|tabs, now| Ok((self.save_tab(tabs, id, live, state, mode)?, now)))?;
+        if visit && state.error_domain() == 0 && url == state.url() && url != "about:blank" {
             self.history
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

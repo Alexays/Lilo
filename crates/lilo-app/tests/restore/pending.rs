@@ -18,10 +18,11 @@ pub fn run(dir: &Path, home: Id, first: Id, saved: Id, initial: u32) -> Result<(
 
     let tabs = Tabs::open(dir, 0)?;
     let tab = tabs.node(home).unwrap().tab().unwrap();
+    assert_eq!(tab.get(Field::Url), Some(pending.as_str()));
     assert_eq!(
-        tab.get(Field::Url),
-        Some(pending.as_str()),
-        "shutdown restored the previous URL"
+        tab.get(Field::Title),
+        None,
+        "pending request kept the old title"
     );
     Ok(())
 }

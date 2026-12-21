@@ -173,7 +173,7 @@ Stitch still needs atomic load-time restrictions and submission results per ID. 
 ## History commands
 
 Offscreen relaunch checks Back and Forward in foreground and background tabs, the forward boundary and the original view after closing a copy. Menu tests check nearest-first offsets, repeated or empty titles, boundaries and stale selections. Verify native menu clicks and enabled state timing separately.
-The regular profile used to record zero visits. After restoring opaque session state the child goes forward, back and to a fragment. A refused load, cancellation and shutdown leave exactly those three visits on disk. A successful URL-only fallback still counts as a load. Check rapid replacements with identical history positions once Stitch supplies navigation IDs.
+The regular profile used to record zero visits. After restoring opaque session state the child goes forward, back and to a fragment. A refused load, cancellation and shutdown leave exactly those three visits on disk. A URL-only fallback for an already committed tab adds no visit. Both stale snapshot tests check new visits still arrive. Check rapid replacements with identical history positions once Stitch supplies navigation IDs.
 History readers refresh directly after writes. No Swift history.changed relay or JSON visit for a hosted load. ProfileOptions.extension_host is off, so history.onVisited for hosted loads needs host call handling and permission coverage before enabling it.
 A seeded profile checks typed HTTPS root completion against a known www site. Literal links, explicit paths, ports and unknown sites retain their URL. Background creates leave the active tab unchanged and have no view.
 
@@ -246,9 +246,8 @@ settings.log and the stack after draining writes. The matching case restores /en
 Stitch debfa2d01f (+57), 7ca1a8ad4c (+90), 7974bf8906 (−41) add ViewConfig::session_state_if_current. Require the exact tab URL at the selected index. Identical URLs cannot distinguish generations.
 SDK tests cover adjacent fragments, truncation, trailing bytes and format changes. The original session_state API remains unconditional. With 2bb6f9022 (−1), make core-test passed 143 tests and the offscreen journey. Both mismatches restored only the logged URL. Matching files retained Back and Forward.
 
-Submit to a silent loopback listener and exit without pumping events. The parent must read the requested URL.
-Until the delivered navigation start, history index or count changes, ignore the previous committed state. This needs no URL copy, snapshot or timer.
-Stitch needs a navigation ID to disambiguate rapid requests and cancellation.
+The pending-load test exits immediately after requesting a silent loopback URL. The parent must read that URL without the previous title. Every commit stores a title, including an empty one. Older imports without a title or a usable stack are indistinguishable from first loads.
+Ignore the previous document until navigation start, history index or count changes. Stitch still needs a navigation ID for rapid requests and cancellation.
 
 Removed Core::put_states, states.retain and bulk history APIs. A missing space list could prune all
 history outside the UI allowlist. Migration tests at cb1f79f86 cover legacy.moveIn, keeping existing

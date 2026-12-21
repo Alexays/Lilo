@@ -6,9 +6,9 @@ pub(super) fn check(dir: &Path) -> Result<()> {
         ("old-log", "/destination", "/fresh"),
     ] {
         let pages = History::open(&dir.join(name))?.recent_entries(100);
-        let seen = |path: &str| pages.iter().any(|e| e.url.ends_with(path));
-        assert!(seen(new), "missing new visit in {name}");
-        assert!(!seen(old), "restoration counted in {name}");
+        let find = |path: &str| pages.iter().find(|e| e.url.ends_with(path));
+        assert!(find(new).is_some(), "missing new visit in {name}");
+        assert!(find(old).is_none(), "restoration counted in {name}");
     }
     Ok(())
 }

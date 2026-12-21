@@ -53,14 +53,14 @@ impl Hosted {
                 }
                 // Shutdown retries the checkpoint and reports any remaining write error.
                 let next = super::registry::position(&state);
-                let mode = if saved == Some(next) && event.changed & STITCH_CHANGED_URL == 0 {
-                    Checkpoint::Metadata
-                } else {
-                    Checkpoint::Navigation
+                let mode = match saved {
+                    None if !restoring => Checkpoint::Initial,
+                    Some(last) if last != next => Checkpoint::Navigation,
+                    Some(_) if event.changed & STITCH_CHANGED_URL == 0 => Checkpoint::Metadata,
+                    _ => Checkpoint::Replace,
                 };
-                let visiting = saved != Some(next) && (saved.is_some() || !restoring);
                 if core
-                    .checkpoint_page(id, &page, &state, mode, visiting)
+                    .checkpoint_page(id, &page, &state, mode)
                     .unwrap_or(false)
                 {
                     saved = Some(next);
