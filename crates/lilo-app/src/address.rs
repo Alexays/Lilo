@@ -7,9 +7,11 @@ const FAILED: &[u8] = br#"{"event":"urlCopyFailed"}"#;
 
 fn copy_feedback(
     url: Option<&str>,
-    write: impl FnOnce(&str) -> stitch_sdk::Result<()>,
+    write: impl FnOnce(&[(String, Vec<u8>, String)]) -> stitch_sdk::Result<()>,
 ) -> &'static [u8] {
-    if url.is_some_and(|url| url != "about:blank" && web_url(url) && write(url).is_ok()) {
+    if let Some(url) = url.filter(|&s| s != "about:blank" && web_url(s))
+        && write(&[("text/plain".into(), url.as_bytes().to_vec(), String::new())]).is_ok()
+    {
         COPIED
     } else {
         FAILED
@@ -26,7 +28,7 @@ impl Host {
     pub(super) fn copy_page_url(&self) {
         let state = self.selected_state().unwrap_or_default();
         let url = state.as_ref().map(PageState::url);
-        chrome::send(WINDOW, copy_feedback(url, Clipboard::write_text));
+        chrome::send(WINDOW, copy_feedback(url, Clipboard::write));
     }
 
     pub(super) fn open_address(&self) -> Result<()> {
@@ -49,13 +51,16 @@ mod tests {
     #[test]
     fn copy_reports_the_writer_result_and_preserves_the_full_url() {
         let url = "https://example.com/final?q=a%20b#section";
-        let copied = copy_feedback(Some(url), |text| {
-            assert_eq!(text, url);
+        let copied = copy_feedback(Some(url), |items| {
+            assert_eq!(
+                items,
+                &[("text/plain".into(), url.as_bytes().to_vec(), String::new())]
+            );
             Ok(())
         });
         assert_eq!(copied, COPIED);
-        let unavailable = |_: &str| Err(stitch_sdk::Error::Unsupported);
-        assert_eq!(copy_feedback(Some(url), unavailable), FAILED);
+        let failed = copy_feedback(Some(url), |_| Err(stitch_sdk::Error::Unsupported));
+        assert_eq!(failed, FAILED);
     }
 
     #[test]

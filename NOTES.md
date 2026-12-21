@@ -1,6 +1,6 @@
 # Rust window
 
-Base 3ae68da21 on feat/lilo-app. Stitch 8d17af1dfd on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
+Base 3ae68da21 on feat/lilo-app. Stitch bc65830ec6 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
 Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
@@ -17,7 +17,7 @@ The graphical journey uses a synthetic key in an isolated directory. Relaunch fa
 Lilo persists tabs, spaces, material, settings and final sidebar width. Regular web data lives in LILO_PROFILE/web. Removing FFI broke the Swift link.
 Svelte owns layout and frame color. Mount once. Surface::replace skips duplicate handles. Only lazy creation reads geometry.
 Stitch owns clipping, stacking, hits, focus and capture. Detach restores frozen visibility. Promotion survives delayed dismissal.
-Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Pointer and keyboard focus update only the previous and next slots. Held presses and wheel gestures use direct slot indices. Initial hit testing, paint, window state and wake checks can still scan.
+Attach and replace visit one slot. Detach visits none and moves at most one binding per registry. Pointer and keyboard focus update only the previous and next slots. Held presses and wheel gestures use direct slot indices. Hit routing uses the binding name and painted node. Geometry, paint, window state and wake checks can still scan.
 Keep geometry and order independent of the bound view. Commit visibility, pointer, keys and AX subtree together. Retarget stationary hover without synthetic moves.
 
 Stitch 037ad64be1 releases the registry before Rust delivery and retains names through teardown (fc3c8a991e). A 1 MiB drain allocated zero bytes outside JS and parsing.
@@ -176,17 +176,8 @@ At 80dddb889 the mounted input takes focus immediately. Before the fix a first-f
 UI lint, 703 UI tests and 61 installed Chrome cases passed. Ten address → Settings → return cycles passed on 9fe0d61a8f with 46f12a3b16 (80 ms before typing, no pause before Enter).
 On the pin make core-test passed (136 tests, journey, Clippy) without the 200 ms palette pause. The prior Settings timeout was intermittent. Its link to the focus delay is unproven.
 
-All three toolbar cases failed before the fix. Click, Enter and Space now send
-one empty copyPageURL command and wait for urlCopied or urlCopyFailed.
-The UI test blocks and counts direct writes and checks keyboard focus.
-The palette, File menu and Shift+Cmd+C use the same host action. The host
-reads the selected page's current URL, so a redirected URL need not round-trip
-through the sidebar. A Peek does not replace the main page for this command.
-Blank, missing or non-web pages leave the clipboard untouched.
-
-The Rust tests inject a writer to exercise failure, query strings and fragments.
-The graphical history test checks the live URL after a redirect and relaunch.
-These checks do not exercise the system clipboard or physical menu shortcut.
+Click, Enter and Space had all failed. Each now posts one copyPageURL and waits for urlCopied or urlCopyFailed. UI tests count and block direct writes and check focus. Palette, File menu and Shift+Cmd+C share the action. The main page supplies the redirected URL even with Peek open. Missing, blank or non-web pages leave the clipboard untouched.
+Stitch ae42cc5fbf replaced Clipboard::write_text with Clipboard::write. The injected writer checks a single text/plain item with UTF-8 bytes, full query and fragment, no file name and error reporting. The graphical journey checks a redirected URL on relaunch. Physical shortcuts and system clipboard writes remain unverified.
 
 ## Reopening a closed tab
 
@@ -398,6 +389,16 @@ Columns are target, requested ms, actual start and capture cost in µs, then obs
 Tests use Accessory activation, a watchdog and a loopback server. Production stays Regular. The journey checks animation suspension, handle reuse and the first key after tab and window restoration.
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
 At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
+
+### Resolving surface hits and preserving input order
+
+Stitch 28e55f609e (−2) reproduced a click still reaching the old tab after a surface rename before paint. 62a394ee7e (−2) checks the live name against the painted node for hits, drag, Tab and accessibility. Duplicate names cannot redirect a hit. This removes a binding scan. Page::slot_box still searches surface_nodes for geometry.
+Same Mac, same 20-slot click protocol as below, ae42cc5fbf → 62a394ee7e, rebuilt helpers. Three interleaved pairs in ns/click 44432/43154/41122 → 41721/43230/48902. Medians 43154 → 43230. Discarded an incomplete series after an extra placement in the baseline probe (20,22 instead of 0,2). No demonstrated latency gain.
+Stitch 509a6d2f0e (−1) reproduced lost keys when stitch_page_embeds sorted two slots opposite to their binding order. bc65830ec6 (−1) retains up to three slot names across a reorder to repair keyboard, press and wheel indices. The test verifies key delivery and scrolling outside the tab across enumeration and removal. One unit, 33 embed and 12 attachment tests passed along with formatting, Clippy, rules and commit lint.
+
+Lilo 0fdbeca1a with Stitch 8d17af1dfd → bc65830ec6 and the clipboard API migration, including upstream media and AX changes. Same Mac, three interleaved pairs with matching helpers. Median command 597.21 → 602.88 µs, CPU per animation callback 2.458 → 2.482 ms, elapsed 7.935 → 7.952 ms. Switch ranges overlap.
+Idle 16–28 s, one tab median CPU 0.16056% → 0.01668%, interrupt wakes/s 1.160 → 0.248. Twenty tabs 0.13907% → 0.00108% and 1.079 → 0.166/s. Host interrupts 14/2/25 → 8/3/0 and 0/33/13 → 12/2/1. No helper or package wakes, but new helpers consumed 0.493 ms on the first one-tab run and 1.358 ms on the first twenty-tab run. Four and 23 processes except one 22-process baseline. High variance precludes ranking energy use.
+make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. make app-rs LILO_MEASURE=present initially stalled in dyld before launch. The same process completed 30 captures, incoming 0/0/6/6/6 out of six at 0/8/16/32/100 ms. Median start at the 16 ms target was 25.22 ms. No physical display timing guarantee.
 
 ### Held gestures across slot changes
 
@@ -837,29 +838,15 @@ push pageResponsivenessChanged. This does not measure renderer CPU or wakes.
 
 ## Address bar wakeups
 
-At 5c5c82dbe three alternating 1 / 20 static tab pairs sampled the host, GPU and
-helpers from 4 to 14 s after the start marker. Only processes present at both
-ends contribute. One helper joined during the first 20-tab and third 1-tab interval.
-Interrupt counts per interval in run order, using proc_pid_rusage fields 4 for
-package idle and 5 for interrupts. Package idle counts were zero.
+5c5c82dbe, three alternating 1 / 20 static tab pairs at 4–14 s. Count interrupts for processes present at both ends using proc_pid_rusage field 5. Package wakes (field 4) were zero. A helper joined during the first 20-tab and third 1-tab interval.
 
 | Tabs | Host | Helpers | GPU process | Total CPU ms |
 | --- | --- | --- | --- | --- |
 | 1 | 4, 23, 27 | 2, 2, 2 | 1, 1, 1 | 5.03, 31.07, 33.54 |
 | 20 | 166, 6, 25 | 8, 22, 5 | 0, 0, 0 | 134.79, 5.86, 47.69 |
 
-The host accounts for most of the largest spike. These startup samples include
-other machine activity and do not identify a view or prove a cause.
-
-A separate controlled test found the URL loading bar woke every 400 ms even
-when the window was unfocused. In installed Chrome with the Playwright clock,
-three interleaved pairs replaced just URLDisplay and its progress helper.
-The active tab was loading at 40%, then 95% after focus returned.
-In every pair the callback count fell from 10 to 0 over 4 s unfocused and
-from 13 to 0 over 5 s stalled. The display still advances when focused,
-stops animating after the 30 s deadline, resumes on fresh progress and
-disappears on completion. These are timer counts, not OS wakeups or a CPU gain
-for static pages. The deadline is checked on refocus without a background timer.
+The largest spike was mostly in the host. Startup included concurrent machine activity. These totals cannot identify the responsible view.
+An unfocused loading bar woke every 400 ms. Three interleaved pairs in installed Chrome with the Playwright clock changed only URLDisplay and its progress helper. At 40% then 95% after refocus, callbacks fell from 10 to 0 over 4 s unfocused and 13 to 0 over 5 s stalled in each pair. The bar advances while focused, stops after 30 s, checks that deadline on refocus without a timer, resumes on progress and disappears on completion. JS counts do not measure static page CPU or OS wakes.
 
 ## Glass design
 
@@ -1212,3 +1199,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 7495ddb0b | -34 | refactor(core): drop duplicate tab membership notifications |
 | 81e68c8b7 | -9 | build(stitch): pin indexed keyboard focus transfers |
 | 39f2a353f | -7 | build(stitch): pin targeted pointer focus transfers |
+| 0fdbeca1a | -4 | build(stitch): pin indexed gesture routing |
