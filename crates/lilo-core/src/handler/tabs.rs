@@ -1175,8 +1175,6 @@ fn act(
             tabs.update(tab_id()?, &fields)?;
         }
         "tabs.pin" => tabs.set_pinned(tab_id()?, flag(payload, "pinned"), now)?,
-        "tabs.bookmark" => tabs.set_bookmarked(tab_id()?, flag(payload, "bookmarked"), now)?,
-        "tabs.setHome" => tabs.set_home(tab_id()?, text(payload, "url"))?,
         "tabs.neverSleep" => tabs.set_never_sleep(tab_id()?, flag(payload, "neverSleep"))?,
         "tabs.move" => tabs.move_item(
             required(payload, "id")?,
@@ -1185,17 +1183,6 @@ fn act(
             insert(payload),
             now,
         )?,
-        "tabs.moveToBookmarked" => tabs.move_to_bookmarked(tab_id()?, insert(payload), now)?,
-        "tabs.split" => tabs.split(
-            tab_id()?,
-            required(payload, "target")?,
-            flag(payload, "vertical"),
-            flag(payload, "before"),
-            required(payload, "folderId")?,
-            now,
-        )?,
-        "tabs.replacePane" => tabs.replace_pane(required(payload, "target")?, tab_id()?, now)?,
-        "tabs.unsplit" => tabs.unsplit(tab_id()?, now)?,
         "tabs.import" => {
             let section = section(payload);
             let nodes = payload
@@ -1281,13 +1268,6 @@ fn act(
                     }
                 }
             })?;
-        }
-        "folders.layout" => {
-            let layout = payload
-                .get("layout")
-                .and_then(layout)
-                .ok_or_else(|| error("missing layout"))?;
-            tabs.set_layout(required(payload, "folder")?, layout, now)?;
         }
         "folders.delete" => {
             tabs.delete_folder(required(payload, "folder")?, flag(payload, "withTabs"), now)?;
@@ -1421,19 +1401,6 @@ fn act(
             window(payload),
             text(payload, "partition"),
         ),
-        // The `result` is the tabs restored, in the order they went back.
-        "archive.restore" => {
-            let restored = tabs.restore_archived(&ids(payload, "ids"), now);
-            out.push(b'[');
-            for (at, entry) in restored.iter().enumerate() {
-                if at > 0 {
-                    out.push(b',');
-                }
-                archived(out, entry);
-            }
-            out.push(b']');
-        }
-        "archive.clear" => tabs.clear_archive(required(payload, "space")?),
         "archive.expire" => tabs.expire_archive(now),
         // An older store's spaces, `[{...space, state:{activeTabId, activationHistory, viewedAt, tree}}]`, and archive,
         // `[{id, spaceId, url, title, archivedAt, index}]`: filled once, into a store never written.

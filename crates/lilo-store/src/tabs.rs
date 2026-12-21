@@ -2437,23 +2437,6 @@ impl Tabs {
         Ok(())
     }
 
-    /// Rearranges a split's own panes: ratios, orientations or places; never which tabs they are.
-    pub fn set_layout(&mut self, id: Id, layout: Layout, now: i64) -> io::Result<()> {
-        let (_, folder) = self.folder_node(id)?;
-        let Some(current) = &folder.split else {
-            return Err(error(NOT_FOUND));
-        };
-        let (mut old, mut new) = (current.panes(), layout.panes());
-        old.sort_unstable();
-        new.sort_unstable();
-        if old != new {
-            return Err(error(NOT_FOUND));
-        }
-        self.update_folder(id, |folder| folder.split = Some(layout));
-        self.fix_split(id, now);
-        Ok(())
-    }
-
     /// Without its contents, the folder is replaced by its children in order.
     pub fn delete_folder(&mut self, id: Id, with_tabs: bool, now: i64) -> io::Result<()> {
         let (node, folder) = self.folder_node(id)?;
