@@ -1,3 +1,4 @@
+mod folder;
 use lilo_app::Result;
 use lilo_core::handler::{Core, ui};
 use std::path::Path;
@@ -17,7 +18,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
         &root,
         "index.html",
         &["lilo", "core", "probe"],
-        &[("boot.js", &boot), ("editor.js", include_str!("editor.js"))],
+        &[("boot.js", &boot), ("editor.js", folder::PROBE)],
         Size {
             width: 1280,
             height: 800,
@@ -31,6 +32,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
     let ui = page.ui_handle();
     let child = win.mount_ui_page(&ui, Rect::new(0., 0., 1280., 800.))?;
     win.focus();
+    let receive = |data: &str| ui.call_global(0, "__lilo.receive", data);
     let wait = |step: &str| {
         let mut point = None;
         let mut done = false;
@@ -57,12 +59,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
                     if ui::handles(action, channel == "core") {
                         let reply = core.dispatch(Some(1), Ok(msg));
                         if reply.starts_with(br#"{"event":"#) {
-                            ui.call_global(
-                                0,
-                                "__lilo.receive",
-                                std::str::from_utf8(&reply).unwrap(),
-                            )
-                            .unwrap();
+                            receive(std::str::from_utf8(&reply).unwrap()).unwrap();
                             done |=
                                 step == "save" && reply.starts_with(br#"{"event":"spaceUpdated","#);
                         }
@@ -88,7 +85,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
         Ok(())
     };
     let search = || -> Result<()> {
-        ui.call_global(0, "__lilo.receive", r#"{"event":"openSettings"}"#)?;
+        receive(r#"{"event":"openSettings"}"#)?;
         click("search", "Travel")
     };
     wait("ready");
@@ -99,6 +96,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
     wait("save");
     search()?;
     locate("saved")?;
+    folder::check(app, &win, child, ui)?;
     win.unmount(child)?;
     drop(core);
     lilo_store::drain();
