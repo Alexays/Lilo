@@ -1,0 +1,263 @@
+use super::{
+    Favicons, Field, HashSet, Id, List, PoisonError, Section, Tabs, io, json, site_host, time,
+    write_id, write_ids,
+};
+use crate::{
+    chrome,
+    handler::{Core, runtime::GracePeriods},
+    page,
+};
+use lilo_store::tabs::{RECENTLY_CLOSED, Tab};
+use std::io::Write as _;
+
+fn web(url: &str) -> bool {
+    page::web_url(url) && url != "about:blank"
+}
+
+fn undo(tab: &Tab, count: usize, archived: &[Id]) -> Vec<u8> {
+    let title = tab
+        .get(Field::Title)
+        .filter(|title| !title.is_empty())
+        .or_else(|| tab.get(Field::Url));
+    let mut out = br#"{"event":"tabClosedUndoable","title":"#.to_vec();
+    json::string(&mut out, title.unwrap_or_default());
+    if count > 1 {
+        let _ = write!(out, ",\"count\":{count}");
+    }
+    if !archived.is_empty() {
+        out.extend_from_slice(br#","archivedIds":"#);
+        write_ids(&mut out, archived);
+    }
+    out.push(b'}');
+    out
+}
+
+impl Core {
+    pub fn close_tabs(
+        &self,
+        window: u64,
+        ids: impl IntoIterator<Item = Id>,
+    ) -> io::Result<Option<(Id, Vec<Id>)>> {
+        let mut notice = None;
+        let mut count = 0;
+        let result = self.edit_tabs(|tabs, now| {
+            let Some(space) = tabs.shown_space(window) else {
+                return Ok(None);
+            };
+            let mut closed = Vec::new();
+            for id in ids {
+                let Some(node) = tabs
+                    .node(id)
+                    .filter(|n| n.space == space && n.open_tab() && !tabs.locked(id))
+                else {
+                    continue;
+                };
+                let live = page::live(id);
+                let state = live.as_ref().and_then(|p| p.view.state().ok());
+                let current = live
+                    .as_ref()
+                    .zip(state.as_ref())
+                    .and_then(|(p, s)| p.committed(s));
+                let url = current
+                    .map(|(url, _)| url)
+                    .or_else(|| node.tab()?.get(Field::Url));
+                let record = node.section == Section::Unpinned && url.is_some_and(web);
+                let fields = current
+                    .map(|(url, title)| [(Field::Url, Some(url)), (Field::Title, Some(title))]);
+                tabs.close(
+                    id,
+                    record,
+                    fields.as_ref().map_or(&[], |values| values.as_slice()),
+                    now,
+                )?;
+                count += usize::from(record);
+                closed.push(id);
+            }
+            if count > 0
+                && let Some(last) = tabs
+                    .recently_closed()
+                    .next_back()
+                    .and_then(|entry| entry.tabs.last())
+            {
+                notice = Some(undo(&last.tab, count.min(RECENTLY_CLOSED), &[]));
+            }
+            Ok(Some((space, closed)))
+        })?;
+        if let Some(message) = notice {
+            chrome::send(window, &message);
+        }
+        Ok(result)
+    }
+
+    pub fn archive_idle(
+        &self,
+        window: u64,
+        preview: Option<Id>,
+    ) -> io::Result<Option<(Id, Vec<Id>)>> {
+        let mut notice = None;
+        let result = self.edit_tabs(|tabs, now| {
+            let Some(space) = tabs.shown_space(window) else {
+                return Ok(None);
+            };
+            let excluded = tabs
+                .shown()
+                .filter(|&(_, s)| s == space)
+                .filter_map(|(w, s)| tabs.active(w, s))
+                .chain(preview)
+                .collect();
+            let mut ids = tabs.archive_candidates(space, None, &excluded);
+            let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
+            ids.retain(|&id| {
+                !runtime.get(id).is_some_and(|r| {
+                    r.has_popup
+                        || r.is_protected(false, None, now as f64, &GracePeriods::default(), false)
+                })
+            });
+            drop(runtime);
+            ids.retain(|&id| page::view(id).is_none_or(|v| v.state().is_ok_and(|s| !s.loading())));
+            if ids.is_empty() {
+                return Ok(None);
+            }
+            let archived = tabs.archive_tabs(space, &ids, true, now);
+            let retained = &archived[archived
+                .len()
+                .saturating_sub(lilo_store::tabs::ARCHIVE_PER_SPACE)..];
+            if !retained.is_empty()
+                && let Some(last) = tabs.archived().last()
+            {
+                notice = Some(undo(&last.tab, retained.len(), retained));
+            }
+            Ok(Some((space, archived)))
+        })?;
+        if let Some(message) = notice {
+            chrome::send(window, &message);
+        }
+        Ok(result)
+    }
+
+    pub fn restore_archived(&self, window: u64, ids: &[Id]) -> io::Result<bool> {
+        self.edit_tabs(|tabs, now| {
+            let Some(space) = tabs.shown_space(window) else {
+                return Ok(false);
+            };
+            let allowed: HashSet<_> = tabs
+                .archived()
+                .iter()
+                .filter(|e| e.space == space)
+                .map(|e| e.id)
+                .collect();
+            let ids: Vec<_> = ids
+                .iter()
+                .copied()
+                .filter(|id| allowed.contains(id))
+                .collect();
+            let restored = tabs.restore_archived(&ids, now);
+            let [tab] = restored.as_slice() else {
+                return Ok(false);
+            };
+            tabs.activate(window, space, tab.id, now)?;
+            Ok(true)
+        })
+    }
+
+    pub fn clear_archive(&self, window: u64) -> io::Result<()> {
+        self.edit_tabs(|tabs, _| {
+            if let Some(space) = tabs.shown_space(window) {
+                tabs.clear_archive(space);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn archived_tabs(&self, window: u64) -> Vec<u8> {
+        self.with_tabs(|tabs| {
+            let Some(space) = tabs.shown_space(window) else {
+                return br#"{"event":"archivedTabs","tabs":[],"favicons":{}}"#.to_vec();
+            };
+            state(
+                tabs,
+                &mut self.favicons.lock().unwrap_or_else(PoisonError::into_inner),
+                window,
+                space,
+            )
+        })
+    }
+
+    pub fn restore_closed_tab(&self, window: u64) -> io::Result<bool> {
+        self.edit_tabs(|tabs, now| {
+            let Some(space) = tabs.shown_space(window) else {
+                return Ok(false);
+            };
+            let entry = tabs.recently_closed().rev().find_map(|closed| {
+                let [tab] = closed.tabs.as_slice() else {
+                    return None;
+                };
+                let url = tab.tab.get(Field::Url)?;
+                (tab.space == space
+                    && tab.section == Section::Unpinned
+                    && web(url)
+                    && tabs.node(tab.id).is_none())
+                .then_some(closed.id)
+            });
+            let Some(entry) = entry else { return Ok(false) };
+            tabs.reopen(entry, None, Some(window), now)?;
+            Ok(true)
+        })
+    }
+}
+
+pub(super) fn state(tabs: &Tabs, favicons: &mut Favicons, window: u64, space: Id) -> Vec<u8> {
+    let mut out = Vec::new();
+    let partition = crate::handler::sidebar::partition(tabs, space);
+    snapshot(
+        &mut out,
+        tabs,
+        favicons,
+        space,
+        Some(window),
+        partition.as_deref(),
+    );
+    out
+}
+
+pub(super) fn snapshot(
+    out: &mut Vec<u8>,
+    tabs: &Tabs,
+    favicons: &mut Favicons,
+    space: Id,
+    window: Option<u64>,
+    partition: Option<&str>,
+) {
+    out.extend_from_slice(b"{\"event\":\"archivedTabs\",\"tabs\":[");
+    let mut sites = Vec::new();
+    for entry in tabs
+        .archived()
+        .iter()
+        .rev()
+        .filter(|entry| entry.space == space)
+    {
+        if !sites.is_empty() {
+            out.push(b',');
+        }
+        let url = entry.tab.get(Field::Url).unwrap_or_default();
+        out.extend_from_slice(b"{\"id\":");
+        write_id(out, entry.id);
+        out.extend_from_slice(b",\"url\":");
+        json::string(out, url);
+        out.extend_from_slice(b",\"title\":");
+        json::string(out, entry.tab.get(Field::Title).unwrap_or_default());
+        out.extend_from_slice(b",\"archivedAt\":");
+        time(out, entry.at);
+        out.push(b'}');
+        sites.push(site_host(url));
+    }
+    out.extend_from_slice(b"],\"favicons\":");
+    favicons.join(
+        out,
+        window,
+        List::ArchivedTabs,
+        partition,
+        sites.iter().map(String::as_str),
+    );
+    out.push(b'}');
+}
