@@ -1,0 +1,71 @@
+use super::{Browser, Path, Result, WAIT, WindowApp, loaded, probe};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    sync::mpsc,
+};
+use stitch_sdk::{
+    Navigate, ScriptedPage,
+    json::{self, Value},
+};
+
+pub(super) fn check(
+    b: &Browser<'_>,
+    app: &WindowApp,
+    page: &mut ScriptedPage<'_>,
+    dir: &Path,
+) -> Result<()> {
+    let server = TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}/", server.local_addr()?);
+    let (release, wait) = mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        for mut socket in server.incoming().flatten() {
+            let mut request = [0; 1024];
+            let _ = socket.read(&mut request);
+            if request.starts_with(b"GET /pending ") {
+                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 1000000\r\n\r\n");
+                let _ = socket.write_all(&vec![1; 65536]);
+                let _ = wait.recv_timeout(WAIT);
+                return;
+            }
+            let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<title>Cancel</title><a style='position:fixed;inset:0' download='pending.bin' href='/pending'>Save</a>");
+        }
+    });
+    b.view().unwrap().navigate(Navigate::Load {
+        url: &url,
+        replace: false,
+    })?;
+    loaded(b, app, "/", "Cancel");
+    let (w, h) = b.window().content_size();
+    b.window()
+        .dispatch_ui_mouse_click(b.child(), w * 0.65, h * 0.5)?;
+    let path = dir.join("pending.bin");
+    let mut id = None;
+    assert!(app.run_until(WAIT, || {
+        probe::drain(page, |msg| {
+            if msg.get("filename").and_then(Value::as_str) == Some("pending.bin") {
+                id = msg.get("id").and_then(Value::as_i64);
+            }
+        })
+        .unwrap();
+        id.is_some() && path.exists()
+    }));
+    let payload = format!(r#"{{"id":{}}}"#, id.unwrap());
+    let payload = json::parse(payload.as_bytes())?;
+    b.command("cancelDownload", &payload)?;
+    let mut cancelled = false;
+    assert!(app.run_until(WAIT, || {
+        probe::drain(page, |msg| {
+            if msg.get("id").and_then(Value::as_i64) == id
+                && msg.get("state").and_then(Value::as_str) == Some("interrupted")
+            {
+                cancelled = true;
+            }
+        })
+        .unwrap();
+        cancelled && !path.exists()
+    }));
+    drop(release);
+    b.command("eraseDownload", &payload)?;
+    Ok(())
+}
