@@ -314,11 +314,8 @@ fn listed(out: &mut Vec<u8>, tabs: &Tabs, id: Id, node: &Node, tab: &Tab, fields
             }
             // The layout of the split whose pane the tab is, or null.
             "split" => {
-                match node
-                    .parent
-                    .and_then(|parent| tabs.node(parent)?.folder()?.split.as_ref())
-                {
-                    Some(layout) => write_layout(out, layout),
+                match tabs.split_of(id) {
+                    Some((_, layout, _)) => write_layout(out, layout),
                     None => out.extend_from_slice(b"null"),
                 }
                 continue;

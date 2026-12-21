@@ -46,7 +46,7 @@ struct Host {
     child: ChildId,
     profile: OwnedProfile,
     _engine: EngineHandle,
-    page: Surface,
+    panes: surfaces::Panes,
     glance: Surface,
     glanced: Cell<Option<Id>>,
     folder: folder::Confirmation,
@@ -66,7 +66,7 @@ pub struct Browser<'a> {
 impl std::fmt::Debug for Browser<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Browser")
-            .field("shown", &self.host.page.view())
+            .field("shown", &self.host.page().view())
             .finish_non_exhaustive()
     }
 }
@@ -152,7 +152,7 @@ impl<'a> Browser<'a> {
             child,
             profile,
             _engine: engine,
-            page: Surface::new("page"),
+            panes: surfaces::Panes::default(),
             glance: Surface::new("glance"),
             glanced: Cell::default(),
             folder: folder::Confirmation::default(),
@@ -222,7 +222,7 @@ impl<'a> Browser<'a> {
         self.host.active()
     }
     pub fn view(&self) -> Option<ViewHandle> {
-        self.host.page.view()
+        self.host.page().view()
     }
     pub fn peek(&self) -> Option<ViewHandle> {
         self.host.peek.view()
@@ -271,33 +271,42 @@ impl Host {
             .set_control_position(15, if compact { 22 } else { 26 });
     }
     fn drain(&self, ui: stitch_sdk::app::UiPageHandle) {
-        let _ = ui.drain_messages(|channel, raw| {
-            if self.closed.get() || raw.len() > 1024 * 1024 {
-                return;
-            }
-            let Ok(msg) = json::parse(raw) else { return };
-            let Some(action) = msg.get("action").and_then(Value::as_str) else {
-                return;
-            };
-            if ui::handles(action, channel == "core") {
-                let setting = action == "setSetting";
-                let reply = self.core.dispatch(Some(WINDOW), Ok(msg));
-                if reply.starts_with(br#"{"event":"#) {
-                    if setting {
-                        self.align_controls();
-                    }
-                    chrome::send(WINDOW, &reply);
+        let _ = ui.drain_input(
+            |view| self.pane_focused(view),
+            |channel, raw| self.message(channel, raw),
+        );
+    }
+
+    fn message(&self, channel: &str, raw: &str) {
+        if self.closed.get() || raw.len() > 1024 * 1024 {
+            return;
+        }
+        let Ok(msg) = json::parse(raw) else { return };
+        let Some(action) = msg.get("action").and_then(Value::as_str) else {
+            return;
+        };
+        if ui::handles(action, channel == "core") {
+            let setting = action == "setSetting";
+            let reply = self.core.dispatch(Some(WINDOW), Ok(msg));
+            if reply.starts_with(br#"{"event":"#) {
+                if setting {
+                    self.align_controls();
                 }
-            } else {
-                self.dispatch(action, msg.get("payload").unwrap_or(&Value::Null));
+                chrome::send(WINDOW, &reply);
             }
-        });
+        } else {
+            self.dispatch(action, msg.get("payload").unwrap_or(&Value::Null));
+        }
     }
 
     fn dispatch(&self, action: &str, payload: &Value<'_>) {
         if let Err(error) = self.command(action, payload) {
-            let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
+            Self::alert(error);
         }
+    }
+
+    fn alert(error: impl std::fmt::Display) {
+        let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
     }
 
     fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
@@ -323,19 +332,19 @@ impl Host {
                 }
             }
             "permissionResponse" => {
-                chrome::permission::respond(&self.core, WINDOW, self.page.view(), payload);
+                chrome::permission::respond(&self.core, WINDOW, self.page().view(), payload);
             }
             "getSitePermissions" | "setSitePermission" | "revokeSitePermission" => {
                 chrome::send(WINDOW, &self.core.site_permissions(action, payload));
             }
             "showFindBar" => {
                 self.window.focus_embedded(self.child, "")?;
-                chrome::find::show(WINDOW, self.page.view())?;
+                chrome::find::show(WINDOW, self.page().view())?;
             }
             "findInPage" | "findNext" | "findPrevious" | "dismissFind" => {
-                chrome::find::command(WINDOW, self.page.view(), action, payload)?;
+                chrome::find::command(WINDOW, self.page().view(), action, payload)?;
             }
-            "focusPage" => self.focus(&self.page)?,
+            "focusPage" => self.focus(self.page())?,
             "focusPeek" => self.focus(&self.peek)?,
             "focusExtensionSurface" => self.focus(&self.extension)?,
             "getProfileStats" => chrome::send(WINDOW, &ui::profile_stats(self.addons().count())),
@@ -351,7 +360,7 @@ impl Host {
                     chrome::send(WINDOW, br#"{"event":"peekChanged","visible":true}"#);
                 }
             }
-            "closePeek" => close_peek(Some(&self.page))?,
+            "closePeek" => close_peek(Some(self.page()))?,
             "openPeek" => self.promote_peek()?,
             "copyPageURL" => self.copy_page_url(),
             "address" => {
@@ -375,7 +384,7 @@ impl Host {
             }
             "showTabGlance" => {
                 let target = text("tabId").and_then(parse_id).filter(|id| {
-                    Some(*id) != self.active() && self.core.tab_space(WINDOW, *id).is_some()
+                    !self.panes.contains(*id) && self.core.tab_space(WINDOW, *id).is_some()
                 });
                 self.glance(target)?;
                 if self.glance.view().is_none() {
@@ -383,6 +392,11 @@ impl Host {
                 }
             }
             "hideTabGlance" => self.glance(None)?,
+            "newSplitView" | "splitTab" | "splitURL" | "unsplitTab" | "closeSplitView" => {
+                if self.core.split_command(WINDOW, action, payload)? {
+                    self.show_tab(action == "newSplitView")?;
+                }
+            }
             "deleteTabFolder" => self.delete_folder(id(), payload)?,
             "moveTabToSpace" | "moveFolderToSpace" => self.transfer(action, payload)?,
             "createSpace" | "switchSpace" | "deleteSpace" | "switchToRecentTab" => {
@@ -402,7 +416,7 @@ impl Host {
             "closeTab" => self.close_tabs(id())?,
             "closeTabs" => self.close_tabs(ids(payload, "ids"))?,
             "clearUnpinnedTabs" => {
-                self.release_tabs(self.core.archive_idle(WINDOW, self.glanced.get())?, None)?;
+                self.release_tabs(self.core.archive_idle(WINDOW, self.glanced.get())?)?;
             }
             "loadArchivedTabs" => chrome::send(WINDOW, &self.core.archived_tabs(WINDOW)),
             "clearArchivedTabs" => self.core.clear_archive(WINDOW)?,
@@ -412,7 +426,7 @@ impl Host {
                 }
             }
             "zoomIn" | "zoomOut" | "zoomReset" | "resetZoomLevel" => {
-                let active = self.page.view().map(ViewHandle::state).transpose()?;
+                let active = self.page().view().map(ViewHandle::state).transpose()?;
                 let active = active.as_ref().and_then(|state| host(state.url()));
                 let reset = action == "resetZoomLevel";
                 if let Some(site) = if reset {
@@ -443,13 +457,18 @@ impl Host {
         Ok(())
     }
 
+    fn show_tab(&self, blank: bool) -> Result<()> {
+        self.show()?;
+        if blank {
+            chrome::send(WINDOW, br#"{"event":"openCommandBar","selectAll":true}"#);
+        }
+        Ok(())
+    }
+
     fn new_tab(&self, url: &str, background: bool) -> Result<()> {
         self.core.new_tab(WINDOW, url, background)?;
         if !background {
-            self.show()?;
-            if url.is_empty() {
-                chrome::send(WINDOW, br#"{"event":"openCommandBar","selectAll":true}"#);
-            }
+            self.show_tab(url.is_empty())?;
         }
         Ok(())
     }

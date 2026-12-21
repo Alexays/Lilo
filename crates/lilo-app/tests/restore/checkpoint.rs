@@ -1,5 +1,5 @@
 mod navigation;
-mod snapshot;
+pub(crate) mod snapshot;
 use super::{Browser, Result, Value, WindowApp, payload};
 use crate::support::loaded;
 use lilo_core::handler::tabs::format_id;

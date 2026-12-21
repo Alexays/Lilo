@@ -20,7 +20,7 @@ fn copy_feedback(
 
 impl Host {
     fn selected_state(&self) -> stitch_sdk::Result<Option<PageState>> {
-        let mounted = self.page.view();
+        let mounted = self.page().view();
         let selected = mounted.or_else(|| self.active().and_then(page::view));
         selected.map(ViewHandle::state).transpose()
     }

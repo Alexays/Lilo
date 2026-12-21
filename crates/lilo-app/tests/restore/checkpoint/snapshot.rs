@@ -2,6 +2,7 @@ mod batch;
 mod downloads;
 mod find;
 mod folder;
+pub(crate) mod panes;
 mod permissions;
 mod saved;
 mod transfer;
@@ -14,6 +15,7 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let case = std::env::var("LILO_TEST_CASE")?;
     match case.as_str() {
         "consistent" => return super::navigation::check(b, app),
+        "split" => return panes::check(b, app),
         "folder" => return folder::check(b),
         _ => assert_eq!(b.view().unwrap().state()?.history_count(), 1),
     }

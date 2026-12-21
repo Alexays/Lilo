@@ -17,7 +17,6 @@ import { initPanelsStore } from "./panels.svelte";
 import { initPowerStore } from "./power.svelte";
 import { initSavedStore } from "./saved.svelte";
 import { initSidePanelStore } from "./sidePanel";
-import { initSplitPanesStore } from "./splitPanes.svelte";
 import { initSplitPaneDragStore } from "./splitPaneDrag.svelte";
 import { initKeepAwakeStore } from "./keepAwake.svelte";
 import { initAgentsStore } from "./agents.svelte";
@@ -78,7 +77,6 @@ const DEFERRED_STORES: StoreInitializer[] = [
 	initPowerStore,
 	initSavedStore,
 	initSidePanelStore,
-	initSplitPanesStore,
 	initSplitPaneDragStore,
 	initKeepAwakeStore,
 	initAgentsStore,

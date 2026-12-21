@@ -32,7 +32,8 @@ Only effective changes send tabLayoutChanged. Explicit defaults persist because 
 - All 48 newest-first callback sequences retain the final edge. Left → right → left used to end on right. Ordinary and skipped transitions each write once, including fallback.
 - The graphical test types :tabs top and :tabs left. Page width grows by over 150 CSS pixels then returns to its initial value with the same Stitch handle.
 
-Next replay minimal failing hover, replacement, focus and close sequences with their starting states and completion orders in the graphical test.
+Split panes share one layout. Svelte places up to four stable slots from the stored tree. Rust binds the same reading order and selects by handle via UiPageHandle::drain_input (Stitch ce06efd785). Before this, clicks reached the second document while commands still targeted the first.
+make core-test passed 153 Rust tests plus offscreen restart, input in both panes and expansion after closing the right pane. UI lint and 705 tests passed. Stitch passed Clippy and 36 focused checks before rebasing unchanged patches over 16102a846f. Remaining work includes divider resizing, pane handles, undo, hover after replacement and assistive navigation.
 
 ## Sidebar state
 

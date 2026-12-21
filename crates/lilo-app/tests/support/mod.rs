@@ -6,6 +6,7 @@ pub mod glance;
 pub mod history;
 pub mod peek;
 pub mod remote;
+pub mod split;
 pub mod visibility;
 use super::{Browser, Result, WAIT};
 use stitch_sdk::{
@@ -52,7 +53,7 @@ pub fn server() -> Result<String> {
         "if(location.hash==='#metrics')setInterval(()=>document.title=innerWidth+':'+(++n),30);",
         "document.onkeydown=e=>{if(!n&&e.key==='a')document.title=e.key};",
         "field.onpointerdown=()=>document.title='down';field.onpointerup=()=>document.title='up';",
-        "field.onclick=()=>{if(document.activeElement===field)tick();else document.title='unfocused'};",
+        "field.onclick=()=>{if(location.pathname==='/left')n+=100000;if(document.activeElement===field)tick();else document.title='unfocused'};",
         "field.oninput=()=>document.title=String(n+=1000000);requestAnimationFrame(()=>{if(!n)document.title=restored?'Restored':'Loaded'});</script></body>"
     ).as_bytes())
 }

@@ -1,4 +1,5 @@
 mod removal;
+mod split;
 mod transfer;
 use std::io;
 
@@ -178,12 +179,7 @@ impl Core {
             let space = tabs
                 .shown_space(window)
                 .ok_or_else(|| io::Error::other("missing space"))?;
-            let mut tab = Tab::default();
-            tab.set(Field::Url, Some(url));
-            let id = fresh(tabs);
-            let select = (!background).then_some(window);
-            tabs.create_tab(space, id, tab, Section::Unpinned, select, now)?;
-            Ok(id)
+            split::create(tabs, space, url, (!background).then_some(window), now)
         })
     }
 }

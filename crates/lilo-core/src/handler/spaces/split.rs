@@ -23,11 +23,10 @@ fn leave(
     id: Id,
     now: i64,
 ) -> io::Result<bool> {
-    let Some((_, layout)) = tabs.split_of(id) else {
+    let Some((_, _, panes)) = tabs.split_of(id) else {
         return Ok(false);
     };
     if id == active {
-        let panes = layout.panes();
         let Some(at) = panes.iter().position(|&pane| pane == id) else {
             return Ok(false);
         };
@@ -65,7 +64,7 @@ impl Core {
                 return source.map_or(Ok(false), |id| leave(tabs, window, space, active, id, now));
             }
             if action == "closeSplitView" {
-                let Some((folder, _)) = tabs.split_of(active) else {
+                let Some((folder, _, _)) = tabs.split_of(active) else {
                     return Ok(false);
                 };
                 tabs.delete_folder(folder, false, now)?;
@@ -87,42 +86,36 @@ impl Core {
             if !matches!(side, "left" | "right" | "top" | "bottom" | "replace") {
                 return Ok(false);
             }
-            let group = tabs.split_of(target);
-            if side == "replace"
-                && group.is_none_or(|(id, _)| tabs.split_of(active).is_none_or(|(a, _)| a != id))
+            let panes = tabs.split_of(target).map_or(&[][..], |(_, _, ids)| ids);
+            if side == "replace" && !panes.contains(&active) {
+                return Ok(false);
+            }
+            let source = source.filter(|&id| {
+                action == "splitTab"
+                    && id != target
+                    && tabs
+                        .node(id)
+                        .is_some_and(|n| n.section != Section::Bookmarked)
+            });
+            if side != "replace"
+                && panes.len() >= MAX_PANES
+                && source.is_none_or(|id| !panes.contains(&id))
             {
                 return Ok(false);
             }
-            let url = match action {
-                "splitTab"
-                    if source.is_some_and(|id| {
-                        id != target
-                            && tabs
-                                .node(id)
-                                .is_some_and(|n| n.section != Section::Bookmarked)
-                    }) =>
-                {
-                    None
-                }
-                "newSplitView" => Some(""),
-                "splitURL" => {
+            let id = match (action, source) {
+                (_, Some(id)) => id,
+                ("newSplitView", _) => create(tabs, space, "", None, now)?,
+                ("splitURL", _) => {
                     let Some(url) = text(payload, "url")
                         .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
                     else {
                         return Ok(false);
                     };
-                    Some(url)
+                    create(tabs, space, url, None, now)?
                 }
                 _ => return Ok(false),
             };
-            if side != "replace"
-                && let Some((group, _)) = group
-                && let Some(folder) = tabs.node(group).and_then(|n| n.folder())
-                && folder.children.len() >= MAX_PANES
-                && (url.is_some() || !source.is_some_and(|id| folder.children.contains(&id)))
-            {
-                return Ok(false);
-            }
             let target = if let Some(book) = tabs
                 .node(target)
                 .filter(|n| n.section == Section::Bookmarked)
@@ -135,10 +128,6 @@ impl Core {
                 create(tabs, space, &url, None, now)?
             } else {
                 target
-            };
-            let id = match url {
-                Some(url) => create(tabs, space, url, None, now)?,
-                None => source.expect("validated tab"),
             };
             if side == "replace" {
                 tabs.replace_pane(target, id, now)?;

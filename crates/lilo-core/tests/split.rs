@@ -35,7 +35,11 @@ fn split_order_focus_capacity_and_ungroup_survive_reopen() -> io::Result<()> {
         core.with_tabs(|tabs| {
             let id = tabs.active(1, space).unwrap();
             tabs.split_of(id)
-                .map(|(_, layout)| layout.panes())
+                .map(|(_, layout, ids)| {
+                    let panes = layout.panes();
+                    assert_eq!(panes, ids);
+                    panes
+                })
                 .unwrap_or_default()
         })
     };

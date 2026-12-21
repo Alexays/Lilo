@@ -1,11 +1,10 @@
-use super::{Cell, Host, Id, Result, Surface, WINDOW};
+use super::{Cell, Host, Id, Result, Surface, ViewHandle, WINDOW};
 use lilo_store::tabs::MAX_PANES;
-use stitch_sdk::json::Value;
 
 type Members = [Option<Id>; MAX_PANES];
 
 pub(crate) struct Panes {
-    slots: [Surface; MAX_PANES],
+    pub(super) slots: [Surface; MAX_PANES],
     members: Cell<Members>,
     selected: Cell<usize>,
 }
@@ -25,7 +24,7 @@ impl Panes {
         self.members.get().contains(&Some(id))
     }
 
-    pub(crate) fn multiple(&self) -> bool {
+    pub(crate) const fn multiple(&self) -> bool {
         self.members.get()[1].is_some()
     }
 
@@ -36,20 +35,17 @@ impl Panes {
             host.core.with_tabs(|tabs| {
                 let Some(active) = tabs
                     .shown_space(WINDOW)
-                    .and_then(|space| tabs.active(WINDOW, space))
+                    .and_then(|s| tabs.active(WINDOW, s))
                 else {
                     return;
                 };
-                next[0] = Some(active);
-                if let Some((group, _)) = tabs.split_of(active) {
-                    let panes = &tabs.node(group).unwrap().folder().unwrap().children;
-                    for (index, &id) in panes.iter().enumerate() {
-                        next[index] = Some(id);
-                        if active == id {
-                            selected = index;
-                        }
-                    }
+                let ids = tabs
+                    .split_of(active)
+                    .map_or_else(|| std::slice::from_ref(&active), |(_, _, ids)| ids);
+                for (index, &id) in ids.iter().enumerate() {
+                    next[index] = Some(id);
                 }
+                selected = ids.iter().position(|&id| id == active).unwrap_or_default();
             });
         }
         let previous = self.members.get();
@@ -74,17 +70,23 @@ impl Panes {
 }
 
 impl Host {
-    pub(crate) fn page(&self) -> &Surface {
+    pub(crate) const fn page(&self) -> &Surface {
         &self.panes.slots[self.panes.selected.get()]
     }
 
-    pub(crate) fn split(&self, action: &str, data: &Value<'_>) -> Result<()> {
-        if self.core.split_command(WINDOW, action, data)? {
-            self.show()?;
-            if action == "newSplitView" {
-                self.open_blank();
+    pub(crate) fn pane_focused(&self, view: ViewHandle) {
+        if self.closed.get() || !self.panes.multiple() || self.page().view() == Some(view) {
+            return;
+        }
+        let panes = &self.panes;
+        if let Some(at) = panes.slots.iter().position(|s| s.view() == Some(view))
+            && let Some(id) = panes.members.get()[at]
+        {
+            match self.core.switch_tab(WINDOW, id) {
+                Ok(true) => panes.selected.set(at),
+                Ok(false) => {}
+                Err(error) => Self::alert(error),
             }
         }
-        Ok(())
     }
 }

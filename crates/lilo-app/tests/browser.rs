@@ -45,6 +45,7 @@ fn main() -> Result<()> {
     address::submit(&b)?;
     support::loaded(&b, &app, "/", "Loaded");
     assert_eq!(b.active(), Some(first));
+    support::split::exercise(&b, &app, &url, &dir)?;
     let second = support::focus::exercise(&b, &app, &url)?;
     support::glance::exercise(&b, &app, second)?;
     support::visibility::exercise(&b, &app, &url)?;

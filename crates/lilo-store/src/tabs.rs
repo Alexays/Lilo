@@ -1227,10 +1227,11 @@ impl Tabs {
         false
     }
 
-    fn split_of(&self, id: Id) -> Option<(Id, &Layout)> {
+    /// The folder, its layout and the panes in the reading order maintained by fix_split.
+    pub fn split_of(&self, id: Id) -> Option<(Id, &Layout, &[Id])> {
         let parent = self.nodes.get(&id)?.parent?;
-        let layout = self.nodes.get(&parent)?.folder()?.split.as_ref()?;
-        Some((parent, layout))
+        let folder = self.nodes.get(&parent)?.folder()?;
+        Some((parent, folder.split.as_ref()?, &folder.children))
     }
 
     fn tab_ids(&self, id: Id, ids: &mut Vec<Id>) {
@@ -2570,9 +2571,9 @@ impl Tabs {
             return Ok(());
         }
         let section = target_node.section;
-        if let Some((split, layout)) = self.split_of(target) {
-            let joins = !layout.panes().contains(&id);
-            if joins && layout.panes().len() >= MAX_PANES {
+        if let Some((split, layout, panes)) = self.split_of(target) {
+            let joins = !panes.contains(&id);
+            if joins && panes.len() >= MAX_PANES {
                 return Ok(());
             }
             let arranged = layout
@@ -2634,7 +2635,7 @@ impl Tabs {
         if node.section == Section::Bookmarked {
             return Ok(());
         }
-        let Some((split, layout)) = self.split_of(target) else {
+        let Some((split, layout, panes)) = self.split_of(target) else {
             return Ok(());
         };
         let arranged = layout.mapping(&|pane| {
@@ -2646,7 +2647,7 @@ impl Tabs {
                 pane
             }
         });
-        if layout.panes().contains(&id) {
+        if panes.contains(&id) {
             self.update_folder(split, |folder| folder.split = Some(arranged));
         } else {
             let split_node = &self.nodes[&split];
@@ -2672,7 +2673,7 @@ impl Tabs {
     pub fn unsplit(&mut self, id: Id, now: i64) -> io::Result<()> {
         self.open_tab_node(id)?;
         self.unlocked(&[id])?;
-        let Some((split, _)) = self.split_of(id) else {
+        let Some((split, _, _)) = self.split_of(id) else {
             return Ok(());
         };
         let node = &self.nodes[&split];

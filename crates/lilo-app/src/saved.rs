@@ -7,8 +7,8 @@ impl Host {
         self.core
             .edit_tabs(|tabs, _| tabs.update(id, &[(Field::Url, Some(url))]))?;
         if self.active() == Some(id) {
-            if self.page.view().is_some() {
-                self.focus(&self.page)?;
+            if self.page().view().is_some() {
+                self.focus(self.page())?;
             } else {
                 self.show()?;
             }

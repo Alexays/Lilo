@@ -1,8 +1,10 @@
 //! Geometry and hit testing belong to the UI page. Stitch moves a handle between
 //! named surfaces in one embed call, with no intermediate detached frame.
+mod panes;
 use super::{GLANCE_ENDED, Host, Result, WINDOW};
 use lilo_core::{chrome, page};
 use lilo_store::tabs::{Id, Node};
+pub(super) use panes::Panes;
 use std::cell::Cell;
 use stitch_sdk::{ViewConfig, ViewHandle, ViewKind, ViewState, ViewVisibility};
 
@@ -81,7 +83,12 @@ impl Host {
     }
 
     pub(super) fn end_glance(&self) -> Result<()> {
-        if self.glance.transferred_to(&self.page) {
+        if self
+            .panes
+            .slots
+            .iter()
+            .any(|slot| self.glance.transferred_to(slot))
+        {
             self.glanced.set(None);
         } else {
             self.glance(None)?;
@@ -104,7 +111,7 @@ impl Host {
 
     pub(super) fn shell_changed(&self, open: bool) -> Result<()> {
         if open {
-            self.page.replace(self, None)?;
+            self.panes.mount(self, false)?;
             self.shell_open.set(true);
         } else if self.shell_open.replace(false) {
             self.show()?;
@@ -130,17 +137,18 @@ impl Host {
             chrome::send(WINDOW, Self::CLOSE_SHELL);
             return Ok(());
         }
-        let previous = self.page.view();
-        self.page.replace(self, self.view_for(self.active())?)?;
-        if self.page.view() != previous {
-            self.focus(&self.page)?;
+        let old = self.page();
+        let previous = old.view();
+        self.panes.mount(self, true)?;
+        if self.page().view() != previous || self.page().name != old.name {
+            self.focus(self.page())?;
         }
         if self.glanced.get().is_some() {
             self.end_glance()?;
         }
-        if self.peek.transferred_to(&self.page) {
+        if self.peek.transferred_to(self.page()) {
             chrome::send(WINDOW, Self::PEEK_CLOSED);
-        } else if previous.is_none() || previous != self.page.view() {
+        } else if previous.is_none() || previous != self.page().view() {
             self.dismiss(&self.peek, Self::PEEK_CLOSED, None)?;
         }
         Ok(())

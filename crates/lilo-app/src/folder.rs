@@ -20,8 +20,11 @@ impl Host {
                 && request.id == id
                 && data.get("confirmed") == Some(&Value::Bool(true))
             {
-                let active = self.active();
-                self.release_tabs(self.core.remove_folder(WINDOW, &request)?, active)?;
+                let removed = self.core.remove_folder(WINDOW, &request)?;
+                if request.split && removed.is_some() && self.panes.multiple() {
+                    self.show()?;
+                }
+                self.release_tabs(removed)?;
             }
         } else if let Some(request) = self.core.folder_removal(WINDOW, id) {
             let serial = dialog.serial.get().wrapping_add(1);

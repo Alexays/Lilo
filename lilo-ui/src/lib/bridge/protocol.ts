@@ -92,7 +92,7 @@ export const MAX_SPLIT_PANES = 4;
 /** A split's shape: one tab per leaf; `first` is the left part, or the top one when vertical. */
 export type BridgeSplitLayout =
 	| { tabId: string }
-	| { vertical: boolean; first: BridgeSplitLayout; second: BridgeSplitLayout };
+	| { vertical: boolean; ratio?: number; first: BridgeSplitLayout; second: BridgeSplitLayout };
 
 /** A pane's frame as shares of the content area, from its top-left corner. */
 export interface BridgeSplitPaneFrame {
@@ -1314,7 +1314,6 @@ export interface BridgeEventPayloadMap {
 	processSnapshotUpdated: BridgeProcessSnapshot;
 	tabMemoryUpdated: { tabId: string; bytes: number; cpuPercent?: number };
 	pageMetricsLoaded: BridgePageMetrics;
-	splitPanesChanged: { panes: BridgeSplitPaneFrame[] };
 	/** A split pane dragged by its handle, at the content-area point (fractions, as the pane frames). */
 	splitPaneDrag: { tabId: string; phase: "move" | "end" | "cancel"; x: number; y: number };
 	/** Width the extension side panel and its divider take right of the content; 0 when closed. */

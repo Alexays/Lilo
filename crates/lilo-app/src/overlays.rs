@@ -6,10 +6,10 @@ impl Host {
 
     pub(super) fn close_front(&self) -> Result<()> {
         if self.extension.view().is_some() {
-            let next = self.peek.view().map_or(&self.page, |_| &self.peek);
+            let next = self.peek.view().map_or_else(|| self.page(), |_| &self.peek);
             self.dismiss(&self.extension, Self::EXTENSION_CLOSED, Some(next))
         } else if self.peek.view().is_some() {
-            self.dismiss(&self.peek, Self::PEEK_CLOSED, Some(&self.page))
+            self.dismiss(&self.peek, Self::PEEK_CLOSED, Some(self.page()))
         } else if self.shell_open.get() {
             chrome::send(WINDOW, Self::CLOSE_SHELL);
             Ok(())
@@ -19,19 +19,14 @@ impl Host {
     }
 
     pub(super) fn close_tabs(&self, ids: impl IntoIterator<Item = Id>) -> Result<()> {
-        let active = self.active();
-        self.release_tabs(self.core.close_tabs(WINDOW, ids)?, active)
+        self.release_tabs(self.core.close_tabs(WINDOW, ids)?)
     }
 
-    pub(super) fn release_tabs(
-        &self,
-        removed: Option<(Id, Vec<Id>)>,
-        active: Option<Id>,
-    ) -> Result<()> {
+    pub(super) fn release_tabs(&self, removed: Option<(Id, Vec<Id>)>) -> Result<()> {
         let Some((space, ids)) = removed else {
             return Ok(());
         };
-        let mut result = if active.is_some_and(|id| ids.contains(&id)) {
+        let mut result = if ids.iter().any(|id| self.panes.contains(*id)) {
             self.show()
         } else {
             Ok(())
