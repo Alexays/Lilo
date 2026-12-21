@@ -27,12 +27,13 @@ pub fn relaunch(b: Browser<'_>, app: &WindowApp, url: &str, dir: &std::path::Pat
     b.command("zoomIn", &Value::Null)?;
     check_zoom(&b, app, initial, 110);
     b.command("switchTab", &payload("id", first))?;
-    stats::check(b, 2)?;
+    stats::check(b, 4)?;
     stitch_sdk::wait_for_profile_writes_for_tests();
     pending::run(dir, home, first, saved, initial)
 }
 
 pub fn check(b: Browser<'_>, app: &WindowApp) -> Result<()> {
+    crate::support::addons::relaunch::surfaces(&b, app, true)?;
     closed::check(&b, app)?;
     crate::support::history::check_history(&b, app)?;
     let id = parse_id(&std::env::var("LILO_TEST_SAVED")?).unwrap();
@@ -46,5 +47,5 @@ pub fn check(b: Browser<'_>, app: &WindowApp) -> Result<()> {
     spaces::return_home(&b, app)?;
     let url = std::env::var("LILO_TEST_PENDING")?;
     b.command("navigate", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
-    stats::check(b, 0)
+    stats::check(b, 2)
 }
