@@ -58,10 +58,9 @@ fn moving_a_folder_keeps_its_tree_histories_and_selection_across_reopen() -> io:
     assert_eq!(states.read(&a, &format_id(survivor))?.unwrap(), b"kept");
     assert!(!core.switch_tab(7, second)?);
     assert_eq!(core.select_tab(7, second)?, Some(2));
-    core.edit_tabs(|tabs, _| {
-        tabs.show(7, Some(2));
-        Ok(())
-    })?;
+    let space = format!(r#"{{"id":"{b}"}}"#);
+    let space = stitch_sdk::json::parse(&space).unwrap();
+    assert!(core.change_space(7, "switchSpace", &space, None)?);
     assert!(!core.switch_tab(7, second)?);
     drop(core);
     let core = Core::open(&dir, |_| {})?;
