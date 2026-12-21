@@ -1,13 +1,14 @@
 mod downloads;
 mod find;
 mod permissions;
+mod saved;
 use super::{Browser, Path, Result, WindowApp, fs};
 use std::process::Command;
 
 pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     let expected = std::env::var("LILO_TEST_DESTINATION")?;
     super::loaded(b, app, &expected, "Loaded");
-    if std::env::var_os("LILO_TEST_MIXED").is_none() {
+    if std::env::var("LILO_TEST_CASE")? == "consistent" {
         return super::navigation::check(b, app);
     }
     assert_eq!(b.view().unwrap().state()?.history_count(), 1);
@@ -15,7 +16,8 @@ pub(super) fn restore(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
         find::check(b, app)?;
         downloads::check(b, app)
     } else {
-        permissions::check(b, app)
+        permissions::check(b, app)?;
+        saved::check(b, app)
     }
 }
 
@@ -41,12 +43,9 @@ pub(super) fn check(
         fs::write(snapshot.join("tabs.log"), log)?;
         fs::write(snapshot.join(path), history)?;
         let mut child = Command::new(std::env::current_exe()?);
-        child
-            .env("LILO_TEST_CHECKPOINT", snapshot)
-            .env("LILO_TEST_DESTINATION", expected);
-        if name != "consistent" {
-            child.env("LILO_TEST_MIXED", "1");
-        }
+        child.env("LILO_TEST_CHECKPOINT", snapshot);
+        child.env("LILO_TEST_DESTINATION", expected);
+        child.env("LILO_TEST_CASE", name);
         assert!(child.status()?.success(), "{name} did not restore");
     }
     Ok(())
