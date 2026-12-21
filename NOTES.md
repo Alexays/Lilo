@@ -225,7 +225,7 @@ settings.log and the stack after draining writes. The matching case restores /en
 
 7ba034dcb (+68) and 88fb2ee46 (−13) mixed the files from either side of Back. An old stack opened /destination instead of /entry.
 Stitch debfa2d01f (+57), 7ca1a8ad4c (+90), 7974bf8906 (−41) add ViewConfig::session_state_if_current. Require the exact tab URL at the selected index. Identical URLs cannot distinguish generations.
-SDK tests cover adjacent fragments, truncation, trailing bytes and format changes. The previous session_state API remains unconditional.
+SDK tests cover adjacent fragments, truncation, trailing bytes and format changes. The original session_state API remains unconditional. With 2bb6f9022 (−1), make core-test passed 143 tests and the offscreen journey. Both mismatches restored only the logged URL. Matching files retained Back and Forward.
 
 Submit to a silent loopback listener and exit without pumping events. The parent must read the requested URL.
 Until the delivered navigation start, history index or count changes, ignore the previous committed state. This needs no URL copy, snapshot or timer.

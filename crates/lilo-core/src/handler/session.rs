@@ -30,12 +30,11 @@ impl Core {
             .read(&space, &format_id(id))
             .unwrap_or_default();
         let config = ViewConfig::new(profile, &url, state());
-        let view = match history {
-            Some(bytes) => match page::Hosted::new(self, &config.session_state(&bytes)) {
-                Err(stitch_sdk::Error::Invalid) => page::Hosted::new(self, &config)?,
-                result => result?,
-            },
-            None => page::Hosted::new(self, &config)?,
+        let restore = config.session_state_if_current(history.as_deref().unwrap_or_default());
+        let attached = !restore.session_state.is_empty();
+        let view = match page::Hosted::new(self, &restore) {
+            Err(stitch_sdk::Error::Invalid) if attached => page::Hosted::new(self, &config)?,
+            result => result?,
         };
         Ok(Some(page::attach(id, view)))
     }
