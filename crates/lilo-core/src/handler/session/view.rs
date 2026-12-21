@@ -12,7 +12,8 @@ impl Core {
             return Ok(Some(view));
         }
         let Some((space, private, url)) = self.with_tabs(|tabs| {
-            let node = tabs.node(id)?;
+            // Selected or not, a tab in a locked folder never loads.
+            let node = tabs.node(id).filter(|_| !tabs.locked(id))?;
             let url = node.tab()?.get(Field::Url).filter(|url| !url.is_empty())?;
             Some((
                 node.space,

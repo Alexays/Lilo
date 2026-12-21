@@ -8,8 +8,9 @@ pub(crate) struct Panes {
     pub(super) slots: [Surface; MAX_PANES],
     members: Cell<Members>,
     selected: Cell<usize>,
-    /// The tab the window selects while another window has it, or a pane beside it, on screen.
-    waiting: Cell<Option<Id>>,
+    /// The tab the window selects while another window has it, or a pane beside it, on screen, or while the folder
+    /// that comes with it is locked.
+    waiting: Cell<Option<(Id, Option<Id>)>>,
 }
 
 impl Default for Panes {
@@ -33,7 +34,7 @@ impl Panes {
     }
 
     pub(crate) fn waits_for(&self, id: Id) -> bool {
-        self.waiting.get() == Some(id)
+        self.waiting.get().is_some_and(|(tab, _)| tab == id)
     }
 
     /// The panes the window selects, and which of them has the focus.
@@ -53,11 +54,14 @@ impl Panes {
     }
 
     /// What the window can show of its layout: all of it, or nothing but the tab it waits for.
-    fn plan(host: &Host) -> (Members, usize, Option<Id>) {
+    fn plan(host: &Host) -> (Members, usize, Option<(Id, Option<Id>)>) {
         let (next, selected) = Self::layout(host);
+        let folder = next[selected].and_then(|id| host.core().locking_folder(id));
         let mut ids = next.iter().flatten();
-        if ids.any(|&id| chrome::displaying(id).is_some_and(|window| window != host.id)) {
-            return ([None; MAX_PANES], 0, next[selected]);
+        if folder.is_some()
+            || ids.any(|&id| chrome::displaying(id).is_some_and(|window| window != host.id))
+        {
+            return ([None; MAX_PANES], 0, next[selected].map(|id| (id, folder)));
         }
         (next, selected, None)
     }
@@ -117,8 +121,12 @@ impl Panes {
             host.recent.note(id);
         }
         if self.waiting.replace(waiting) != waiting {
-            let tab = waiting.map(format_id).unwrap_or_default();
-            let msg = format!(r#"{{"event":"contentPlaceholder","tabId":"{tab}"}}"#);
+            let id = |id: Option<Id>| id.map(format_id).unwrap_or_default();
+            let (tab, folder) = waiting.unzip();
+            let (tab, folder) = (id(tab), id(folder.flatten()));
+            let msg = format!(
+                r#"{{"event":"contentPlaceholder","tabId":"{tab}","lockedFolderId":"{folder}"}}"#
+            );
             chrome::send(host.id, msg.as_bytes());
         }
         if visible && old != (selected, host.page().view()) {

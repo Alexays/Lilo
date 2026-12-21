@@ -918,8 +918,27 @@ Menus are filled and enabled as they open, nothing is kept up to date before. Ti
 A page gets its shortcuts first, as in Chrome, except the ones menus::reserved lists.
 The interface draws the recent tabs switcher. The keys are watched only while its modifiers are held.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
-Missing, each with its own lot: items for terminals, agents, captures, extensions, mute and split Move Pane, extensions' context menus, folder locks. Stitch lacks: a reload without cache, the selection for Find, spelling, substitutions, transformations, speech and Delete items, menu icons, item tooltips, alternate items, context menus in cross-process frames.
+Missing, each with its own lot: items for terminals, agents, captures, extensions, extensions' context menus, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
 Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
+
+## Sleep, archive and media
+
+A page nobody sees stays loaded until more than 12 are hidden (24 conservative, 4 aggressive, which also ends one unseen for 10 minutes). The longest unseen goes first; its history is saved and it loads again when shown, as a tab not opened yet. Never asleep: sound, capture, an edited field, a load in progress, Never Sleep, private spaces.
+The same pass archives tabs left for longer than their space keeps them. sleep.rs runs it one second after a page leaves the screen, and once at the earliest time a tab falls due. Nothing repeats.
+A space opens anew after an absence longer than it keeps tabs (lastQuitAt, removed at launch so that a crash counts for nothing), or with emptyWindowOnLaunch: no tab selected, the pinned ones back home.
+media.rs lists the tabs that play or capture for every window. A tab paused from its card stays on it.
+The mute flag reaches the engine through the tabs given to extensions.
+
+## Page tools
+
+pages.rs loads the command bar's top hit out of sight for a blank tab, and hands the page over when that tab goes to the same address. It also wakes the page of the space a slide brings in. Host::rest, after each show, freezes or drops what was made ready. Any other tab only connects to the site.
+A hang reaches every window's interface once, with the page's host: there is no public suffix list, so two hosts of one site count apart. Reload ends a hung page's process. A window opened during a hang does not learn of it, and a hung page off screen is not ended.
+The report of a hang carries the origin only. The WebKit and macOS versions stay empty in the form.
+A tab in a locked folder never loads: view_for refuses it and the window shows the lock. Locking again moves the windows to another tab and ends the pages. Nothing unlocks a folder yet, nor sets a lock: that needs the Keychain, PBKDF2 and the system's authentication from Stitch. The Keychain item to stay compatible with is described in Lilo/Tabs/FolderLock.swift.
+Moving a pane swaps it with the one it touches on that side, from the layout's ratios.
+Opened files are tabs on file: addresses, left out of the history. The panel does not filter types: Stitch's has no filter.
+PARITY.md names the Stitch API each missing page tool waits for. The form of these calls is a proposal.
+Not checked on screen: the open panel, a real hang, the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
 
 ## Data folder
 

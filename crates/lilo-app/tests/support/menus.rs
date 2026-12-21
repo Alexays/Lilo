@@ -4,7 +4,7 @@ use std::time::Duration;
 use stitch_sdk::window::{MenuAction, MenuItem};
 
 /// The titles, commands and check marks of a menu filled as it opens.
-fn filled(b: &Browser, menu: &str) -> Vec<(String, String, bool)> {
+pub fn filled(b: &Browser, menu: &str) -> Vec<(String, String, bool)> {
     listed(b.menu(menu))
 }
 

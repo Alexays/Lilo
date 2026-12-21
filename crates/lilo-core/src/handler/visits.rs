@@ -44,7 +44,7 @@ impl Core {
         };
         let (visit, now) =
             self.edit_tabs(|tabs, now| Ok((self.save_tab(tabs, id, live, state, mode)?, now)))?;
-        if visit && state.error_domain() == 0 && url == state.url() && url != "about:blank" {
+        if visit && state.error_domain() == 0 && url == state.url() && url.starts_with("http") {
             self.history
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

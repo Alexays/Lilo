@@ -1,5 +1,5 @@
 use super::{Host, MenuAction, MenuItem, Result, Value, ViewHandle};
-use stitch_sdk::Navigate;
+use stitch_sdk::{HangAnswer, Navigate};
 
 /// The site of a web page.
 pub(super) fn host_of(url: &str) -> Option<String> {
@@ -37,6 +37,7 @@ impl Host {
             return Ok(());
         };
         match action {
+            "reload" if view.state()?.unresponsive() => view.answer_hang(HangAnswer::Reload)?,
             "reload" => view.navigate(Navigate::Reload)?,
             "goBack" => view.navigate(Navigate::Go(-1))?,
             "goForward" => view.navigate(Navigate::Go(1))?,

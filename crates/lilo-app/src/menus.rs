@@ -100,6 +100,7 @@ pub(super) static BAR: &[Entry] = &[
             ),
             Line,
             Item("location.open", "Open Location…", &["⌘l"], Run("address")),
+            Item("file.open", "Open File…", &[], Run("openFile")),
             Item("page.openAsTab", "Open as Tab", &["⌘o"], Run("openPeek")),
             Line,
             Item("tab.close", "Close Tab", &["⌘w"], Run("closeTab")),
@@ -331,6 +332,32 @@ pub(super) static BAR: &[Entry] = &[
                 "Maximize Split Pane",
                 &[],
                 Run("closeSplitView"),
+            ),
+            // Settings lists the full titles; the menu's come from `Host::item_state`.
+            Menu(
+                "Move Pane",
+                Plain,
+                &[
+                    Item(
+                        "split.movePaneLeft",
+                        "Move Pane Left",
+                        &[],
+                        Run("movePaneLeft"),
+                    ),
+                    Item(
+                        "split.movePaneRight",
+                        "Move Pane Right",
+                        &[],
+                        Run("movePaneRight"),
+                    ),
+                    Item("split.movePaneUp", "Move Pane Up", &[], Run("movePaneUp")),
+                    Item(
+                        "split.movePaneDown",
+                        "Move Pane Down",
+                        &[],
+                        Run("movePaneDown"),
+                    ),
+                ],
             ),
             Line,
             Item(

@@ -1,5 +1,5 @@
 use super::{Core, Field, Id, Section, Tab, Tabs, Value, io, parse_id, text};
-use lilo_store::tabs::MAX_PANES;
+use lilo_store::tabs::{Layout, MAX_PANES};
 
 pub(super) fn create(
     tabs: &mut Tabs,
@@ -15,7 +15,72 @@ pub(super) fn create(
     Ok(id)
 }
 
+/// The side a move of the active pane goes to.
+fn side_of(action: &str) -> Option<&'static str> {
+    Some(match action {
+        "movePaneLeft" => "left",
+        "movePaneRight" => "right",
+        "movePaneUp" => "top",
+        "movePaneDown" => "bottom",
+        _ => return None,
+    })
+}
+
+/// Each pane with its left, top, right and bottom edges, as shares of the split.
+fn frames(layout: &Layout, frame: [f64; 4], out: &mut Vec<(Id, [f64; 4])>) {
+    match layout {
+        Layout::Pane(id) => out.push((*id, frame)),
+        Layout::Split {
+            vertical,
+            ratio,
+            first,
+            second,
+        } => {
+            let axis = usize::from(*vertical);
+            let cut = frame[axis] + (frame[axis + 2] - frame[axis]) * ratio;
+            let (mut before, mut after) = (frame, frame);
+            before[axis + 2] = cut;
+            after[axis] = cut;
+            frames(first, before, out);
+            frames(second, after, out);
+        }
+    }
+}
+
+/// The pane touching `id` on `side`, the top or left one of several.
+fn beside(layout: &Layout, id: Id, side: &str) -> Option<Id> {
+    const NEAR: f64 = 1e-6;
+    let mut panes = Vec::new();
+    frames(layout, [0., 0., 1., 1.], &mut panes);
+    let (_, own) = *panes.iter().find(|(pane, _)| *pane == id)?;
+    let (axis, before) = (
+        usize::from(matches!(side, "top" | "bottom")),
+        matches!(side, "left" | "top"),
+    );
+    let cross = 1 - axis;
+    let touches = |other: &[f64; 4]| {
+        let gap = if before {
+            own[axis] - other[axis + 2]
+        } else {
+            other[axis] - own[axis + 2]
+        };
+        let shared = own[cross + 2].min(other[cross + 2]) - own[cross].max(other[cross]);
+        gap.abs() < NEAR && shared > NEAR
+    };
+    let found = panes.iter().find(|(_, frame)| touches(frame));
+    found.map(|(pane, _)| *pane)
+}
+
 impl Core {
+    /// The pane the active one trades places with, for one of the pane moves.
+    pub fn pane_beside(&self, window: u64, action: &str) -> Option<Id> {
+        let side = side_of(action)?;
+        self.with_tabs(|tabs| {
+            let active = tabs.active(window, tabs.shown_space(window)?)?;
+            beside(tabs.split_of(active)?.1, active, side)
+        })
+    }
+
     pub fn split_command(
         &self,
         window: u64,
@@ -41,6 +106,15 @@ impl Core {
                     (Some(a), Some(b), Some(r)) => tabs.resize_split(active, [a, b], r),
                     _ => false,
                 });
+            }
+            if let Some(side) = side_of(action) {
+                let split = tabs.split_of(active);
+                let Some(target) = split.and_then(|(_, layout, _)| beside(layout, active, side))
+                else {
+                    return Ok(false);
+                };
+                tabs.replace_pane(target, active, now)?;
+                return Ok(true);
             }
             let source = parse("tabId");
             if action == "unsplitTab" {
