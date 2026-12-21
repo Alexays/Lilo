@@ -4,6 +4,7 @@ mod address;
 mod history;
 mod menus;
 mod overlays;
+mod saved;
 mod spaces;
 mod surfaces;
 use lilo_core::{
@@ -355,26 +356,14 @@ impl Host {
             }
             "navigate" if !url.is_empty() => {
                 if let Some(id) = self.active() {
-                    page::load(id, url)?;
-                    self.core
-                        .edit_tabs(|tabs, _| tabs.update(id, &[(Field::Url, Some(url))]))?;
-                    if self.page.view().is_some() {
-                        self.focus(&self.page)?;
-                    } else {
-                        self.show()?;
-                    }
+                    self.navigate_tab(id, url)?;
                 }
             }
-            "bookmarkTab" | "unbookmarkTab" | "unpinTab" => {
-                if let Some(id) = id().filter(|id| self.core.tab_space(WINDOW, *id).is_some()) {
-                    self.core.edit_tabs(|tabs, now| match action {
-                        "unpinTab" => tabs.set_pinned(id, false, now),
-                        _ => tabs.set_bookmarked(id, action == "bookmarkTab", now),
-                    })?;
-                    if self.glanced.get() == Some(id) && self.core.tab_space(WINDOW, id).is_none() {
-                        self.end_glance()?;
-                    }
-                }
+            "bookmarkTab" | "unbookmarkTab" | "unpinTab" | "setTabHomeURL" | "returnTabHome" => {
+                self.saved_tab(action, id(), url)?;
+            }
+            "togglePinActiveTab" | "duplicateActiveTab" => {
+                self.saved_tab(action, self.active(), url)?;
             }
             "showTabGlance" => {
                 let target = text("tabId").and_then(parse_id).filter(|id| {

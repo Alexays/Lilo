@@ -895,6 +895,10 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 Keep the installed Nightly intact until full parity. Count BridgeCommandPayloadMap including quoted names against ui::handles on the posted channel, Host::command and Host::history. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
 
+## Saved tabs
+
+The sidebar and host use Tabs::locked for the same folder visibility decision. In the shown space, pinning captures the home. Editing a home leaves the current document intact. Returning uses the existing view. Duplication opens the stored URL in a fresh tab, without copying back/forward history or form state. Check lazy background tabs and the actual editor before Nightly.
+
 ## Regular downloads
 
 A hosted link uses the profile's download folder or Stitch's save dialog. Automatic saves require a gesture and an existing configured directory. Stitch exclusively creates the file. The offscreen fixture checks a name collision, bytes, chrome events, reopening the log and erasing history without deleting the file.

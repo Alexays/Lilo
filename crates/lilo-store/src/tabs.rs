@@ -1167,7 +1167,7 @@ impl Tabs {
         protecting
     }
 
-    fn locked(&self, id: Id) -> bool {
+    pub fn locked(&self, id: Id) -> bool {
         self.protecting_folder(id).is_some_and(|folder| {
             self.nodes[&folder]
                 .folder()

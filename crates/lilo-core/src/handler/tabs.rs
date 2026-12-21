@@ -323,13 +323,7 @@ fn listed(out: &mut Vec<u8>, tabs: &Tabs, id: Id, node: &Node, tab: &Tab, fields
             }
             "isPinned" => node.section == Section::Pinned,
             "isBookmarked" => node.section == Section::Bookmarked,
-            "isHidden" => {
-                node.parent.is_some()
-                    && tabs
-                        .protecting_folder(id)
-                        .and_then(|at| tabs.node(at)?.folder())
-                        .is_some_and(|folder| folder.lock.is_some() && !folder.unlocked)
-            }
+            "isHidden" => node.parent.is_some() && tabs.locked(id),
             name => {
                 match Field::ALL.into_iter().find(|field| field.name() == name) {
                     Some(field) => field_value(out, field, tab.get(field)),
