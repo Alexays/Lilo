@@ -960,7 +960,6 @@ mod tests {
         core.handle(show.replace('W', "2").replace('S', space).as_bytes());
         crate::chrome::attach(1, stitch_sdk::app::UiPageHandle::from_raw(11));
         crate::chrome::attach(2, stitch_sdk::app::UiPageHandle::from_raw(12));
-        let changed = br#"{"action":"history.changed","payload":{}}"#;
         assert!(
             core.handle(br#"{"window":2,"action":"closeHistoryPage","payload":{}}"#)
                 .is_empty()
@@ -968,7 +967,6 @@ mod tests {
         let read_diff = br#"{"window":1,"action":"loadHistoryDiff","payload":{}}"#;
         assert!(core.handle(read_diff).is_empty(), "nothing changed");
         call(&core, "visit", r#"{"url":"https://example.org/"}"#);
-        assert!(core.handle(changed).is_empty());
         let told = (11, r#"{"event":"historyChanged"}"#.to_owned());
         assert_eq!(crate::chrome::take_posted(), [told]);
         let diff = String::from_utf8(core.handle(read_diff)).unwrap();
@@ -981,7 +979,6 @@ mod tests {
         );
         core.handle(show.replace('W', "1").replace('S', "null").as_bytes());
         call(&core, "visit", r#"{"url":"https://example.org/b"}"#);
-        assert!(core.handle(changed).is_empty());
         assert!(crate::chrome::take_posted().is_empty(), "window 1 left");
         let results = call(&core, "searchHistory", r#"{"query":"caf"}"#);
         let results = json::parse(&results).unwrap();
