@@ -685,8 +685,8 @@ $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 	xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
 
 RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"; export LILO_HELPERS="$$helpers/debug"; arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
-.PHONY: app-rs core-test app-rs-deps app-rs-compare
-app-rs core-test app-rs-deps: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
+.PHONY: app-rs core-test core-test-headless app-rs-deps app-rs-compare
+app-rs core-test core-test-headless app-rs-deps: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
 app-rs-deps: build/chrome-ui/index.html
 	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
@@ -702,10 +702,16 @@ app-rs:
 app-rs-compare: $(UI_DEPS)
 	@node lilo-ui/e2e/compareSelection.mjs
 
-## Check Lilo's Rust: formatting, clippy with warnings as errors, and tests
+RUST_CHECK = $(RUST_ENV); cargo fmt --check && cargo clippy --profile core-test --locked $(CORE_CONFIG) --all-targets -q -- -D warnings
+RUST_TEST = cargo test --profile core-test --locked $(CORE_CONFIG) -q
+
+## Check Rust including the graphical browser journey
 core-test:
-	@$(RUST_ENV); cargo fmt --check && cargo clippy --profile core-test --locked $(CORE_CONFIG) --all-targets -q -- -D warnings \
-		&& cargo test --profile core-test --locked $(CORE_CONFIG) -q
+	@$(RUST_CHECK) && $(RUST_TEST)
+
+## Check Rust without opening windows
+core-test-headless: build/chrome-ui/index.html
+	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) --workspace --exclude lilo-app
 
 # A no-op once the stamp names STITCH_COMMIT and every architecture of STITCH_ARCHS. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.

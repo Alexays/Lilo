@@ -1,7 +1,8 @@
 # Rust window
 
 Base 3ae68da21 on feat/lilo-app. Stitch 7a6749c9a3 on main, no override. CARGO_TARGET_DIR=/Volumes/PSSD/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
-Run `make core-test` in a graphical session, then `make app-rs`. LILO_PROFILE overrides ~/.lilo.
+Use `make core-test-headless` locally. Formatting, all-target Clippy and 137 tests passed without windows. It runs app unit tests and the remaining workspace, skipping app integration tests and doctests.
+Use `make core-test` on a graphical desktop for full coverage. The browser journey and `make app-rs` measurements use a topmost window. Hiding it can suspend rendering. The SDK has no virtual display backend. LILO_PROFILE overrides ~/.lilo.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
 ## Regular web profile
@@ -821,31 +822,16 @@ The run loop pump itself has a deadline. Process wakes alone cannot identify the
 
 ## Hosted document names
 
-Cargo and helpers share the pin with hosted (655b937c5f) and UI (18a0edb3cb) trees,
-table, grid and outline traversal (dc69e93a74). Upstream removed the C and Swift wrappers.
-Chrome names selected URLs, glance, Peek and extension documents. Blank slots stay silent.
-Overlays use page bounds. Stitch handles sequential focus in webapi focus.rs and embed.rs hand_over.
-
-Local db44041ad8 links the trees on demand through NSAccessibility. A trace caught the
-second request arriving during Entry::Opening. After queueing, 15/15 isolated runs passed
-with autofocus, parent chain, screen point, replacement, detach and stale references after
-remount. The test process lacks system accessibility permission. Verify VoiceOver separately.
+Hosted (655b937c5f) and UI (18a0edb3cb) trees share table, grid and outline traversal (dc69e93a74). Upstream removed C and Swift wrappers.
+Chrome names selected URLs, glance, Peek and extension documents. Blank slots stay silent. Overlays use page bounds. Stitch manages sequential focus in webapi focus.rs and embed.rs hand_over.
+NSAccessibility links the trees on demand (db44041ad8). Queueing a second request during Entry::Opening fixed autofocus, parent chain, screen point, replacement, detach and stale references after remount in 15/15 isolated runs. Verify VoiceOver separately with system accessibility permission.
 
 ## Unresponsive tab counters
 
-Only the focused active card subscribes to the clock. Background rows show a static
-indicator. Returning recomputes elapsed time and the Wait deadline from the original start.
-
-In installed Chrome, hangClock.spec.ts counted one-second callbacks under
-Playwright virtual time. A background hang went from 5 to 0 in 5 seconds,
-an unfocused window from 12 to 0 in 12 seconds and the remaining background
-hang after recovery from 5 to 0 in 5 seconds. The selected row and card
-shared two callbacks over two seconds. Selecting the background tab showed
-24 s then 25 s. Switching away stopped the clock. Five browser cases, 698 UI
-tests, UI lint and make core-test passed.
-
-These are JS callbacks with a simulated host. The Rust host does not yet
-push pageResponsivenessChanged. This does not measure renderer CPU or wakes.
+Only the focused active card subscribes to the clock. Background rows stay static. Returning derives elapsed time and the Wait deadline from the original start.
+With Playwright virtual time in installed Chrome, hangClock.spec.ts counted one-second callbacks. Background hangs fell from 5 to 0 over five seconds before and after recovery of the other tab. An unfocused window fell from 12 to 0 in twelve seconds.
+The selected row and card shared two callbacks in two seconds. Selecting the background tab showed 24 s then 25 s. Switching away stopped the clock. Five browser cases, 698 UI tests, UI lint and make core-test passed.
+These JS callback counts use a simulated host. Renderer CPU and wakes remain unmeasured here. Rust does not push pageResponsivenessChanged yet.
 
 ## Address bar wakeups
 
@@ -1195,3 +1181,4 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 39f2a353f | -7 | build(stitch): pin targeted pointer focus transfers |
 | 0fdbeca1a | -4 | build(stitch): pin indexed gesture routing |
 | 12b9d5672 | -7 | build(stitch): pin surface routing and migrate URL copies to clipboard items |
+| c959d24d7 | -5 | build(stitch): pin painted slot geometry reuse |
