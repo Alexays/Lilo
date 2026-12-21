@@ -431,7 +431,7 @@ Capture protects a tab through 30,000 ms and expires at 30,001 ms. Stitch handle
 
 Cross checks from macOS used Zig wrappers, DOCS_RS for V8 and Linux fontconfig metadata. No linking or native execution.
 Linux x86_64 failed on 39a3b1ec33 and 9fe0d61a8f with the slot patch through 400fed943a. Two E0499 media errors, one E0507 display error.
-With 46f12a3b16 on 9fe0d61a8f the locked core-test check reached lilo-app and passed. Stitch warnings remain. window/stub.rs still returns Unsupported.
+Linux x86_64 locked core-test type checks passed with 46f12a3b16 on 9fe0d61a8f and again at 9627ae328 on the public pin c33851cd5a. WindowApp::new still returns Unsupported off macOS.
 Windows x86_64 MSVC at 39a3b1ec33 stopped before Lilo. stitch-js had 23 diagnostics including Unix fd/mmap in runtime.rs:572–605,
 V8 callback scopes at engine.rs:759 and missing C++ functions in stream.rs:311–608. stitch-webapi subtle.rs:792 used i64 for i32 X509_gmtime_adj.
 
@@ -482,34 +482,29 @@ passed initially and the favicon case passed on targeted rerun after fixing it.
 
 ## Composited tab switches
 
-Run `make app-rs LILO_MEASURE=present` with a graphical session. A fresh
-profile uses the default left sidebar. Two local pages are solid red and
-blue. The SDK injects a mouse down/up at (115,96) or (115,130) in points.
-Every click must select the expected tab and reuse its original handle.
-After a single capture, the loop allows 300 ms for the UI to settle before
-checking state. The unmeasured initial capture must show blue. Every 100 ms
-sample must show the expected page. Shorter deadlines report transitions.
+Run `make app-rs LILO_MEASURE=present` in a graphical session with the default sidebar. After an initial blue capture,
+SDK mouse down/up alternates between red and blue local pages at (115,96) and (115,130) pt. Capture once per click.
+After 300 ms assert selection and original handle. The 100 ms sample must also show the expected page.
+Output gives target, requested ms, actual start and capture cost in µs, then observed color. Decode PNG separately.
+Five document points must match the target or sidebar background (chrome), otherwise report the outgoing page or other.
+Dispatch can exceed the requested delay. Capture includes composition and encoding and cannot time physical presentation.
 
-Each sample line gives target color, requested delay in ms, actual time from
-click dispatch to capture start in µs, capture duration in µs, and observed
-color. The capture includes the window compositor and PNG encoding. Decode
-after timing with a separate non-scripted Stitch page. Five points inside
-the document must agree. Chrome means all five match the empty sidebar
-background, other means neither a known page nor that background.
-One snapshot per click avoids repeated encoding during the transition.
-No screenshots persist after a successful run. These are observations at
-different deadlines, not timestamps of physical display or OS input.
+### Published revisions
 
-At a62efa9d5 make core-test passed (formatting, Clippy with warnings denied,
-136 Rust tests and the graphical journey). A fresh make app-rs session
-opened a visible 1280 × 800 window.
+Three interleaved pairs per workload on the same machine, core-test, identical driver and UI, matching debug helpers.
+Lilo 8e5a152e9 / Stitch dc69e93a74 → Lilo 343c8a811 / Stitch c33851cd5a. Includes upstream changes and control placement.
+- Switch µs 519/511/515 → 546/543/544 (medians 514.67 → 543.88). CPU ms/animation callback 2.254 → 2.381, wall 8.152 → 8.150.
+- Idle seconds 16–28, 1 / 20 tabs. CPU % 0.00818 / 0.00717 → 0.12308 / 0.00767. Interrupts/s 0.083 / 0 → 1.244 / 0.
+  Package wakes zero. Four and 23 processes, except one baseline with 22. One-tab CPU peaked at 1.059%. A build overlapped part of the idle series.
+- Three more one-tab pairs, two consecutive 12 s samples starting at 16 s. All interrupts came from the host.
+  Host CPU ms 20.38/17.20/31.58 → 2.06/0.22/1.84 then 14.90/43.72/1.87 → 23.94/14.36/1.02. No reliable energy ranking.
+- At the 16 ms target, incoming page 0/5/1 → 5/6/6 out of six per run. Pooled median capture start 26.09 → 25.06 ms.
+  Background 10 → 1, outgoing 2 → 0. At 0 and 8 ms all outgoing, at 32 and 100 ms all incoming. All 180 handle checks passed.
 
-With Stitch dc69e93a74, three runs on the same machine with a 1280 × 800 window
-at 2x, six switches per deadline per run, alternating directions. Each
-cell gives new page / previous page / chrome background. The final column
-is the median of the three median capture start times. Click dispatch is
-synchronous and can overrun a requested deadline. Do not rank individual
-observations solely by requested delay.
+### Earlier baseline
+
+At a62efa9d5 make core-test passed (Clippy, 136 tests and graphical relaunch). Fresh 1280 × 800 window at 2x.
+Stitch dc69e93a74, six switches per deadline per run. Cells show incoming / outgoing / background. Start is the median of run medians.
 
 | Requested | Run 1 | Run 2 | Run 3 | Actual start |
 | --- | --- | --- | --- | --- |
@@ -743,26 +738,18 @@ Measured 18a946e8c with a temporary A/B switch in Host::show. Same binary for bo
 | 360 animation callbacks µs | 2959778, 2888772, 2873533 | 2888472, 2897024, 2899977 | 8.024 → 8.047 ms/callback |
 | CPU ms/callback | 2.217, 2.225, 2.167 | 2.267, 2.254, 2.196 | 2.217 → 2.254 |
 
-CPU and wake counters cover the process tree via proc_pid_rusage. Convert user + system ticks
-to ns with mach_timebase_info (125/3 here, verified against process CPU time). Idle runs settle
-for 2 s and sample 4 s of the regular event loop. Package and interrupt counters are distinct.
-Interrupt wakes remain measurable. These counters do not attribute them to individual tabs. Each switch sample is the upper median
-of 60 synchronous switch commands between two warm tabs, spaced 40 ms apart. Presentation is excluded.
-Animation translates an 80 px square in requestAnimationFrame, updating the title every ten callbacks.
-After warmup, sample CPU before releasing the driver and after 360 callbacks, before teardown.
-The driver pumps run_until and reads the title. CPU includes this work. It excludes GPU time.
-Callbacks do not guarantee distinct presented frames. The single-tab case never replaces a view.
-The CPU ranges overlap. No animation speedup is established.
+Process tree counters use proc_pid_rusage. Convert user + system ticks using mach_timebase_info (125/3 here).
+This earlier idle series sampled seconds 2–6. Interrupt and package counters are distinct. CPU ranges overlap.
 
 ### Repeating the hosted view measurements
 
-Run `make app-rs LILO_MEASURE=switch` for the loopback example with a temporary profile.
-Without LILO_MEASURE it launches Lilo. Hold core-test, SDK, helpers, UI and screen constant
-unless comparing SDKs. The driver checks ID and handle after each switch and prints the upper median of 60 in ns.
-- `anim` prints ready after the title counter starts. Sample CPU and send a newline. At the anim line
-  (elapsed µs and callbacks), sample again and send a newline. CPU per callback includes the test loop and excludes GPU time and presentation.
-- `1` and `20` load each tab in turn. After start, sample the process tree externally during the normal event loop,
-  then close the window. Count PIDs present at both endpoints and report membership changes.
+Run `make app-rs LILO_MEASURE=switch` with a temporary profile. Hold build profile, helpers, UI and screen constant unless comparing SDKs.
+- Switch checks ID and handle after every command, reporting the upper median ns over 60 warm switches 40 ms apart, excluding presentation.
+- Animation translates an 80 px square, updating title every ten callbacks. With `anim`, sample CPU at ready and send a newline.
+  Sample again at anim (µs and callbacks after at least 360), then send a newline. CPU includes run_until and title reads, excludes GPU.
+  Callbacks need not correspond to distinct frames. The single-tab workload never replaces a view.
+- Modes `1` and `20` load each tab in turn. At start, sample the normal event loop externally and close the window afterward.
+  Count PIDs present at both endpoints and report membership changes.
 
 ### Selection validation on the same machine
 
@@ -1030,7 +1017,7 @@ localized menus and live session updates. Test non-macOS backends.
   The isolated 04c19b3e80 patch kept focus in 5/5 trials with identical helpers. The journey checks focus at click and the first input after a rendered frame.
 - Canvas gradient cells 1 and 5 measured (309, 2) and (1780, 255) on unmodified Stitch cdd64ca0d0 and the focus build. The recorded bounds are (286, 2) and (1779, 255).
 
-- At 2ae01a22c make core-test passed formatting, Clippy, 136 Rust tests and graphical relaunch. make app-rs created a 1280 × 800 window with a temporary profile.
+- At 2ae01a22c and 9627ae328 make core-test passed formatting, Clippy, 136 Rust tests and graphical relaunch. At 2ae01a22c make app-rs created a 1280 × 800 window with a temporary profile.
 - At c33851cd5a 33 embed, 8 attach and 3 memory/recovery cases passed. The two ignored embed cases are benchmarks.
   Before the attachment pool fix, retired hosts remained alive after switching. The stricter test failed before teardown and passed after the fix.
 - Evaluate private app views (upstream a58914f84a, after the pin) for internal navigation. Do not grant a page privileges based on the displayed URL.
@@ -1305,3 +1292,6 @@ localized menus and live session updates. Test non-macOS backends.
 | 6474a3740 | -3 | build(stitch): pin hosted surfaces and native window controls |
 | 89ef480c5 | -3 | test(app): check focus at click and the first edit in Peek and tabs |
 | 2ae01a22c | -1 | feat(app): align native window controls with the active header |
+| 343c8a811 | -2 | docs(app): record published surface and tab lifecycle checks |
+| d473ce4d9 | -2 | test(app): check preview disposal when removing a closed favorite |
+| 9627ae328 | -7 | fix(app): release the preview when a closed favorite leaves the store |
