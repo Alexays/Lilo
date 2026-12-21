@@ -970,8 +970,8 @@ mod tests {
         let space = r#""11111111-1111-1111-1111-111111111111""#;
         core.handle(show.replace('W', "1").replace('S', space).as_bytes());
         core.handle(show.replace('W', "2").replace('S', space).as_bytes());
-        crate::chrome::attach(1, 11);
-        crate::chrome::attach(2, 12);
+        crate::chrome::attach(1, stitch_sdk::app::UiPageHandle::from_raw(11));
+        crate::chrome::attach(2, stitch_sdk::app::UiPageHandle::from_raw(12));
         let changed = br#"{"action":"history.changed","payload":{}}"#;
         assert!(
             core.handle(br#"{"window":2,"action":"closeHistoryPage","payload":{}}"#)

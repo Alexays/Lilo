@@ -1924,7 +1924,7 @@ mod tests {
             &format!(r#"{{"window":8,"space":"{OTHER}"}}"#),
         );
         for window in [7, 8] {
-            crate::chrome::attach(window, window);
+            crate::chrome::attach(window, stitch_sdk::app::UiPageHandle::from_raw(window));
         }
         heard.lock().unwrap().clear();
         (core, dir, heard)
@@ -2792,7 +2792,7 @@ mod tests {
             "windows.show",
             &format!(r#"{{"window":9,"space":"{SPACE}"}}"#),
         );
-        crate::chrome::attach(9, 9);
+        crate::chrome::attach(9, stitch_sdk::app::UiPageHandle::from_raw(9));
         take(&heard);
 
         call(

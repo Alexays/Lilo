@@ -210,7 +210,7 @@ mod tests {
         let boot = core.restore_window(7).unwrap();
         assert!(!boot.contains(r#""name":"Private""#));
         assert_eq!(core.with_tabs(|tabs| tabs.shown_space(7)), Some(1));
-        chrome::attach(7, 7);
+        chrome::attach(7, stitch_sdk::app::UiPageHandle::from_raw(7));
         let change = |action, data: &str| {
             core.change_space(7, action, &json::parse(data).unwrap())
                 .unwrap()
@@ -252,7 +252,7 @@ mod tests {
                 Some("swipe")
             );
         }
-        chrome::attach(7, 0);
+        chrome::detach(7);
         drop(core);
         lilo_store::drain();
         std::fs::remove_dir_all(dir).unwrap();

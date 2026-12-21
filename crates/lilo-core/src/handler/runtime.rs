@@ -381,7 +381,7 @@ impl Overlay {
 
 #[cfg(test)]
 mod tests {
-    use crate::chrome::{attach, take_posted};
+    use crate::chrome::{attach, detach, take_posted};
     use crate::handler::{Core, tabs::parse_id};
 
     fn call(core: &Core, action: &str, payload: &str) -> String {
@@ -438,7 +438,7 @@ mod tests {
         let core = Core::open(&dir, |_| {}).unwrap();
         let space = "11111111-1111-1111-1111-111111111111";
         let tab = "22222222-2222-2222-2222-222222222222";
-        attach(41, 410);
+        attach(41, stitch_sdk::app::UiPageHandle::from_raw(410));
         call(&core, "spaces.put", &format!(r#"{{"id":"{space}"}}"#));
         core.edit_tabs(|tabs, _| {
             tabs.show(41, parse_id(space));
@@ -447,7 +447,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        attach(42, 420);
+        attach(42, stitch_sdk::app::UiPageHandle::from_raw(420));
         call(
             &core,
             "tabs.create",
@@ -576,14 +576,14 @@ mod tests {
             &format!(r#"{{"tab":"{tab}","record":true}}"#),
         );
         assert_eq!(runtime(), None);
-        attach(42, 0);
+        detach(42);
         let closed = call(&core, "closed.list", "{}");
         assert!(
             closed.contains(r#""gitBranch":"feat/pure-rust""#),
             "closed terminal record keeps gitBranch from runtime overlay: {closed}"
         );
 
-        attach(41, 0);
+        detach(41);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

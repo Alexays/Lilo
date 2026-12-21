@@ -130,7 +130,7 @@ impl<'a> Browser<'a> {
             closed: Cell::default(),
             on_ready: Cell::default(),
         });
-        chrome::attach(WINDOW, page.raw());
+        chrome::attach(WINDOW, page.ui_handle());
         let weak = Rc::downgrade(&host);
         host.window.on_ui_page_message(child, move |ui| {
             if let Some(host) = weak.upgrade() {
@@ -220,7 +220,7 @@ impl Host {
         if self.closed.replace(true) {
             return;
         }
-        chrome::attach(WINDOW, 0);
+        chrome::detach(WINDOW);
         let _ = self.window.unmount(self.child);
         let _ = self.peek.destroy();
         let _ = self.extension.destroy();
@@ -242,20 +242,15 @@ impl Host {
             .set_control_position(15, if compact { 22 } else { 26 });
     }
     fn drain(&self, ui: stitch_sdk::app::UiPageHandle) {
-        // Stitch borrows the page registry during drain_messages. Only dispatch once
-        // it has returned so handlers can embed a view or reply to the same page.
-        let mut batch = Vec::new();
         let _ = ui.drain_messages(|channel, raw| {
-            if raw.len() <= 1024 * 1024 {
-                batch.push((channel == "core", raw.to_owned()));
+            if self.closed.get() || raw.len() > 1024 * 1024 {
+                return;
             }
-        });
-        for (core, raw) in batch {
-            let Ok(msg) = json::parse(&raw) else { continue };
+            let Ok(msg) = json::parse(raw) else { return };
             let Some(action) = msg.get("action").and_then(Value::as_str) else {
-                continue;
+                return;
             };
-            if ui::handles(action, core) {
+            if ui::handles(action, channel == "core") {
                 let setting = action == "setSetting";
                 let reply = self.core.dispatch(Some(WINDOW), Ok(msg));
                 if reply.starts_with(br#"{"event":"#) {
@@ -267,7 +262,7 @@ impl Host {
             } else {
                 self.dispatch(action, msg.get("payload").unwrap_or(&Value::Null));
             }
-        }
+        });
     }
 
     fn dispatch(&self, action: &str, payload: &Value<'_>) {

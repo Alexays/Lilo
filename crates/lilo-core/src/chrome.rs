@@ -1,37 +1,28 @@
 //! Sequenced sidebar updates for mounted chrome pages.
 use std::cell::RefCell;
 use std::collections::HashMap;
-#[cfg(not(test))]
-use stitch_sdk::app::UiPageHandle;
-#[cfg(test)]
-use stitch_sdk::app::splice_state_seq;
+use stitch_sdk::app::{UiPageHandle, splice_state_seq};
 
-#[cfg(not(test))]
-const RECEIVE: &str = "__lilo.receive";
-
-#[derive(Default)]
 struct Window {
-    page: u64,
+    page: UiPageHandle,
     seq: u64,
     scratch: String,
 }
 thread_local! { static WINDOWS: RefCell<HashMap<u64, Window>> = RefCell::default(); }
 
-pub fn attach(window: u64, page: u64) {
-    WINDOWS.with_borrow_mut(|windows| {
-        if page == 0 {
-            windows.remove(&window);
-        } else {
-            windows.insert(
-                window,
-                Window {
-                    page,
-                    ..Window::default()
-                },
-            );
-        }
-    });
+pub fn attach(window: u64, page: UiPageHandle) {
+    let target = Window {
+        page,
+        seq: 0,
+        scratch: String::new(),
+    };
+    WINDOWS.with_borrow_mut(|windows| windows.insert(window, target));
 }
+
+pub fn detach(window: u64) {
+    WINDOWS.with_borrow_mut(|windows| windows.remove(&window));
+}
+
 pub fn post(window: u64, event: &[u8]) {
     let Ok(json) = std::str::from_utf8(event) else {
         return;
@@ -41,7 +32,8 @@ pub fn post(window: u64, event: &[u8]) {
             return;
         };
         window.seq += 1;
-        deliver_sequenced(window.page, json, window.seq, &mut window.scratch);
+        splice_state_seq(json, window.seq, &mut window.scratch);
+        deliver(window.page, &window.scratch);
     });
 }
 
@@ -58,14 +50,8 @@ pub fn send(window: u64, event: &[u8]) {
 }
 
 #[cfg(not(test))]
-fn deliver_sequenced(page: u64, event: &str, seq: u64, scratch: &mut String) {
-    // A failed page fails its host's next call too, which loads it again.
-    let _ = UiPageHandle::from_raw(page).emit_sequenced(0, RECEIVE, event, seq, scratch);
-}
-
-#[cfg(not(test))]
-fn deliver(page: u64, event: &str) {
-    let _ = UiPageHandle::from_raw(page).call_global(0, RECEIVE, event);
+fn deliver(page: UiPageHandle, event: &str) {
+    let _ = page.call_global(0, "__lilo.receive", event);
 }
 
 #[cfg(test)]
@@ -74,18 +60,31 @@ thread_local! {
 }
 
 #[cfg(test)]
-fn deliver_sequenced(page: u64, event: &str, seq: u64, scratch: &mut String) {
-    splice_state_seq(event, seq, scratch);
-    POSTED.with_borrow_mut(|posted| posted.push((page, scratch.clone())));
-}
-
-#[cfg(test)]
-fn deliver(page: u64, event: &str) {
-    POSTED.with_borrow_mut(|posted| posted.push((page, event.to_owned())));
+fn deliver(page: UiPageHandle, event: &str) {
+    POSTED.with_borrow_mut(|posted| posted.push((page.raw(), event.to_owned())));
 }
 
 /// The events posted on this thread since the last take, with their page.
 #[cfg(test)]
 pub fn take_posted() -> Vec<(u64, String)> {
     POSTED.take()
+}
+
+#[test]
+fn replacing_a_page_resets_its_sequence_and_detaching_stops_delivery() {
+    let patch = || post(1, b"{}");
+    attach(1, UiPageHandle::from_raw(10));
+    patch();
+    send(1, b"{}");
+    patch();
+    attach(1, UiPageHandle::from_raw(11));
+    patch();
+    detach(1);
+    patch();
+    send(1, b"{}");
+    let seq = |n| format!(r#"{{"stateSeq":{n}}}"#);
+    assert_eq!(
+        take_posted(),
+        [(10, seq(1)), (10, "{}".into()), (10, seq(2)), (11, seq(1))]
+    );
 }
