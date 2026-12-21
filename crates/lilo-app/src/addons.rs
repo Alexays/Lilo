@@ -119,7 +119,6 @@ impl Browser<'_> {
         self.host.addons.load(path)
     }
     pub fn extension_ready(&self, id: &str) -> bool {
-        self.host.addons.finish();
         let items = self.host.addons.items.borrow();
         items.iter().any(|e| e.id == id && e.origin.is_some())
     }

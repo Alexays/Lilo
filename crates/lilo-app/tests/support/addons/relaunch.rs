@@ -37,11 +37,10 @@ pub(super) fn change(dir: &Path) -> Result<()> {
 
 pub fn surfaces(b: &Browser<'_>, app: &WindowApp, restored: bool) -> Result<()> {
     let tab = b.view().unwrap();
-    for (id, name) in [("unpacked-2", "Popup"), ("unpacked-4", "Panel")] {
-        assert!(
-            app.run_until(WAIT, || b.extension_ready(id)),
-            "missing {id} after restore={restored}"
-        );
+    let surfaces = [("unpacked-2", "Popup"), ("unpacked-4", "Panel")];
+    let ready = || surfaces.iter().all(|(id, _)| b.extension_ready(id));
+    assert!(app.run_until(WAIT, ready), "restored={restored}");
+    for (id, name) in surfaces {
         let request = format!(r#"{{"id":"{id}"}}"#);
         b.command("openExtensionPopup", &json::parse(&request)?)?;
         let surface = b.extension_view().expect("missing extension surface");
