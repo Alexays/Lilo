@@ -1,7 +1,9 @@
 //! Opaque page histories under states/<space>/<tab>. A cold tab reads only its own file.
 //! Replace each file by rename so interrupted writes leave either version intact.
 
+mod checkpoint;
 mod removal;
+use crate::log::Log;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::io::{self, Write};
@@ -12,6 +14,7 @@ pub struct States {
     dir: PathBuf,
     /// An absent file is also cached, so a one-entry tab needs no write at shutdown.
     written: HashMap<PathBuf, Option<u64>>,
+    writers: HashMap<PathBuf, Log>,
 }
 
 /// A name a file may take: no separator, no `.` or `..`, no part file.
@@ -41,6 +44,7 @@ impl States {
         Self {
             dir: dir.join("states"),
             written: HashMap::new(),
+            writers: HashMap::new(),
         }
     }
 
@@ -53,6 +57,7 @@ impl States {
 
     pub fn read(&mut self, space: &str, tab: &str) -> io::Result<Option<Vec<u8>>> {
         let path = self.path(space, tab)?;
+        self.writers.remove(&path);
         let bytes = not_found_is_none(std::fs::read(&path))?;
         self.written.insert(path, bytes.as_deref().map(hash));
         Ok(bytes)
@@ -61,16 +66,17 @@ impl States {
     /// Update one history without touching unloaded siblings.
     pub fn set(&mut self, space: &str, tab: &str, blob: Option<&[u8]>) -> io::Result<()> {
         let path = self.path(space, tab)?;
-        let digest = blob.map(hash);
         if let Some(blob) = blob {
-            if self.written.get(&path) == Some(&digest) {
-                return Ok(());
+            self.checkpoint(space, tab, blob)?;
+            if let Some(log) = self.writers.get(&path).filter(|log| log.pending()) {
+                log.sync()?;
             }
-            std::fs::create_dir_all(self.dir.join(space))?;
-            write(&path, blob, false)?;
-            self.written.insert(path, digest);
-        } else if self.written.remove(&path) != Some(None) {
-            not_found_is_none(std::fs::remove_file(&path))?;
+            self.writers.remove(&path);
+        } else {
+            self.writers.remove(&path);
+            if self.written.remove(&path) != Some(None) {
+                not_found_is_none(std::fs::remove_file(&path))?;
+            }
         }
         Ok(())
     }
@@ -86,7 +92,9 @@ impl States {
         let _ = std::fs::remove_dir_all(&part);
         std::fs::create_dir_all(&part)?;
         for (tab, blob) in states.iter().filter(|(tab, _)| plain(tab)) {
-            write(&part.join(tab), blob, true)?;
+            let mut file = std::fs::File::create(part.join(tab))?;
+            file.write_all(blob)?;
+            stitch_sdk::sync(&file)?;
             self.written.remove(&dir.join(tab));
         }
         stitch_sdk::sync(&std::fs::File::open(&part)?)?;
@@ -98,24 +106,6 @@ impl States {
         }
         Ok(())
     }
-}
-
-/// Writes `blob` beside `path`, then renames it over: a crash leaves the old file or the new one.
-fn write(path: &Path, blob: &[u8], sync: bool) -> io::Result<()> {
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let written = std::fs::File::create(&part).and_then(|mut file| {
-        file.write_all(blob)?;
-        if sync {
-            stitch_sdk::sync(&file)?;
-        }
-        drop(file);
-        std::fs::rename(&part, path)
-    });
-    if written.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    written
 }
 
 #[cfg(test)]

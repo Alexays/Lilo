@@ -6,6 +6,7 @@ impl States {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let dir = self.dir.join(space);
+        self.writers.retain(|path, _| !path.starts_with(&dir));
         not_found_is_none(std::fs::remove_dir_all(&dir))?;
         self.written.retain(|path, _| !path.starts_with(&dir));
         Ok(())

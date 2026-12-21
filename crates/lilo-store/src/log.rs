@@ -338,6 +338,11 @@ fn wait(handed: u64) {
 }
 
 impl Log {
+    /// Only outstanding or failed work holds another reference to this slot.
+    pub fn pending(&self) -> bool {
+        Arc::strong_count(&self.slot) > 1
+    }
+
     /// The log at `path`, whose first `len` bytes are whole records.
     pub fn new(path: PathBuf, len: u64) -> Self {
         Self {
@@ -459,12 +464,8 @@ impl Log {
 impl Drop for Log {
     /// Waits for what was handed over: a store closed has its log written.
     fn drop(&mut self) {
-        let queue = queue();
-        // Only work handed over and not written yet holds the slot too.
-        if Arc::strong_count(&self.slot) > 1 {
-            let handed = queue.handed;
-            drop(queue);
-            wait(handed);
+        if self.pending() {
+            drain();
         }
     }
 }
