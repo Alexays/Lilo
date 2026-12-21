@@ -31,7 +31,7 @@ impl Live {
         let (url, title) = state
             .history_entries()
             .get(state.history_index() as usize)?;
-        super::web_url(url).then_some((url, title))
+        (super::web_url(url) || url.starts_with("file://")).then_some((url, title))
     }
 }
 
