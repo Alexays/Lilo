@@ -1,10 +1,10 @@
 use super::Navigation;
-use crate::handler::{Core, session::Checkpoint};
+use crate::handler::{Core, media, session::Checkpoint};
 use lilo_store::tabs::Id;
 use std::sync::{Arc, OnceLock};
 use stitch_embed::{
-    STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND, STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING,
-    STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
+    STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND, STITCH_CHANGED_HISTORY,
+    STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
 };
 use stitch_sdk::{OwnedView, ViewConfig, ViewHandle};
 
@@ -30,7 +30,8 @@ impl Hosted {
         let mut saved = None;
         let mut controls = None;
         let view = ViewHandle::create_with(config, move |event| {
-            if (event.changed & (METADATA | STITCH_CHANGED_FIND) != 0 || !event.events.is_empty())
+            if (event.changed & (METADATA | STITCH_CHANGED_ACTIVITY | STITCH_CHANGED_FIND) != 0
+                || !event.events.is_empty())
                 && let Some(&id) = target.get()
                 && let Some(page) = super::live(id).filter(|p| p.view.raw() == event.view)
                 && let Some(core) = core.upgrade()
@@ -39,6 +40,9 @@ impl Hosted {
                 core.view_downloads(id, &mut event.events);
                 crate::chrome::permission::receive(&core, id, page.view, &state, &mut event.events);
                 crate::chrome::find::changed(page.view, &state, event.changed);
+                if event.changed & STITCH_CHANGED_ACTIVITY != 0 {
+                    core.page_activity(id, state.activity());
+                }
                 if event.changed & METADATA == 0 {
                     return;
                 }
@@ -65,6 +69,11 @@ impl Hosted {
                 {
                     saved = Some(next);
                 }
+                if event.changed & (STITCH_CHANGED_TITLE | STITCH_CHANGED_URL) != 0
+                    && media::names(id)
+                {
+                    media::tell(None);
+                }
             }
         })?;
         Ok(Self { view, tab })
@@ -78,5 +87,8 @@ impl Hosted {
 impl Drop for Hosted {
     fn drop(&mut self) {
         crate::chrome::permission::cancel(self.handle(), None);
+        if let Some(&tab) = self.tab.get() {
+            media::ended(tab);
+        }
     }
 }

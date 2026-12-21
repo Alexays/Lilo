@@ -12,6 +12,7 @@ mod home;
 mod keyed;
 mod legacy;
 mod lifecycle;
+pub mod media;
 pub mod permissions;
 mod private;
 pub mod runtime;
@@ -90,7 +91,7 @@ impl std::fmt::Debug for Core {
     }
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| {
@@ -368,6 +369,10 @@ impl Core {
     /// Binds this profile's regular (non-private) Stitch profile handle for direct extension data-event publishing.
     pub fn attach_stitch_profile(&self, profile: u64) {
         self.stitch_profile.store(profile, Ordering::Release);
+    }
+
+    fn runtime(&self) -> std::sync::MutexGuard<'_, runtime::Overlay> {
+        self.runtime.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn states(&self) -> std::sync::MutexGuard<'_, States> {

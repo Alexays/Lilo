@@ -12,6 +12,8 @@ struct Window {
     search: find::Search,
     seq: u64,
     scratch: String,
+    /// The media and calls its cards show.
+    media: Vec<u8>,
 }
 thread_local! {
     static WINDOWS: RefCell<HashMap<u64, Window>> = RefCell::default();
@@ -26,6 +28,7 @@ pub fn attach(window: u64, page: UiPageHandle) {
         search: find::Search::default(),
         seq: 0,
         scratch: String::new(),
+        media: Vec::new(),
     };
     WINDOWS.with_borrow_mut(|windows| windows.insert(window, target));
 }
@@ -41,8 +44,16 @@ pub(crate) fn attached(window: u64) -> bool {
 /// Records the tabs `window` has on screen.
 pub fn display(window: u64, tabs: impl IntoIterator<Item = Id>) {
     DISPLAYED.with_borrow_mut(|displayed| {
-        displayed.retain(|_, shown| *shown != window);
+        let before: Vec<Id> = displayed
+            .extract_if(|_, shown| *shown == window)
+            .map(|(tab, _)| tab)
+            .collect();
         displayed.extend(tabs.into_iter().map(|tab| (tab, window)));
+        for tab in before {
+            if !displayed.contains_key(&tab) {
+                crate::page::left(tab);
+            }
+        }
     });
 }
 
@@ -75,6 +86,24 @@ pub fn send(window: u64, event: &[u8]) {
             deliver(window.page, json);
         }
     });
+}
+
+/// Sends each window the `mediaActivity` that `write` gives for it when it differs from its last, or `asking` its own.
+pub(crate) fn tell_media(asking: Option<u64>, write: impl Fn(u64, &mut Vec<u8>)) {
+    let known: Vec<u64> = WINDOWS.with_borrow(|windows| windows.keys().copied().collect());
+    for id in known {
+        let mut event = Vec::new();
+        write(id, &mut event);
+        let changed = WINDOWS.with_borrow_mut(|windows| {
+            let window = windows.get_mut(&id)?;
+            let changed = window.media != event;
+            window.media.clone_from(&event);
+            Some(changed)
+        });
+        if changed == Some(true) || asking == Some(id) {
+            send(id, &event);
+        }
+    }
 }
 
 /// Sends `event` to every window's chrome, as `send` does.

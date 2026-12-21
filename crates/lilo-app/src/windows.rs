@@ -31,7 +31,10 @@ pub(super) struct App {
     windows: RefCell<Vec<Rc<Host>>>,
     /// Whether a window painted its interface, which work that can wait lets go first.
     pub started: Cell<bool>,
-    closed: Cell<bool>,
+    pub closed: Cell<bool>,
+    /// Whether a rest follows shortly, and when the next one falls due.
+    pub rests_soon: Cell<bool>,
+    pub rests_at: Cell<Option<i64>>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -61,6 +64,7 @@ impl App {
             .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
         let profiles = Profiles::open(Arc::new(AppCore::open(dir)?), key)?;
         let settings = Arc::clone(&profiles.home.settings);
+        profiles.home.launched();
         settings.get("locale", words::speak);
         let app = Rc::new(Self {
             _lock: lock,
@@ -72,6 +76,8 @@ impl App {
             windows: RefCell::default(),
             started: Cell::default(),
             closed: Cell::default(),
+            rests_soon: Cell::default(),
+            rests_at: Cell::default(),
         });
         app.listen(runtime)?;
         let mut saved = Vec::new();
@@ -344,6 +350,7 @@ impl App {
             window.record();
             window.leave();
         }
+        self.profiles.home.quit();
         if let Err(error) = self.profiles.close() {
             Host::alert(error);
         }

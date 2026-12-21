@@ -4,6 +4,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lilo_store::app::{App, IndexedSpace, Move, Window};
@@ -17,6 +18,10 @@ use super::{now_ms, number, text};
 const COLOR_MODES: [&str; 4] = ["fixed", "time", "page", "wallpaper"];
 const MATERIALS: [&str; 3] = ["solid", "glass", "grain"];
 
+/// When Lilo last quit, in seconds since 1970.
+const QUIT: &str = "lastQuitAt";
+pub(super) const HOUR: i64 = 3_600_000;
+
 /// The app's state, by `keyed` owner: `profile` (a profile by id), `app` (`lastActiveProfileId`), and each profile's
 /// id (`lastActiveSpaceId`, `lastPersistentSpaceId`, `extension <id>` and `access <id>`).
 #[derive(Debug)]
@@ -25,6 +30,8 @@ pub struct AppCore {
     pub(super) state: Settings,
     pub settings: Arc<Settings>,
     pub(super) dir: PathBuf,
+    /// How long Lilo was closed before this launch, in milliseconds; 0 when it did not quit.
+    pub(super) absence: AtomicI64,
 }
 
 fn error(message: &str) -> io::Error {
@@ -142,7 +149,32 @@ impl AppCore {
             state: Settings::open(dir, "state")?.0,
             settings: Arc::new(Settings::open(dir, "settings")?.0),
             dir: dir.to_owned(),
+            absence: AtomicI64::default(),
         })
+    }
+
+    /// Reads when Lilo last quit, which a launch that crashes leaves unknown to the next one.
+    #[expect(clippy::cast_possible_truncation, reason = "seconds since 1970 fit")]
+    pub fn launched(&self) {
+        let quit = |at: Option<&str>| at?.parse::<f64>().ok();
+        if let Some(at) = self.settings.get(QUIT, quit) {
+            let absence = now_ms().saturating_sub((at * 1000.) as i64);
+            self.absence.store(absence, Ordering::Relaxed);
+            self.settings.set(QUIT, None);
+        }
+    }
+
+    pub fn quit(&self) {
+        let at = now_ms() / 1000;
+        self.settings.set(QUIT, Some(&at.to_string()));
+    }
+
+    /// Whether a space opens anew at launch: on no tab, its pinned and bookmarked ones back on their home.
+    pub(super) fn starts_fresh(&self, space: &SpaceProps) -> bool {
+        let asked = |value: Option<&str>| value == Some("true");
+        let kept = space.archive_after_hours.saturating_mul(HOUR);
+        self.settings.get("emptyWindowOnLaunch", asked)
+            || kept > 0 && self.absence.load(Ordering::Relaxed) > kept
     }
 
     /// Runs one message and returns its reply, empty when it has none, or `{"error"}` when it failed.

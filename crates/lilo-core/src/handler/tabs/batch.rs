@@ -4,10 +4,10 @@ use super::{
 };
 use crate::{
     chrome,
-    handler::{Core, Opening, runtime::GracePeriods},
+    handler::{Core, Opening, app::HOUR, runtime::GracePeriods},
     page,
 };
-use lilo_store::tabs::{Closed, RECENTLY_CLOSED, Tab};
+use lilo_store::tabs::{Closed, RECENTLY_CLOSED, Space, Tab};
 use std::io::Write as _;
 
 fn web(url: &str) -> bool {
@@ -106,15 +106,7 @@ impl Core {
                 .chain(preview)
                 .collect();
             let mut ids = tabs.archive_candidates(space, None, &excluded);
-            let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
-            ids.retain(|&id| {
-                !runtime.get(id).is_some_and(|r| {
-                    r.has_popup
-                        || r.is_protected(false, None, now as f64, &GracePeriods::default(), false)
-                })
-            });
-            drop(runtime);
-            ids.retain(|&id| page::view(id).is_none_or(|v| v.state().is_ok_and(|s| !s.loading())));
+            self.keep_busy(&mut ids, now);
             if ids.is_empty() {
                 return Ok(None);
             }
@@ -133,6 +125,47 @@ impl Core {
             chrome::send(window, &message);
         }
         Ok(result)
+    }
+
+    /// Takes the tabs that may not go from `ids`.
+    fn keep_busy(&self, ids: &mut Vec<Id>, now: i64) {
+        let runtime = self.runtime();
+        ids.retain(|&id| {
+            !runtime.get(id).is_some_and(|r| {
+                r.has_popup
+                    || r.is_protected(false, None, now as f64, &GracePeriods::default(), false)
+            })
+        });
+        drop(runtime);
+        ids.retain(|&id| page::view(id).is_none_or(|v| v.state().is_ok_and(|s| !s.loading())));
+    }
+
+    /// Archives the tabs left for longer than their space keeps them, but those on screen or in `seen`, and forgets
+    /// the archived ones of long ago. Returns them by space, and when the next one is due.
+    pub fn archive_left(&self, seen: &[Id]) -> io::Result<(Vec<(Id, Vec<Id>)>, Option<i64>)> {
+        self.edit_tabs(|tabs, now| {
+            tabs.expire_archive(now);
+            let kept = |(id, space): (Id, &Space)| {
+                let kept = space.props.archive_after_hours.saturating_mul(HOUR);
+                (kept > 0 && !space.props.private).then_some((id, kept))
+            };
+            let spaces: Vec<(Id, i64)> = tabs.spaces().filter_map(kept).collect();
+            let shown = tabs.shown().filter_map(|(w, s)| tabs.active(w, s));
+            let excluded = shown.chain(seen.iter().copied()).collect();
+            let (mut gone, mut next) = (Vec::new(), None);
+            for (space, kept) in spaces {
+                let due = |tabs: &Tabs, id| tabs.node(id)?.viewed_at.map(|at| at + kept);
+                let mut ids = tabs.archive_candidates(space, Some(i64::MAX), &excluded);
+                let later = ids.iter().filter_map(|&id| due(tabs, id));
+                next = later.filter(|&at| at > now).chain(next).min();
+                ids.retain(|&id| due(tabs, id).is_some_and(|at| at <= now));
+                self.keep_busy(&mut ids, now);
+                if !ids.is_empty() {
+                    gone.push((space, tabs.archive_tabs(space, &ids, false, now)));
+                }
+            }
+            Ok((gone, next))
+        })
     }
 
     pub fn restore_archived(&self, window: u64, ids: &[Id]) -> io::Result<bool> {

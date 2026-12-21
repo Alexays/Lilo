@@ -1,4 +1,5 @@
 use super::Hosted;
+use crate::handler::now_ms;
 use lilo_store::tabs::{Field, Id};
 use std::{cell::RefCell, collections::HashMap};
 use stitch_sdk::{Navigate, PageState, ViewHandle};
@@ -11,6 +12,8 @@ thread_local! {
 pub(crate) struct Live {
     pub view: ViewHandle,
     before_load: Option<(u64, u32, usize)>,
+    /// When the page last left the screen, or opened off it.
+    left_at: i64,
 }
 
 // The last delivered state can still describe the previous document immediately
@@ -48,6 +51,7 @@ pub fn attach(tab: Id, owned: Hosted) -> ViewHandle {
     let page = Live {
         view: owned.handle(),
         before_load: None,
+        left_at: now_ms(),
     };
     PAGES.with_borrow_mut(|pages| pages.insert(tab, (owned, page)));
     page.view
@@ -69,6 +73,24 @@ pub fn load(tab: Id, url: &str) -> stitch_sdk::Result<[(Field, Option<&str>); 2]
         });
     }
     Ok(pending)
+}
+
+/// `tab` leaves the screen.
+pub(crate) fn left(tab: Id) {
+    PAGES.with_borrow_mut(|pages| {
+        if let Some((_, page)) = pages.get_mut(&tab) {
+            page.left_at = now_ms();
+        }
+    });
+}
+
+/// The pages no window has on screen, with when each left it.
+pub(crate) fn hidden() -> Vec<(i64, Id)> {
+    PAGES.with_borrow(|pages| {
+        let shown = |id| crate::chrome::displaying(id).is_some();
+        let hidden = pages.iter().filter(|&(&id, _)| !shown(id));
+        hidden.map(|(&id, (_, page))| (page.left_at, id)).collect()
+    })
 }
 
 pub fn detach(tab: Id) {

@@ -1844,6 +1844,17 @@ impl Tabs {
         self.set(id, Field::FaviconColor, color.as_deref());
     }
 
+    /// The open pinned and bookmarked tabs of `space` go back to their home, as closing them does. Returns them.
+    pub fn restore_homes(&mut self, space: Id) -> Vec<Id> {
+        let saved = |(&id, node): (&Id, &Node)| {
+            let home = node.space == space && node.section != Section::Unpinned && node.open_tab();
+            home.then_some(id)
+        };
+        let ids: Vec<Id> = self.nodes.iter().filter_map(saved).collect();
+        ids.iter().for_each(|&id| self.restore_home(id));
+        ids
+    }
+
     /// A node landing in `section`: a closed placeholder dropped among regular tabs opens, every tab syncs its home.
     fn normalize(&mut self, id: Id, section: Section) {
         let mut ids = Vec::new();

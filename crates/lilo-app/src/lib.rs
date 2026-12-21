@@ -9,6 +9,7 @@ mod overlays;
 mod profiles;
 mod saved;
 mod shortcuts;
+mod sleep;
 mod spaces;
 mod surfaces;
 mod tabs;
@@ -199,8 +200,9 @@ impl Host {
             }
             let setting = action == "setSetting";
             let payload = msg.get("payload");
-            let locale = setting
-                && payload.and_then(|p| p.get("key")).and_then(Value::as_str) == Some("locale");
+            let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
+            let locale = setting && key == Some("locale");
+            let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
                 if setting {
@@ -211,6 +213,9 @@ impl Host {
                 } else {
                     chrome::send(self.id, &reply);
                 }
+            }
+            if rests {
+                self.app.rest_soon().unwrap_or_else(Self::alert);
             }
             if locale {
                 self.app.refresh_menus().unwrap_or_else(Self::alert);
@@ -389,6 +394,10 @@ impl Host {
                 if let Some(id) = id() {
                     self.move_to_new_window(id, payload)?;
                 }
+            }
+            "sleepHiddenTabs" | "forceLifecycleTrim" => self.sleep_all(action)?,
+            "getMediaActivity" | "controlMedia" | "muteTab" | "unmuteTab" => {
+                self.media(action, id(), payload)?;
             }
             "closeTab" if matches!(payload, Value::Null) => self.close_front()?,
             "closeTab" => self.close_tabs(id())?,

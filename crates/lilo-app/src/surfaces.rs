@@ -2,7 +2,7 @@
 //! named surfaces in one embed call, with no intermediate detached frame.
 mod panes;
 use super::{GLANCE_ENDED, Host, Result};
-use lilo_core::{chrome, page};
+use lilo_core::{chrome, handler::media, page};
 use lilo_store::tabs::{Id, Node};
 pub(super) use panes::Panes;
 use std::cell::Cell;
@@ -156,6 +156,7 @@ impl Host {
             chrome::send(self.id, &self.profile().addons().list());
             self.downloads("requestDownloadsSnapshot", &Value::Null);
             self.permissions("getSitePermissions", &Value::Null);
+            media::tell(None);
         }
     }
 

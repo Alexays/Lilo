@@ -88,3 +88,43 @@ fn closing_and_archiving_respect_space_selection_and_original_order() -> io::Res
     lilo_store::drain();
     fs::remove_dir_all(dir)
 }
+
+#[test]
+fn a_tab_left_for_longer_than_its_space_keeps_it_is_archived() -> io::Result<()> {
+    const HOUR: i64 = 3_600_000;
+    let dir = std::env::temp_dir().join(format!("lilo-left-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    let core = Core::open(&dir, |_| {})?;
+    core.edit_tabs(|tabs, _| {
+        for (id, archive_after_hours) in [(1, 12), (2, 0)] {
+            let props = SpaceProps {
+                archive_after_hours,
+                ..SpaceProps::default()
+            };
+            tabs.put_space_props(id, props);
+            tabs.show(u64::try_from(id).unwrap(), Some(id));
+        }
+        Ok(())
+    })?;
+    let left = |window, space, hours| {
+        let tab = core.new_tab(window, "https://example.com/", false)?;
+        core.edit_tabs(|tabs, now| {
+            tabs.deactivate(window, space, now - hours * HOUR);
+            Ok(tab)
+        })
+    };
+    let kept_for_ever = left(2, 2, 900)?;
+    let (old, seen, recent) = (left(1, 1, 13)?, left(1, 1, 13)?, left(1, 1, 2)?);
+    let active = core.new_tab(1, "https://example.com/", false)?;
+    let (archived, due) = core.archive_left(&[seen])?;
+    assert_eq!(archived, [(1, vec![old])]);
+    let in_hours = |at: i64| (at - core.edit_tabs(|_, now| Ok(now)).unwrap() + HOUR / 2) / HOUR;
+    assert_eq!(due.map(in_hours), Some(10));
+    core.with_tabs(|tabs| {
+        for tab in [kept_for_ever, seen, recent, active] {
+            assert!(tabs.node(tab).is_some());
+        }
+    });
+    drop(core);
+    fs::remove_dir_all(dir)
+}

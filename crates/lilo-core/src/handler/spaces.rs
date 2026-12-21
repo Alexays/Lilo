@@ -53,9 +53,6 @@ impl Core {
             Opening::Space(space) | Opening::Blank(space) | Opening::Tab(space, _) => Some(space),
         };
         let saved = self.last_space();
-        let fresh = self
-            .settings
-            .get("emptyWindowOnLaunch", |value| value == Some("true"));
         let active = self.edit_tabs(|tabs, now| {
             self.sync_spaces(tabs);
             let wanted = wanted.filter(|&id| tabs.space(id).is_some());
@@ -70,6 +67,9 @@ impl Core {
                     id
                 });
             tabs.show(window, Some(id));
+            let fresh = tabs
+                .space(id)
+                .is_some_and(|s| self.home.starts_fresh(&s.props));
             match opening {
                 Opening::Blank(_) => {
                     split::create(tabs, id, "", Some(window), now)?;

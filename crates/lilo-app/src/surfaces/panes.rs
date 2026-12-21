@@ -105,6 +105,13 @@ impl Panes {
         }
         self.members.set(next);
         self.selected.set(selected);
+        if previous
+            .iter()
+            .flatten()
+            .any(|id| !next.contains(&Some(*id)))
+        {
+            host.app.rest_soon()?;
+        }
         chrome::display(host.id, next.into_iter().flatten());
         if visible && let Some(id) = next[selected] {
             host.recent.note(id);

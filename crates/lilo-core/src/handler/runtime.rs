@@ -301,20 +301,30 @@ impl Overlay {
         payload: Option<&Value<'_>>,
         diff: Option<&mut Vec<u8>>,
     ) {
+        self.change(id, diff, |runtime| {
+            if let Some(payload) = payload {
+                runtime.apply_payload(payload);
+            } else {
+                *runtime = TabRuntime {
+                    is_muted: runtime.is_muted,
+                    is_agent_controlled: runtime.is_agent_controlled,
+                    paused_from_card_at: runtime.paused_from_card_at,
+                    ..TabRuntime::default()
+                };
+            }
+        });
+    }
+
+    pub(super) fn change(
+        &mut self,
+        id: Id,
+        diff: Option<&mut Vec<u8>>,
+        change: impl FnOnce(&mut TabRuntime),
+    ) {
         let empty = TabRuntime::default();
         let prev = self.tabs.get(&id).unwrap_or(&empty);
-        let next = if let Some(payload) = payload {
-            let mut next = prev.clone();
-            next.apply_payload(payload);
-            next
-        } else {
-            TabRuntime {
-                is_muted: prev.is_muted,
-                is_agent_controlled: prev.is_agent_controlled,
-                paused_from_card_at: prev.paused_from_card_at,
-                ..TabRuntime::default()
-            }
-        };
+        let mut next = prev.clone();
+        change(&mut next);
         if let Some(out) = diff {
             next.write_diff(prev, out);
         }

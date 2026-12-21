@@ -9,7 +9,7 @@ use super::{
 };
 use lilo_store::{
     app::{App, IndexedSpace},
-    tabs::{Id, Tabs},
+    tabs::{Id, Space, Tabs},
 };
 use std::{
     io::{self, Write as _},
@@ -261,7 +261,19 @@ impl Core {
     ) -> io::Result<Self> {
         let dir = home.dir.join("Profiles").join(format_id(profile));
         std::fs::create_dir_all(&dir)?;
-        Self::open_in(Arc::clone(home), profile, &dir, changed)
+        let core = Self::open_in(Arc::clone(home), profile, &dir, changed)?;
+        let homes = core.edit_tabs(|tabs, _| {
+            let fresh = |(id, space): (Id, &Space)| home.starts_fresh(&space.props).then_some(id);
+            let fresh: Vec<Id> = tabs.spaces().filter_map(fresh).collect();
+            let homes = fresh.into_iter().map(|id| (id, tabs.restore_homes(id)));
+            Ok(homes.collect::<Vec<_>>())
+        })?;
+        for (space, tabs) in homes {
+            for tab in tabs {
+                core.forget_history(space, tab)?;
+            }
+        }
+        Ok(core)
     }
 
     pub fn dir(&self) -> &Path {
