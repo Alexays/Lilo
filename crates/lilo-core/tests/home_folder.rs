@@ -3,7 +3,11 @@ use lilo_core::handler::{
     app::AppCore,
     tabs::{format_id, parse_id},
 };
-use lilo_store::{app::App, settings::Settings, tabs::Id};
+use lilo_store::{
+    app::App,
+    settings::Settings,
+    tabs::{Field, Id, Section},
+};
 use std::{error::Error, path::Path, sync::Arc};
 use stitch_sdk::json;
 
@@ -164,6 +168,98 @@ fn an_empty_folder_gets_a_profile_the_app_can_list() -> Result<(), Box<dyn Error
     assert_eq!(profiles, [1]);
     assert_eq!(index(&root), [(1, 1, "Lilo".into())]);
     std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn a_profile_leaves_its_spaces_to_another_and_goes() -> Result<(), Box<dyn Error>> {
+    let root = std::env::temp_dir().join(format!("lilo-home-heir-{}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    folder(&root)?;
+    let app = Arc::new(AppCore::open(&root)?);
+    let home = Core::open_profile(&app, HOME, |_| {})?;
+    let work = Core::open_profile(&app, WORK, |_| {})?;
+    home.restore_window(7)?;
+    let first = home.new_tab(7, "https://example.com/first", false)?;
+    let shown = home.new_tab(7, "https://example.com/shown", false)?;
+    let idle = home.new_tab(7, "https://example.com/idle", true)?;
+    home.edit_tabs(|tabs, now| {
+        tabs.set_pinned(first, true, now)?;
+        tabs.archive_tabs(4, &[idle], false, now);
+        Ok(())
+    })?;
+    let states = |profile| {
+        let dir = root.join("Profiles").join(format_id(profile));
+        dir.join("states").join(format_id(4))
+    };
+    std::fs::create_dir_all(states(HOME))?;
+    for id in [shown, idle] {
+        std::fs::write(states(HOME).join(format_id(id)), id.to_le_bytes())?;
+    }
+    // What a move cut short left at the target gives way to the space as it is.
+    work.edit_tabs(|other, now| home.with_tabs(|tabs| other.adopt_space(tabs, 4, now)))?;
+    home.edit_tabs(|tabs, _| tabs.rename(first, Some("Kept")))?;
+    let order = |root: &Path| index(root).into_iter().map(|s| s.0).collect::<Vec<_>>();
+    let before = order(&root);
+
+    assert!(!work.send_space(7, &home, 4)?, "work does not own it");
+    assert!(home.send_space(7, &work, 4)?);
+    assert!(home.with_tabs(|t| t.space(4).is_none() && t.node(shown).is_none()));
+    assert!(!states(HOME).exists());
+    work.with_tabs(|t| {
+        assert_eq!(t.active(7, 4), Some(shown), "the active tab stays");
+        assert_eq!(
+            t.node(first)
+                .unwrap()
+                .tab()
+                .unwrap()
+                .get(Field::CustomTitle),
+            Some("Kept")
+        );
+        assert_eq!(t.node(first).unwrap().section, Section::Pinned);
+        assert_eq!(
+            t.archived().iter().map(|a| a.id).collect::<Vec<_>>(),
+            [idle]
+        );
+    });
+    for id in [shown, idle] {
+        assert_eq!(
+            std::fs::read(states(WORK).join(format_id(id)))?,
+            id.to_le_bytes()
+        );
+    }
+    assert_eq!(order(&root), before);
+    assert_eq!(app.space_profile(4), Some(WORK));
+
+    assert!(!app.removable(HOME, None), "it still has spaces");
+    assert!(!app.removable(HOME, Some(HOME)));
+    assert!(app.delete_profile(HOME, Some(WORK)).is_err());
+    for id in app.profile_spaces(HOME) {
+        assert!(home.send_space(7, &work, id)?);
+    }
+    drop(home);
+    assert!(app.removable(HOME, None));
+    let events = app.delete_profile(HOME, Some(WORK))?;
+    assert_eq!(events.len(), 1, "it was not the default");
+    assert!(String::from_utf8_lossy(&events[0]).contains("profileDeleted"));
+    assert!(!app.has_profile(HOME) && !app.removable(WORK, None));
+    drop((work, app));
+    lilo_store::drain();
+    assert!(!root.join("Profiles").join(format_id(HOME)).exists());
+    let mut keys = Vec::new();
+    Settings::open(&root, "state")?
+        .0
+        .each(|key, _| keys.push(key.to_owned()));
+    assert!(
+        !keys.iter().any(|k| k.contains(&format_id(HOME))),
+        "{keys:?}"
+    );
+    let core = open(&root)?;
+    core.restore_window(7)?;
+    assert_eq!(core.with_tabs(|t| t.spaces().count()), 5);
+    drop(core);
+    lilo_store::drain();
+    let _ = std::fs::remove_dir_all(root);
     Ok(())
 }
 

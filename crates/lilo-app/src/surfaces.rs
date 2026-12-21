@@ -147,7 +147,8 @@ impl Host {
         self.show()
     }
 
-    pub(super) fn show(&self) -> Result<()> {
+    /// Hands the chrome the lists of the shown profile when it changes.
+    pub(super) fn announce(&self) {
         let private = self.private_space();
         let listed = (self.core().profile_id(), private);
         let before = self.listed.replace(listed);
@@ -158,6 +159,10 @@ impl Host {
             self.downloads("requestDownloadsSnapshot", &Value::Null);
             self.permissions("getSitePermissions", &Value::Null);
         }
+    }
+
+    pub(super) fn show(&self) -> Result<()> {
+        self.announce();
         if self.shell_open.get() {
             chrome::send(WINDOW, Self::CLOSE_SHELL);
             return Ok(());

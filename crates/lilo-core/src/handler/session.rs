@@ -14,9 +14,18 @@ impl Core {
 
     /// The window is closing. Only committed history can override the last requested URL.
     pub fn save_session(&self) -> io::Result<()> {
+        self.save_pages(None)
+    }
+
+    /// Ends the live pages of `space`, or of the whole profile, with their history on disk.
+    pub(super) fn save_pages(&self, space: Option<Id>) -> io::Result<()> {
         self.edit_tabs(|tabs, _| {
             let mut result = Ok(());
-            for (id, (_owner, live)) in page::drain(|id| tabs.node(id).is_some()) {
+            let owns = |id| {
+                let node = tabs.node(id);
+                node.is_some_and(|node| space.is_none_or(|space| node.space == space))
+            };
+            for (id, (_owner, live)) in page::drain(owns) {
                 // A failed write must not skip the remaining tabs or their teardown.
                 let saved = live
                     .view

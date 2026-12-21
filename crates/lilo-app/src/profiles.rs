@@ -43,6 +43,7 @@ impl Profiles {
             &helpers.join("stitch-rtc"),
             &helpers.join("stitch-gpu"),
         ))?;
+        home.sweep();
         let first = Rc::new(Self::open_one(&home, &key, &engine, home.first_profile())?);
         first.addons().shown = true;
         Ok(Self {
@@ -105,6 +106,21 @@ impl Profiles {
         let old = self.current.replace(next);
         old.addons().shown = false;
         old.core.leave_window(WINDOW)
+    }
+
+    /// Ends the session of a profile that shows nothing.
+    pub fn end(&self, id: Id) {
+        let mut open = self.open.borrow_mut();
+        let ended = open.iter().position(|p| p.core.profile_id() == id);
+        let ended = ended.map(|at| open.remove(at));
+        drop(open);
+        if let Some(profile) = ended {
+            session::end(profile.web.raw());
+            // Its folder is about to go, so nothing may write there any more.
+            if let Some(profile) = Rc::into_inner(profile) {
+                profile.web.close();
+            }
+        }
     }
 
     pub fn extension_counts(&self) -> Vec<(Id, usize)> {
@@ -210,29 +226,21 @@ impl Host {
             && self.private_space().is_some()
     }
 
-    /// The profile a space command is about: the one a new space names or creates, or the shown space's owner.
-    fn space_owner(
-        &self,
-        create: bool,
-        payload: &super::Value<'_>,
-        id: Option<Id>,
-    ) -> Result<Rc<Profile>> {
+    /// The profile the space editor names, or asks for by a name.
+    pub(super) fn requested_profile(&self, payload: &super::Value<'_>) -> Option<Id> {
         let text = |key| {
             let value = payload.get(key).and_then(super::Value::as_str);
             value.filter(|v| !v.trim().is_empty())
         };
         let home = &self.profiles.home;
-        let owner = if !create {
-            id.and_then(|id| home.space_profile(id))
-        } else if let Some(name) = text("newProfileName") {
+        if let Some(name) = text("newProfileName") {
             let (id, event) = home.create_profile(name, text("newProfileColor"));
             chrome::send(WINDOW, &event);
             Some(id)
         } else {
             let known = |id: &Id| home.has_profile(*id);
             text("profileId").and_then(parse_id).filter(known)
-        };
-        owner.map_or_else(|| Ok(self.profiles.current()), |id| self.profiles.load(id))
+        }
     }
 
     pub(super) fn select_space(
@@ -242,7 +250,13 @@ impl Host {
         id: Option<Id>,
     ) -> Result<bool> {
         let create = action == "createSpace";
-        let owner = self.space_owner(create, payload, id)?;
+        let owner = if create {
+            self.requested_profile(payload)
+        } else {
+            id.and_then(|id| self.profiles.home.space_profile(id))
+        };
+        let owner =
+            owner.map_or_else(|| Ok(self.profiles.current()), |id| self.profiles.load(id))?;
         let started = create && payload.get("isPrivate").is_some_and(super::Value::truthy);
         let private = if started {
             Some(self.profiles.start(&owner.core)?)

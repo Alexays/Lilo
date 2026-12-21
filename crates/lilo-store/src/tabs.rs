@@ -2726,6 +2726,34 @@ impl Tabs {
         true
     }
 
+    /// Copies a space of another profile, its tree, activation history and archive, in place of what a copy cut short
+    /// left here.
+    pub fn adopt_space(&mut self, from: &Self, id: Id, now: i64) -> io::Result<()> {
+        let space = from.spaces.get(&id).ok_or_else(|| error(SPACE_NOT_FOUND))?;
+        self.remove_space(id);
+        self.put_space(id, space.props.clone());
+        for section in [Section::Unpinned, Section::Pinned, Section::Bookmarked] {
+            for node in space
+                .roots(section)
+                .iter()
+                .filter_map(|&root| from.subtree(root))
+            {
+                self.adopt_node(id, None, section, node, now);
+            }
+        }
+        let history = space.history().copied();
+        let history = history
+            .filter(|&tab| open_in(&self.nodes, id, tab))
+            .collect();
+        self.set_history(id, history);
+        for entry in from.archive.iter().filter(|entry| entry.space == id) {
+            if !self.knows(entry.id) {
+                self.add_archived(entry.clone());
+            }
+        }
+        Ok(())
+    }
+
     /// A space no window has shown yet opens on the first open tab that came in.
     fn seed_history(&mut self, space: Id, id: Id) {
         if !self.spaces[&space].history.is_empty() {

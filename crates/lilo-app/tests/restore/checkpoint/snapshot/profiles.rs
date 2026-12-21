@@ -4,7 +4,7 @@ use lilo_core::{
     handler::tabs::{format_id, parse_id},
     page,
 };
-use lilo_store::tabs::Tabs;
+use lilo_store::tabs::{Id, Tabs};
 use stitch_sdk::json;
 
 /// A space of a second profile shares the window with the first's, and none of its sign-ins.
@@ -56,6 +56,27 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     b.command("switchTab", &payload("id", kept))?;
     crate::support::loaded(b, app, "read", "second");
 
+    // The space editor hands the shown space to a new profile, which starts signed out; the page comes back in it.
+    let edit = format!(
+        r#"{{"action":"updateSpace","payload":{{"id":"{}","newProfileName":"Trip","name":"Away"}}}}"#,
+        format_id(office)
+    );
+    b.post("core", &edit);
+    assert_eq!(b.active(), Some(kept));
+    crate::support::loaded(b, app, "read", "nobody");
+    open("third", "nobody")?;
+    let trip = owner(dir, kept)?;
+    let bye = format!(
+        r#"{{"id":"{}","moveTo":"{}"}}"#,
+        format_id(trip),
+        dir.file_name().unwrap().to_str().unwrap()
+    );
+    b.command("deleteProfile", &json::parse(&bye)?)?;
+    crate::support::loaded(b, app, "third", "first");
+    assert!(!dir.with_file_name(format_id(trip)).exists());
+    b.command("switchTab", &payload("id", kept))?;
+    crate::support::loaded(b, app, "read", "third");
+
     // Deleting the shown space hands the window to the first space of the list.
     b.command("deleteSpace", &payload("id", office))?;
     for id in [kept, second] {
@@ -70,19 +91,21 @@ pub(super) fn check(b: &Browser<'_>, app: &WindowApp) -> Result<()> {
     Ok(())
 }
 
-/// The space of `tab`, in whichever profile of the folder holds it.
-fn office(dir: &Path, tab: lilo_store::tabs::Id) -> Result<lilo_store::tabs::Id> {
+fn office(dir: &Path, tab: Id) -> Result<Id> {
+    let profile = dir.with_file_name(format_id(owner(dir, tab)?));
+    Ok(Tabs::open(&profile, 0)?.node(tab).unwrap().space)
+}
+
+/// The profile of the folder that holds `tab`.
+fn owner(dir: &Path, tab: Id) -> Result<Id> {
     lilo_store::drain();
     for profile in std::fs::read_dir(dir.parent().unwrap())? {
         let path = profile?.path();
-        if path
-            .file_name()
-            .and_then(|n| parse_id(n.to_str()?))
-            .is_some()
-            && let Some(node) = Tabs::open(&path, 0)?.node(tab)
+        if let Some(id) = path.file_name().and_then(|n| parse_id(n.to_str()?))
+            && Tabs::open(&path, 0)?.node(tab).is_some()
         {
             assert!(path.join("Stitch").is_dir(), "the profile has no session");
-            return Ok(node.space);
+            return Ok(id);
         }
     }
     Err("no profile holds the tab".into())

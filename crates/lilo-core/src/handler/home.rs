@@ -19,6 +19,8 @@ use std::{
 use stitch_sdk::json::{self, Value};
 
 const COLOR: &str = "#92a8ff";
+/// A deleted profile's folder takes this name first, so that one half erased is never opened.
+const DOOMED: &str = ".deleted-";
 
 impl AppCore {
     fn id(&self, key: &str) -> Option<Id> {
@@ -87,7 +89,10 @@ impl AppCore {
 
     /// `{id, name?, color?}`: the chrome's `profileUpdated`, nothing for a profile the folder does not have.
     pub fn update_profile(&self, payload: &Value<'_>) -> Option<Vec<u8>> {
-        let id = text(payload, "id").and_then(parse_id)?;
+        self.edit_profile(text(payload, "id").and_then(parse_id)?, payload, false)
+    }
+
+    fn edit_profile(&self, id: Id, payload: &Value<'_>, promote: bool) -> Option<Vec<u8>> {
         let known = self
             .state
             .get(&format!("profile {}", format_id(id)), |value| {
@@ -104,10 +109,92 @@ impl AppCore {
             id,
             field("name", "Default"),
             field("color", COLOR),
-            known.get("isDefault").is_none_or(Value::truthy),
+            promote || known.get("isDefault").is_none_or(Value::truthy),
             number(known.get("createdAt")).unwrap_or_default(),
         );
         Some(self.profile_event("profileUpdated", id))
+    }
+
+    fn is_default(&self, id: Id) -> bool {
+        self.state
+            .get(&format!("profile {}", format_id(id)), |value| {
+                let value = value.and_then(|v| json::parse(v).ok());
+                value.is_some_and(|v| v.get("isDefault").is_none_or(Value::truthy))
+            })
+    }
+
+    pub fn profile_spaces(&self, id: Id) -> Vec<Id> {
+        let mut own = Vec::new();
+        for space in self.index().spaces() {
+            if space.profile == id {
+                own.push(space.id);
+            }
+        }
+        own
+    }
+
+    /// Whether `id` may go: its spaces and its default role need another profile to take them.
+    pub fn removable(&self, id: Id, heir: Option<Id>) -> bool {
+        let known = self.profiles();
+        known.contains(&id)
+            && known.len() > 1
+            && match heir {
+                Some(heir) => heir != id && known.contains(&heir),
+                None => !self.is_default(id) && self.profile_spaces(id).is_empty(),
+            }
+    }
+
+    /// Forgets a closed profile without spaces and erases its folder. Returns what the chrome has to hear.
+    pub fn delete_profile(&self, id: Id, heir: Option<Id>) -> io::Result<Vec<Vec<u8>>> {
+        if !self.removable(id, heir) || !self.profile_spaces(id).is_empty() {
+            return Err(io::Error::other("the profile is in use"));
+        }
+        let key = format_id(id);
+        let mut events = Vec::new();
+        if self.is_default(id)
+            && let Some(heir) = heir
+        {
+            events.extend(self.edit_profile(heir, &Value::Null, true));
+        }
+        let mut own = vec![format!("profile {key}")];
+        self.state.each(|name, _| {
+            if name
+                .strip_prefix(&key)
+                .is_some_and(|rest| rest.starts_with(' '))
+            {
+                own.push(name.to_owned());
+            }
+        });
+        for name in own {
+            self.state.set(&name, None);
+        }
+        events.push(format!(r#"{{"event":"profileDeleted","id":"{key}"}}"#).into_bytes());
+        lilo_store::drain();
+        let folders = self.dir.join("Profiles");
+        let doomed = folders.join(format!("{DOOMED}{key}"));
+        match std::fs::rename(folders.join(&key), doomed) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => self.sweep(),
+        }
+        Ok(events)
+    }
+
+    /// Erases the folders of deleted profiles, those of a run cut short too, off the calling thread.
+    pub fn sweep(&self) {
+        let Ok(entries) = std::fs::read_dir(self.dir.join("Profiles")) else {
+            return;
+        };
+        let doomed: Vec<_> = entries
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(DOOMED))
+            .collect();
+        if !doomed.is_empty() {
+            std::thread::spawn(move || {
+                for entry in doomed {
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
+            });
+        }
     }
 
     fn profile_event(&self, event: &str, id: Id) -> Vec<u8> {

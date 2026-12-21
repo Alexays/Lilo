@@ -1,5 +1,8 @@
-use super::{Core, Id, PoisonError, Tabs, editable, format_id, io, public};
-use crate::handler::now_ms;
+use super::{Core, Id, IndexedSpace, PoisonError, Tabs, editable, format_id, io, public};
+use crate::{
+    chrome,
+    handler::{now_ms, tabs::space_fields},
+};
 
 /// The tabs that move with `id`, a tab or folder of `from`, or nothing when it has to stay.
 fn movable(tabs: &Tabs, id: Id, from: Id, folder: bool) -> Option<Vec<Id>> {
@@ -22,6 +25,41 @@ fn movable(tabs: &Tabs, id: Id, from: Id, folder: bool) -> Option<Vec<Id>> {
 }
 
 impl Core {
+    /// Moves a whole regular space to another profile, its saved histories and archive with it. Its pages end: they are
+    /// signed in as this profile. The index names the new owner once the target is on disk, and only then does the space
+    /// leave here. False when it has to stay.
+    pub fn send_space(&self, window: u64, target: &Self, id: Id) -> io::Result<bool> {
+        let known = self.home.index().space(id).cloned();
+        let Some(known) = known.filter(|s| s.profile == self.profile && !s.props.private) else {
+            return Ok(false);
+        };
+        self.save_pages(Some(id))?;
+        let key = format_id(id);
+        self.edit_tabs(|tabs, now| {
+            self.sync_spaces(tabs);
+            target.states().copy_space(&mut self.states(), &key)?;
+            target.edit_tabs(|other, _| other.adopt_space(tabs, id, now))?;
+            target.with_tabs(Tabs::sync)?;
+            let mut space = IndexedSpace {
+                profile: target.profile,
+                ..known
+            };
+            space.props.modified_at = now;
+            let mut out = br#"{"event":"spaceUpdated","#.to_vec();
+            space_fields(&mut out, id, Some(space.profile), &space.props);
+            out.push(b'}');
+            let mut index = self.home.index();
+            index.put_space(space);
+            index.sync()?;
+            drop(index);
+            tabs.delete_space(id);
+            chrome::send(window, &out);
+            Ok(())
+        })?;
+        self.states().remove_space(&key)?;
+        Ok(true)
+    }
+
     /// Moves a tab or folder of the window's space to a space of another profile, and returns the pages to release:
     /// they are signed in as this one. The target is on disk before anything leaves here.
     pub fn send(

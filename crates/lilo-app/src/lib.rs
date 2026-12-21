@@ -264,6 +264,10 @@ impl Host {
             return;
         };
         if ui::handles(action, channel == "core") {
+            if action == "updateSpace" {
+                self.rehome_space(msg.get("payload").unwrap_or(&Value::Null))
+                    .unwrap_or_else(Self::alert);
+            }
             let setting = action == "setSetting";
             let moved = action == "commitSidebarDrop" && self.panes.multiple();
             let reply = self.core().dispatch(Some(WINDOW), Ok(msg));
@@ -339,6 +343,11 @@ impl Host {
             "updateProfile" => {
                 if let Some(event) = self.profiles.home.update_profile(payload) {
                     chrome::send(WINDOW, &event);
+                }
+            }
+            "deleteProfile" => {
+                if let Some(id) = id() {
+                    self.delete_profile(id, text("moveTo").and_then(parse_id))?;
                 }
             }
             "loadUnpackedExtension" => self.pick_extension()?,
