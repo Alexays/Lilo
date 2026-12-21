@@ -328,7 +328,7 @@ impl Core {
             states: Mutex::new(States::open(dir)),
             downloads: Mutex::new(downloads::Lists {
                 profile: Downloads::open(dir, downloads::now())?,
-                private: HashMap::new(),
+                ..downloads::Lists::default()
             }),
             history_readers: Mutex::default(),
             stitch_profile: AtomicU64::new(0),
@@ -487,13 +487,7 @@ impl Core {
                         .drop_partition(partition);
                     Ok(())
                 } else if action.starts_with("downloads.") {
-                    let mut lists = self
-                        .downloads
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner);
-                    let result = downloads::run(&mut lists, action, payload, &mut out);
-                    drop(lists);
-                    result
+                    downloads::run(&mut self.lists(), action, payload, &mut out)
                 } else if action.starts_with("extensionSettings.") {
                     keyed::run(&self.extension_settings, action, payload, &mut out)
                 } else if action.starts_with("userScripts.") {

@@ -123,7 +123,14 @@ impl<'a> Browser<'a> {
         config.options.remote = true;
         let addons = Arc::new(Mutex::new(addons::Catalog::open(dir)?));
         let updates = Arc::clone(&addons);
-        let profile = ProfileHandle::create_with(&engine, &config, move |event| {
+        let owner = Arc::downgrade(&core);
+        let profile = ProfileHandle::create_with(&engine, &config, move |mut event| {
+            if let Some(core) = owner.upgrade() {
+                core.download_events(WINDOW, &mut event.events);
+            }
+            if event.events.is_empty() {
+                return;
+            }
             updates
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -299,6 +306,12 @@ impl Host {
             }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
+            }
+            "chooseDownloadsFolder" => self.core.choose_downloads_folder(WINDOW)?,
+            "requestDownloadsSnapshot" | "cancelDownload" | "eraseDownload" => {
+                if let Some(msg) = self.core.download_command(action, payload) {
+                    chrome::send(WINDOW, &msg);
+                }
             }
             "permissionResponse" => {
                 chrome::permission::respond(&self.core, WINDOW, self.page.view(), payload);

@@ -63,47 +63,33 @@ impl Download {
 
     /// Writes the row as JSON: with its resume data, or with only whether it has some, as `hasResumeData`.
     pub fn write(&self, out: &mut Vec<u8>, resume: bool) {
-        let _ = write!(out, "{{\"id\":{}", self.id);
-        for (key, value) in [
-            ("url", Some(&self.url)),
-            ("filename", Some(&self.filename)),
-            ("destinationPath", Some(&self.destination)),
-            ("state", Some(&self.state)),
-            ("error", self.error.as_ref()),
-            ("mimeType", self.mime.as_ref()),
-            ("source", Some(&self.source)),
-            ("resumeData", self.resume.as_ref().filter(|_| resume)),
-        ] {
-            if let Some(value) = value {
-                let _ = write!(out, ",\"{key}\":");
-                json::string(out, value);
-            }
-        }
-        let _ = write!(
-            out,
-            ",\"bytesReceived\":{},\"totalBytes\":{},\"fileMissing\":{},\"startedAt\":",
-            self.received, self.total, self.missing
-        );
-        json::number(out, self.started);
-        if let Some(ended) = self.ended {
-            out.extend_from_slice(b",\"endedAt\":");
-            json::number(out, ended);
-        }
+        self.fields(out, Some(resume));
         if !resume {
             let _ = write!(out, ",\"hasResumeData\":{}", self.resume.is_some());
         }
         out.push(b'}');
     }
 
-    /// Writes the chrome bridge snapshot shape (`DownloadItem.bridgeData`, no `destinationPath` or `resumeData`).
+    /// The chrome never receives the destination, MIME type or resume data.
     pub fn write_bridge(&self, out: &mut Vec<u8>) {
+        self.fields(out, None);
+        out.push(b'}');
+    }
+
+    fn fields(&self, out: &mut Vec<u8>, storage: Option<bool>) {
         let _ = write!(out, "{{\"id\":{}", self.id);
         for (key, value) in [
             ("url", Some(&self.url)),
             ("filename", Some(&self.filename)),
+            ("destinationPath", storage.map(|_| &self.destination)),
             ("state", Some(&self.state)),
             ("error", self.error.as_ref()),
+            ("mimeType", storage.and(self.mime.as_ref())),
             ("source", Some(&self.source)),
+            (
+                "resumeData",
+                self.resume.as_ref().filter(|_| storage == Some(true)),
+            ),
         ] {
             if let Some(value) = value {
                 let _ = write!(out, ",\"{key}\":");
@@ -120,7 +106,6 @@ impl Download {
             out.extend_from_slice(b",\"endedAt\":");
             json::number(out, ended);
         }
-        out.push(b'}');
     }
 }
 
@@ -202,11 +187,17 @@ impl Downloads {
         }
     }
 
+    pub fn edit(&mut self, id: i64, change: impl FnOnce(&mut Download)) {
+        if let Some(row) = self.rows.get_mut(&id) {
+            change(row);
+            row.id = id;
+            self.append(id);
+        }
+    }
+
     pub fn mark_missing(&mut self, id: i64) {
-        if let Some(row) = self.rows.get(&id).filter(|row| !row.missing) {
-            let mut row = row.clone();
-            row.missing = true;
-            self.put(row);
+        if self.get(id).is_some_and(|row| !row.missing) {
+            self.edit(id, |row| row.missing = true);
         }
     }
 

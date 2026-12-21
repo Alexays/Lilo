@@ -13,7 +13,6 @@ use std::{
 use stitch_sdk::{
     ProfileEvent, ViewHandle, ViewKind,
     json::{self, Value},
-    window::{Dialog, FileDialogOptions},
 };
 
 struct Addon {
@@ -130,13 +129,8 @@ impl Host {
     }
 
     pub(super) fn pick_extension(&self) -> Result<()> {
-        let paths = Dialog::open_file(&FileDialogOptions {
-            can_choose_directories: true,
-            can_choose_files: false,
-            ..FileDialogOptions::default()
-        })?;
-        if let Some(path) = paths.first() {
-            self.addons().load(self.profile.raw(), path)?;
+        if let Some(path) = super::Core::pick_folder()? {
+            self.addons().load(self.profile.raw(), &path)?;
         }
         Ok(())
     }

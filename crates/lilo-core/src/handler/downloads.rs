@@ -1,6 +1,7 @@
 //! The download list: the profile's in lilo-store's downloads store, a private space's in memory until its last row
 //! goes. A row travels as the app's `DownloadItem` encodes it.
 
+mod transfer;
 use std::collections::HashMap;
 use std::io::{self, Write as _};
 
@@ -9,9 +10,10 @@ use stitch_sdk::json::Value;
 
 use super::{now_ms, text};
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Lists {
     pub profile: Downloads,
+    pub(super) active: HashMap<u64, i64>,
     /// A private space's, by its partition.
     pub private: HashMap<String, Downloads>,
 }

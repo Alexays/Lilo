@@ -895,6 +895,12 @@ Passed 12 Chrome Playwright cases (windowControls, fullscreen, narrowSidebar), s
 
 Keep the installed Nightly intact until full parity. Count BridgeCommandPayloadMap including quoted names against ui::handles on the posted channel, Host::command and Host::history. Routing alone cannot prove parity. Verify profile migration on copies, private data isolation, live session updates, multiwindow space editing, permissions, downloads, extensions, agent, terminal, localization, accessibility, packaging and non-macOS backends.
 
+## Regular downloads
+
+A hosted link uses the profile's download folder or Stitch's save dialog. Automatic saves require a gesture and an existing configured directory. Stitch exclusively creates the file. The offscreen fixture checks a name collision, bytes, chrome events, reopening the log and erasing history without deleting the file.
+A stalled local response checks that cancellation interrupts the row and removes the partial file before the server closes. The compacted log lost its last update (0 instead of 42 bytes after reopen). Apply changes before encoding. Map session transfer IDs to durable row IDs and ignore late progress.
+Still check the actual picker and Downloads screen. Add private lists, retry, drag, context menu and file actions. Stitch needs a standard Downloads directory, safe file open/reveal, an SDK cancellation method and pause/resume with persisted state.
+
 ## Site permissions
 
 A loopback page originally got answer:default with no prompt. Only requests can open the drawer. Queries use the regular profile's decision, keyed by serialized top-level origin and kind. Responses are scoped to a view and document and consumed once.

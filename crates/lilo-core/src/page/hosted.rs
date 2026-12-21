@@ -35,6 +35,7 @@ impl Hosted {
                 && let Some(core) = core.upgrade()
                 && let Ok(state) = page.view.state()
             {
+                core.view_downloads(id, &mut event.events);
                 crate::chrome::permission::receive(&core, id, page.view, &state, &mut event.events);
                 crate::chrome::find::changed(page.view, &state, event.changed);
                 if event.changed & METADATA == 0 {

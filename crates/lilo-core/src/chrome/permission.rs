@@ -100,15 +100,9 @@ pub(crate) fn receive(
         let Some(kind) = kind(&event.name) else {
             continue;
         };
-        let window = core.with_tabs(|tabs| {
-            let space = tabs.node(tab)?.space;
-            if tabs.space(space)?.props.private {
-                return None;
-            }
-            tabs.shown()
-                .find_map(|(window, shown)| (shown == space).then_some(window))
-        });
-        let Some(window) = window else { continue };
+        let Some(window) = core.regular_window(tab) else {
+            continue;
+        };
         // The engine supplies the serialized top-level origin, including nonstandard ports.
         let origin = std::mem::take(&mut event.text);
         if !origin.starts_with("https://") && !origin.starts_with("http://") {
