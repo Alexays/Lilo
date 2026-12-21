@@ -45,13 +45,16 @@ pub fn exercise(b: &Browser<'_>, app: &WindowApp, url: &str) -> Result<Id> {
     };
     assert_ne!(first, second);
     let paused = frozen();
+    assert!(b.window().ui_page_visible(b.child())?);
     let select = payload("id", first);
     b.command("switchTab", &select)?;
     b.command("switchTab", &select)?;
     resume(paused)?;
     b.window().hide();
     let hidden = frozen();
+    assert!(!b.window().ui_page_visible(b.child())?);
     b.window().focus();
     resume(hidden)?;
+    assert!(b.window().ui_page_visible(b.child())?);
     Ok(second)
 }

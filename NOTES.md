@@ -394,13 +394,8 @@ The screen uses a plain Map, excludes Svelte rendering and is noisy. Keep
 this for correct icons and removal of the full scan. No general speedup
 claimed for small tab sets.
 
-The browser test once missed an edit after extension dismissal, then passed
-in isolation unchanged. The fixture now reports input immediately instead
-of waiting for a later animation frame. Keep checking both popup and panel
-first-key routing. The cause of the intermittent failure is unconfirmed.
-Final make core-test passed (136 tests plus the graphical journey, Clippy
-and formatting). UI lint and 703 tests passed. Of 65 Playwright checks, 64
-passed initially and the favicon case passed on targeted rerun after fixing it.
+After extension dismissal one edit failed, then passed in isolation. Keep checking immediate popup and panel input as well as delayed frames. Cause unconfirmed.
+At that revision core-test passed (136 tests plus graphical journey), as did UI lint and 703 tests. Playwright passed 64/65 and the favicon case passed on targeted rerun after fixing it.
 
 ## Composited tab switches
 
@@ -410,13 +405,22 @@ Tests use Accessory activation, a watchdog and a loopback server. Production sta
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
 At b94be41919 two runs saw chrome at click ten and another failed initially. Three later runs passed. Both documents could be hidden at 16 ms despite correct selection and binding.
 
+### Visibility in the test loop
+
+Stitch fc9980f457 (−1) exposed cached presenter visibility. The mounted page remained hidden even in a visible window. a9968d55b3 (−4) dispatches AppKit window events during run_until, leaving input queued. Nine consecutive hide/show checks passed.
+Lilo make core-test passed formatting, Clippy, 137 tests and graphical relaunch. Standalone present passed. Three interleaved pairs on one Mac, 02191d365c → a9968d55b3, both with rebuilt a9968d55b3 helpers. Includes upstream JS changes.
+Captures completed 2/3 → 3/3. At 100 ms, 12/13 → 18/18 correct (median start 109.23 → 109.85 ms). Before, a hidden document showed the outgoing page. After, both chrome and document reported visible.
+At 16 ms, 12/13 → 15/18 incoming (start 25.84 → 25.87 ms). Three outgoing frames remained. At 32 ms, 13/13 → 18/18 incoming. At 0 and 8 ms no incoming frames.
+Median synchronous switch 576.71 → 521.75 µs. CPU ms per animation callback 2.187 → 2.204, elapsed 7.946 → 7.947. One baseline cleanup failed after sampling. All six new exits clean. No causal speed claim.
+Idle medians at 1 and 20 tabs (4 and 23 processes), seconds 16–28: 0% CPU and 0 interrupt or package wakes per second before and after. No occlusion probe during idle. These samples cannot guarantee zero long-term activity.
+
 ### Frozen slot frames
 
 Stitch ce912c0ca8 (−1) reproduced loss of the 200 × 150 slot frame with a frozen 320 × 210 fallback. 02191d365c (−1) restores the lifecycle without resizing. Ten native checks passed including deferred and pressure-driven tile release.
 Lilo core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch with the unchanged b94be41919 helpers. Only stitch-embed changed. Skipped rebuilding helpers.
 Three interleaved pairs, same machine and helpers, fd4f4e282 with b94be41919 → 02191d365c (also includes a media timeout fix). Load 22–32. Median switch 585.75 → 632.00 µs, animation CPU 2.352 → 2.305 ms/callback, wall 8.157 → 8.099. No overall speedup.
 Idle CPU % at 1 / 20 tabs 0.00131 / 0.00053 → 0.00020 / 0.00055. Interrupts/s ≈0.083 in all four, package wakes zero. No helper CPU or wakes in 12 s samples. Window occlusion unverified.
-Capture pairs completed 1/3 → 0/3. At 100 ms 8/9 → 8/8 captures had the correct color, but all three candidates reported hidden at the last sample. Record presenter visibility alongside document visibility. Keep both assertions.
+Capture pairs completed 1/3 → 0/3. At 100 ms 8/9 → 8/8 captures had the correct color, but all three candidates reported hidden at the last sample. See the visibility regression above.
 A baseline animation and an earlier switch series raced profile writes during cleanup. Stitch 6c6fa7cd1d and 95d5c4e0dc cover slow disk teardown and expose the write barrier.
 Wait after dropping the test browser before launching the second process or removing the measurement profile. Production close stays asynchronous.
 
@@ -467,19 +471,12 @@ Stitch dc69e93a74, six switches per deadline per run. Cells show incoming / outg
 | 32 ms | 6/0/0 | 6/0/0 | 6/0/0 | 46.30 ms |
 | 100 ms | 6/0/0 | 6/0/0 | 6/0/0 | 111.08 ms |
 
-All 90 selections reused the correct handle. Nine snapshots showed the
-chrome background. Median capture costs were 28.35, 27.86 and 27.85 ms.
-These samples do not bound the duration of a blank frame or estimate its
-frequency in normal use. Window::capture does not expose a presentation time.
-A separate confirmation at a62efa9d5 saw three background captures in
-30 clicks and correct pages on all 32 and 100 ms requests.
+All 90 selections reused the correct handle. Nine captures showed chrome. Median cost 28.35/27.86/27.85 ms. Window::capture cannot establish blank-frame duration or real-world frequency.
+At a62efa9d5 another 30 clicks produced three background captures and correct pages on all 32 and 100 ms requests.
 
 ### Engine experiment on fix/embed-slot-swap
 
-Local wt-stitch-slot based on dc69e93a74. Same Lilo 70d5d6b77, helpers
-and Git dependencies except stitch-embed rebuilt from local sources. Three
-interleaved core-test pairs, 30 clicks per version, load 26.09–29.84.
-Compare the published pin with 023a087f10.
+dc69e93a74 → 023a087f10 on wt-stitch-slot. Same Lilo 70d5d6b77, helpers and Git dependencies except local stitch-embed. Three interleaved core-test pairs, 30 clicks per version, load 26.09–29.84.
 
 | Requested | Pin new / previous / background | Engine change | Start pin → change |
 | --- | --- | --- | --- |
@@ -500,10 +497,8 @@ blank captures started at 16.08–16.21 ms. Presentation time is unknown.
 | 17c57cae32 | -5 | Separate asynchronous surface recovery from synchronous placement |
 | 0535e47f5e | -1 | Release stale input targets on replacement and removal |
 
-Handle placement precedes volatile recovery without another UI paint. The first
-key exposed stale pointer, press, wheel, focus and Tab targets. Relaunch passed
-at 023a087f10 and 0535e47f5e. The pin passed make core-test (136 tests, graphical
-journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain open.
+Placement precedes volatile recovery without another UI paint. The first key exposed stale pointer, press, wheel, focus and Tab targets. Relaunch passed at 023a087f10 and 0535e47f5e.
+The pin passed make core-test (136 tests, graphical journey, Clippy) and opened a fresh 1280 × 800 window. Both full gates remain open.
 
 ### Slot placement, attachment and first key
 
@@ -638,16 +633,9 @@ A diagnostic recording key, focus and active element passed 10 Popup and 10 Pane
 
 ## Selection latency
 
-Run `make app-rs-compare` with installed Chrome or `make app-rs LILO_MEASURE=selection` alone.
-Fresh profiles use identical loopback HTML, inner dimensions and device scale. The fixture checks
-the final selection among 20 buttons after 10 warmups and 60 synthetic clicks. Each column gives
-nearest-rank p50/p95 ms from handler entry to that callback. The second includes the first.
-
-Second callback medians with view reads inside run_until were 11.2/11.2/11.2 ms against Chrome
-4.5/4.5/4.8. Without reads, 10.8/11.4/11.6 against 4.9/4.9/4.0. The SDK pumps in ≤10 ms slices.
-
-Verified make app-rs-compare at f2d65b659, 1004 × 784 CSS px at 2x,
-Chrome 159.0.8154.110. Values are p50/p95 in ms.
+Run `make app-rs-compare` or `make app-rs LILO_MEASURE=selection`. Same loopback HTML, fresh profiles, size and scale. Check final selection among 20 buttons after 10 warmups and 60 synthetic clicks.
+Second callback medians with view reads inside run_until were 11.2/11.2/11.2 ms against Chrome 4.5/4.5/4.8. Without reads, 10.8/11.4/11.6 against 4.9/4.9/4.0. SDK slices ≤10 ms.
+At f2d65b659, 1004 × 784 CSS px at 2x, Chrome 159.0.8154.110. Nearest-rank p50/p95 ms from handler entry, including the first callback in the second.
 
 | Callback | Pair 1 | Pair 2 | Pair 3 | Median |
 | --- | --- | --- | --- | --- |
@@ -1232,3 +1220,6 @@ Finish space deletion and ordering, profiles, permissions, downloads, extensions
 | 2e7b3b48b | -4 | test(app): require site storage and persistent cookies after relaunch |
 | 7d5149dd9 | -1 | build(stitch): pin window profile key support |
 | fd4f4e282 | -1 | fix(app): restore persistent cookies and site storage across launches |
+| 2834803ce | -2 | build(stitch): retain frozen tab frames at their slot size |
+| 617fb4457 | -1 | build(stitch): pin window event delivery and profile write synchronization |
+| 0fc445942 | -9 | fix(app): drain test profile writes before relaunch and cleanup |

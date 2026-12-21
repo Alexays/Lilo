@@ -68,9 +68,14 @@ pub fn present(
 ) -> Result<()> {
     let window = browser.window();
     let capture = || window.capture().ok_or("window capture unavailable");
-    let first = color(context, dir, &capture()?)?;
-    assert_eq!(tabs[1].1.state()?.title(), "visible");
-    assert_eq!(first, "blue");
+    let check = |view: ViewHandle, color: &str, expected: &str| -> Result<()> {
+        let chrome = window.ui_page_visible(browser.child())?;
+        let page = view.state()?;
+        let sample = (chrome, page.title(), color);
+        assert_eq!(sample, (true, "visible", expected));
+        Ok(())
+    };
+    check(tabs[1].1, color(context, dir, &capture()?)?, "blue")?;
     // One capture per switch. Repeated PNG encoding would stall the event loop.
     for index in 0..30 {
         let delay = [0, 8, 16, 32, 100][index % 5];
@@ -94,8 +99,7 @@ pub fn present(
             "sample {expected} {delay} {at} {cost} {visible}"
         )?;
         if delay == 100 {
-            assert_eq!(view.state()?.title(), "visible");
-            assert_eq!(visible, expected);
+            check(*view, visible, expected)?;
         }
         app.run_until(Duration::from_millis(300), || false);
         assert_eq!(browser.active(), Some(*id));
