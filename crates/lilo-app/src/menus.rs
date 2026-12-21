@@ -247,6 +247,12 @@ pub(super) static BAR: &[Entry] = &[
                 &["⌘y"],
                 Run("openHistory"),
             ),
+            Item(
+                "history.clearBrowsingData",
+                "Clear Browsing Data…",
+                &["⇧⌘delete"],
+                Run("openClearBrowsingData"),
+            ),
         ],
     ),
     Filled("Spaces", "spaces"),

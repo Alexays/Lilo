@@ -21,6 +21,17 @@ impl Core {
         (self.changed)(changed);
     }
 
+    /// The bytes the profile keeps, for Clear Browsing Data. Stitch does not measure its own yet.
+    pub fn browsing_data_sizes(&self) -> Vec<u8> {
+        let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        let (pages, bytes) = history.usage();
+        drop(history);
+        format!(
+            r#"{{"event":"browsingDataSizesLoaded","history":{bytes},"historyEntries":{pages}}}"#
+        )
+        .into_bytes()
+    }
+
     pub(crate) fn checkpoint_page(
         &self,
         id: Id,
@@ -42,4 +53,19 @@ impl Core {
         }
         Ok(true)
     }
+}
+
+#[test]
+fn the_sizes_of_browsing_data_count_the_history() {
+    let dir = std::env::temp_dir().join(format!("lilo-browsing-data-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let core = Core::open(&dir, |_| {}).unwrap();
+    core.handle(br#"{"action":"visit","payload":{"url":"https://example.com/","title":"A"}}"#);
+    let sizes = String::from_utf8(core.browsing_data_sizes()).unwrap();
+    let head = r#"{"event":"browsingDataSizesLoaded","history":"#;
+    assert!(sizes.starts_with(head), "{sizes}");
+    assert!(sizes.ends_with(r#","historyEntries":1}"#), "{sizes}");
+    drop(core);
+    std::fs::remove_dir_all(dir).unwrap();
 }

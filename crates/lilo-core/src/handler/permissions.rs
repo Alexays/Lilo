@@ -11,7 +11,7 @@ use stitch_sdk::{
     json::{self, Value},
 };
 
-use super::{now_ms, text};
+use super::{now_ms, tabs::format_id, text};
 use crate::chrome::permission;
 
 impl super::Core {
@@ -36,6 +36,17 @@ impl super::Core {
             permissions.set(&key, Some(&value));
             permission::changed(profile, &origin, kind, Some(allow));
         }
+    }
+
+    /// The site of `tab`, at `url`, may open windows on its own.
+    pub fn allow_popups(&self, tab: Id, private: Option<Id>, url: &str) {
+        let Some(origin) = origin(url) else { return };
+        self.remember_permission(private, origin, "popups", true);
+        let shown = Value::Object(vec![
+            ("tab".into(), Value::String(format_id(tab).into())),
+            ("hasBlockedPopup".into(), Value::Bool(false)),
+        ]);
+        self.update_runtime("tabs.runtime", &shown);
     }
 
     fn revoke(&self, private: Option<Id>, id: &str) {
@@ -87,6 +98,15 @@ impl super::Core {
         out.push(b'}');
         out
     }
+}
+
+/// The origin of a web page's address as Stitch spells it, without a default port.
+fn origin(url: &str) -> Option<&str> {
+    let start = url.find("://")? + 3;
+    let end = url[start..].find(['/', '?', '#']);
+    let origin = &url[..end.map_or(url.len(), |end| start + end)];
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    (web && origin.len() > start && !origin.contains('@')).then_some(origin)
 }
 
 fn normalized(text: &str) -> String {
@@ -255,6 +275,30 @@ mod tests {
         assert_eq!(core.permission("https://b.example", "camera"), None);
         core.clear_permissions();
         assert_eq!(entries(&core), "[]");
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn allowed_popups_are_the_sites_and_a_private_space_keeps_its_own() {
+        let dir =
+            std::env::temp_dir().join(format!("lilo-permissions-popups-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = Core::open(&dir, |_| {}).unwrap();
+        core.allow_popups(1, None, "https://a.example:8443/path?q#f");
+        for url in ["about:blank", "https://", "https://user@b.example/"] {
+            core.allow_popups(1, None, url);
+        }
+        let origin = "https://a.example:8443";
+        assert_eq!(core.permission(origin, "popups"), Some(true));
+        assert_eq!(entries(&core).matches(r#""id":"#).count(), 1);
+        core.open_private(9, stitch_sdk::ProfileHandle::from_raw(0));
+        core.allow_popups(1, Some(9), "http://c.example");
+        let private = |origin| core.permission_in(Some(9), origin, "popups");
+        assert_eq!(private("http://c.example"), Some(true));
+        assert_eq!(private(origin), None, "a private space asks again");
+        assert_eq!(core.permission("http://c.example", "popups"), None);
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
     }

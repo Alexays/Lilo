@@ -1,5 +1,5 @@
 //! What the open private spaces keep, in memory until they close.
-use super::{Core, permissions};
+use super::{Core, permissions, tabs::format_id};
 use lilo_store::{settings::Settings, tabs::Id};
 use std::{
     collections::HashMap,
@@ -40,10 +40,9 @@ impl Core {
 
     /// Runs before the Stitch profile is destroyed.
     pub fn close_private(&self, space: Id) {
-        let closed = self.privates().remove(&space);
-        if let Some(private) = closed {
-            self.forget_downloads(space, private.profile);
-        }
+        self.stop_downloads(Some(space));
+        self.lists().private.remove(&format_id(space));
+        self.privates().remove(&space);
     }
 
     /// As Chrome's incognito, a private space keeps the regular profile's refusals but asks again for what it allows.

@@ -120,7 +120,7 @@ pub struct Downloads {
 }
 
 impl Downloads {
-    /// Opens the list kept in `dir`, its downloads left in flight by the last run interrupted at `now`.
+    /// Opens the list kept in `dir`, its downloads left in flight by the last run settled at `now` (`recover`).
     pub fn open(dir: &Path, now: f64) -> io::Result<Self> {
         let path = dir.join("downloads.log");
         let (bytes, written) = match std::fs::read(&path) {
@@ -227,7 +227,8 @@ impl Downloads {
         log.sync()
     }
 
-    /// Interrupts the downloads left in flight, at `now`, and drops the finished ones past the `MAX_ROWS` newest.
+    /// Settles the downloads left in flight, at `now`, by the file each left: whole, cut short or gone. Drops the
+    /// finished ones past the `MAX_ROWS` newest.
     fn recover(&mut self, now: f64) {
         let kept: HashSet<i64> = self
             .newest()
@@ -245,7 +246,16 @@ impl Downloads {
             .values_mut()
             .filter(|row| row.state == "inProgress")
         {
-            "interrupted".clone_into(&mut row.state);
+            let file = std::fs::metadata(&row.destination).ok();
+            let held = file
+                .filter(std::fs::Metadata::is_file)
+                .map(|file| file.len());
+            let held = held.and_then(|length| i64::try_from(length).ok());
+            let whole = held == Some(row.total);
+            let state = if whole { "complete" } else { "interrupted" };
+            state.clone_into(&mut row.state);
+            row.missing = held.is_none();
+            row.received = held.unwrap_or(row.received);
             row.ended = Some(now);
             changed = true;
         }
@@ -419,6 +429,42 @@ mod tests {
             ],
             "written over the torn record, newest first, and an import fills only a store never written"
         );
+        drop(downloads);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_crash_leaves_each_download_as_its_file_is() {
+        let dir = std::env::temp_dir().join(format!("lilo-downloads-crash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut downloads = Downloads::open(&dir, 0.0).unwrap();
+        for (name, held, total) in [
+            ("whole", Some(8), 8),
+            ("cut", Some(5), 8),
+            ("unsized", Some(5), -1),
+            ("gone", None, 8),
+        ] {
+            let mut left = row("https://example.com/", "inProgress", 1.0);
+            let path = dir.join(name);
+            if let Some(held) = held {
+                std::fs::write(&path, vec![1; held]).unwrap();
+            }
+            path.to_str().unwrap().clone_into(&mut left.destination);
+            (left.received, left.total) = (3, total);
+            downloads.insert(left);
+        }
+        drop(downloads);
+        let downloads = Downloads::open(&dir, 50.0).unwrap();
+        let left = |id| {
+            let row = downloads.get(id).unwrap();
+            assert_eq!(row.ended, Some(50.0));
+            (row.state.as_str(), row.received, row.missing)
+        };
+        assert_eq!(left(1), ("complete", 8, false));
+        assert_eq!(left(2), ("interrupted", 5, false));
+        assert_eq!(left(3), ("interrupted", 5, false));
+        assert_eq!(left(4), ("interrupted", 3, true));
         drop(downloads);
         std::fs::remove_dir_all(dir).unwrap();
     }
