@@ -62,7 +62,7 @@ impl Host {
         }
     }
 
-    /// Opens it beside the tab that asks. Without the user's action, only a site allowed to opens one.
+    /// Opens it beside the tab that asks, or where it asks to be. Without the user's action, only a site allowed to opens one.
     fn open_asked(self: &Rc<Self>, asked: Asked) -> Result<()> {
         let Some(opener) = asked.tab.or_else(|| self.active()) else {
             return Ok(());
@@ -80,6 +80,9 @@ impl Host {
         }
         if asked.place == Place::Popup {
             return self.open_popup(asked);
+        }
+        if asked.place == Place::Peek {
+            return self.open_peek(&asked.url, asked.reply.take_raw());
         }
         let (profile, mut state) = self.view_context(private)?;
         if asked.place == Place::Disk {

@@ -201,6 +201,7 @@ pub(super) static BAR: &[Entry] = &[
                 &["⌥⇧⌘v", "⇧⌘v"],
                 Stock(MenuAction::PasteAsPlainText),
             ),
+            Item("", "Delete", &[], Stock(MenuAction::Delete)),
             Item(
                 "edit.selectAll",
                 "Select All",
@@ -226,6 +227,23 @@ pub(super) static BAR: &[Entry] = &[
                         &["⌘e"],
                         Run("findSelection"),
                     ),
+                ],
+            ),
+            Menu(
+                "Transformations",
+                Plain,
+                &[
+                    Item("", "Make Upper Case", &[], Stock(MenuAction::UpperCase)),
+                    Item("", "Make Lower Case", &[], Stock(MenuAction::LowerCase)),
+                    Item("", "Capitalize", &[], Stock(MenuAction::Capitalize)),
+                ],
+            ),
+            Menu(
+                "Speech",
+                Plain,
+                &[
+                    Item("", "Start Speaking", &[], Stock(MenuAction::StartSpeaking)),
+                    Item("", "Stop Speaking", &[], Stock(MenuAction::StopSpeaking)),
                 ],
             ),
         ],

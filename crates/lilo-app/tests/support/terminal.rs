@@ -117,7 +117,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     assert_eq!(b.active(), Some(first));
 
     // Changes over the terminal, then kept beside it.
-    send(b, "showChanges", "{}")?;
+    b.choose("showChanges");
     let changes = b.peek().unwrap();
     assert!(app.run_until(WAIT, || {
         changes

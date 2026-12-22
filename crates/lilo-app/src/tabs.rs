@@ -762,6 +762,17 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_menu_says_so_in_one_item_that_does_nothing() {
+        let shown = or_placeholder(Vec::new(), "No History");
+        let [MenuItem::Item { title, enabled, .. }] = shown.as_slice() else {
+            panic!("{shown:?}");
+        };
+        assert_eq!((title.as_str(), *enabled), ("No History", false));
+        let page = item("Example", "navigate".into());
+        assert_eq!(or_placeholder(vec![page.clone()], "No History"), [page]);
+    }
+
+    #[test]
     fn the_last_shown_tab_comes_first_and_a_background_one_next() {
         let recent = Recent::default();
         for id in [1, 2, 3, 1] {

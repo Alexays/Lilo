@@ -76,7 +76,7 @@ impl App {
             return;
         }
         let png = std::fs::read(self.package.resource("Lilo/Resources/AppIcons").join(&file));
-        // Out of a package there are no images, and the program keeps its icon.
+        // Without its image, the program keeps its icon.
         if let (Some(runtime), true) = (self.runtime(), file.is_empty() || png.is_ok()) {
             let png = png.ok().filter(|_| !file.is_empty());
             runtime.set_icon(png.as_deref()).unwrap_or_else(Host::alert);
