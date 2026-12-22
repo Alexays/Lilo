@@ -12,6 +12,7 @@ pub mod firefox;
 pub mod safari;
 pub mod scan;
 pub mod session;
+pub mod webkit;
 
 use std::collections::HashSet;
 use std::io;

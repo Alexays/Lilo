@@ -7,6 +7,7 @@ use lilo_store::{
     downloads::Downloads,
     favicons::{self, Favicons},
     history::{History, site_host},
+    import,
     settings::Settings,
     states::States,
     tabs::{Field, Kind, Tab, Tabs},
@@ -28,7 +29,7 @@ pub type Rows = BTreeMap<String, Fields>;
 pub struct Census(pub BTreeMap<&'static str, Rows>);
 
 /// What each kind counts, in the order of the report.
-pub const KINDS: [&str; 24] = [
+pub const KINDS: [&str; 25] = [
     "profiles",
     "spaces",
     "windows",
@@ -49,6 +50,7 @@ pub const KINDS: [&str; 24] = [
     "zoom levels",
     "extensions",
     "extension files",
+    "extension storage",
     "extension data",
     "site storage",
     "cookies",
@@ -159,14 +161,15 @@ impl Census {
     }
 
     /// The cookies WebKit left for the profiles, each as the engine is to keep it. A damaged file holds none.
-    pub fn webkit_cookies(&mut self, stores: &Path) {
+    pub fn webkit_cookies(&mut self, webkit: &Path) {
+        let stores = webkit.join("WebsiteDataStore");
         for key in self.rows("profiles").clone().into_keys() {
             let profile = key.trim_start_matches("profile ");
             let store = stores.join(profile.to_ascii_lowercase());
             let Ok(bytes) = fs::read(store.join("Cookies/Cookies.binarycookies")) else {
                 continue;
             };
-            let mut cookies = lilo_store::import::safari::cookies(&bytes).unwrap_or_default();
+            let mut cookies = import::safari::cookies(&bytes).unwrap_or_default();
             // WebKit names one site in two ways and may hold a cookie under each: the newest counts.
             cookies.sort_by(|a, b| a.created.partial_cmp(&b.created).unwrap_or(Ordering::Equal));
             for cookie in cookies {
@@ -200,6 +203,33 @@ impl Census {
                 self.put("cookies", key, fields);
             }
         }
+    }
+
+    /// The storage WebKit left for the extensions that run and have none in Stitch, as the engine is to keep it.
+    pub fn webkit_extensions(&mut self, webkit: &Path) -> Result<()> {
+        for (key, row) in self.rows("extensions").clone() {
+            let [profile, "extension", id] = key.split(' ').collect::<Vec<_>>()[..] else {
+                continue;
+            };
+            let file = webkit.join(format!("WebExtensions/{profile}/{id}/LocalStorage.db"));
+            let area = format!("{profile} {id}/storage-local ");
+            let mut kept = self.rows("extension storage").keys();
+            if row["value"].contains(r#""enabled":false"#)
+                || !file.is_file()
+                || kept.any(|key| key.starts_with(&area))
+            {
+                continue;
+            }
+            let items = import::with_copy(&file, import::webkit::extension_storage)?;
+            for (key, value) in crate::json::parse(&items)?.as_object().unwrap_or_default() {
+                self.put(
+                    "extension storage",
+                    format!("{area}{key}"),
+                    one("value", value),
+                );
+            }
+        }
+        Ok(())
     }
 
     /// The cookies the session of `profile` told, an answer of the inspector.
@@ -455,6 +485,11 @@ impl Census {
             if !moved && data.join(format!("{area}.v2.json")).exists() {
                 continue;
             }
+            let kind = if area.contains("/storage-") {
+                "extension storage"
+            } else {
+                "extension data"
+            };
             let bytes = fs::read(data.join(&name))?;
             let value = crate::json::parse(std::str::from_utf8(&bytes).unwrap_or_default());
             let value = value.as_ref().ok();
@@ -468,11 +503,11 @@ impl Census {
             if let Some(entries) = items.and_then(Value::as_object) {
                 for (key, value) in entries {
                     let key = format!("{profile} {area} {key}");
-                    self.put("extension data", key, one("value", value));
+                    self.put(kind, key, one("value", value));
                 }
             } else {
                 let row = one("bytes", &bytes.len());
-                self.put("extension data", format!("{profile} {area}"), row);
+                self.put(kind, format!("{profile} {area}"), row);
             }
         }
         for folder in [

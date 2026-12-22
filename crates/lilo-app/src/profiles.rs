@@ -37,8 +37,8 @@ pub(super) struct Profiles {
     pub home: Arc<AppCore>,
     key: Key,
     engine: EngineHandle,
-    /// The stores WebKit kept for the profiles of this folder.
-    webkit: Option<PathBuf>,
+    /// Where WebKit kept the stores of the profiles of this folder.
+    pub webkit: Option<PathBuf>,
     /// Where the programs Lilo comes with are.
     pub helpers: PathBuf,
     open: RefCell<Vec<Rc<Profile>>>,
@@ -95,8 +95,12 @@ impl Profiles {
                 addons::receive(event);
             },
         )?;
-        if let Some(stores) = self.webkit.as_deref().filter(|_| unused) {
-            core.bring_webkit_cookies(stores);
+        if let Some(webkit) = &self.webkit {
+            // Its mark has to be there before Stitch writes the cookies, which end the first open.
+            core.bring_webkit_local_storage(webkit, unused);
+            if unused {
+                core.bring_webkit_cookies(webkit);
+            }
         }
         Ok(Profile { core, web, addons })
     }

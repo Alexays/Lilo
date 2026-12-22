@@ -21,9 +21,7 @@ fn main() -> Result<()> {
             _ => None,
         };
         let library = std::env::home_dir().map(|home| home.join("Library/WebKit"));
-        let webkit = library
-            .zip(swift)
-            .map(|(library, app)| library.join(app).join("WebsiteDataStore"));
+        let webkit = library.zip(swift).map(|(library, app)| library.join(app));
         let key = move |session: &Path| {
             if let Some(app) = swift {
                 return profile_key(&format!("{app}.stitch-cookies"), "cookies", session);

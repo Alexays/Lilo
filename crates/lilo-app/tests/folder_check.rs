@@ -24,7 +24,10 @@ use std::{
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
-use stitch_sdk::{json, window::Secrets};
+use stitch_sdk::{
+    json::{self, Value},
+    window::Secrets,
+};
 
 const WAIT: Duration = Duration::from_secs(12);
 const RUN: Duration = Duration::from_mins(5);
@@ -66,8 +69,29 @@ fn main() -> Result<()> {
             io::stdout(),
             "{sealed} profiles have sign-ins in Stitch already, which Lilo opens with its key and this check cannot"
         )?;
+        let (mut areas, mut items, since) = (0, 0, Instant::now());
+        for store in fs::read_dir(steps::webkit(&copy).join("WebsiteDataStore"))
+            .into_iter()
+            .flatten()
+        {
+            lilo_store::import::webkit::local_storage(&store?.path(), |area| {
+                areas += 1;
+                items += area.items.len();
+            });
+        }
+        writeln!(
+            io::stdout(),
+            "localStorage of WebKit: {areas} areas, {items} items read in {} ms",
+            since.elapsed().as_millis()
+        )?;
         let mut before = Census::take(&copy, &copy.with_file_name("census"))?;
         before.webkit_cookies(&steps::webkit(&copy));
+        before.webkit_extensions(&steps::webkit(&copy))?;
+        let still = storage_of_still_extensions(&copy, &before)?;
+        writeln!(
+            io::stdout(),
+            "extension storage: all {still} items the same while no extension runs code"
+        )?;
         return check(&copy, &before, true);
     }
     if let Some(made) = path("LILO_FOLDER_MAKE") {
@@ -89,6 +113,7 @@ fn both(run: &Path, root: &Path) -> Result<()> {
     fixture::create(root, now, false)?;
     let mut before = Census::take(root, &scratch)?;
     before.webkit_cookies(&steps::webkit(root));
+    before.webkit_extensions(&steps::webkit(root))?;
     reasons::catches(&before)?;
     writeln!(out, "a folder of this Lilo")?;
     check(root, &before, false)?;
@@ -97,6 +122,7 @@ fn both(run: &Path, root: &Path) -> Result<()> {
     fixture::create(root, now, true)?;
     let mut before = Census::take(root, &scratch)?;
     before.webkit_cookies(&steps::webkit(root));
+    before.webkit_extensions(&steps::webkit(root))?;
     released::release(root, now)?;
     writeln!(out, "\na folder of Lilo 0.21.0")?;
     let kills = interrupted(run, root, &before)?;
@@ -108,6 +134,14 @@ fn both(run: &Path, root: &Path) -> Result<()> {
     step(root, "cut", &run.join("report"), false)?;
     if !files(root).is_empty() {
         return Err("the kill came after the cookies were on disk".into());
+    }
+    // An extension's storage is on disk at once. Without its file, the launch is one killed just before that.
+    for profile in fs::read_dir(root.join("Profiles"))? {
+        let kept = profile?
+            .path()
+            .join("Stitch/extensions")
+            .join(fixture::NOTES);
+        fs::remove_file(kept.join("storage-local.v2.json"))?;
     }
     check(root, &before, false)
 }
@@ -124,6 +158,43 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Opens a throwaway copy whose extensions have no code left, so that only Lilo and the engine can change what they
+/// stored. Returns how many items they have.
+fn storage_of_still_extensions(root: &Path, before: &Census) -> Result<usize> {
+    // The records of the extensions name the folder, so the copy takes its place.
+    let kept = root.with_file_name("kept");
+    fs::rename(root, &kept)?;
+    copy(&kept, root)?;
+    for profile in fs::read_dir(root.join("Profiles"))? {
+        let folder = profile?.path().join("Extensions");
+        for extension in fs::read_dir(folder).into_iter().flatten() {
+            let file = extension?.path().join("manifest.json");
+            let text = fs::read(&file)?;
+            let Value::Object(mut fields) = json::parse(&text)? else {
+                return Err("a manifest is no object".into());
+            };
+            let named = ["manifest_version", "name", "version", "key", "permissions"];
+            fields.retain(|(name, _)| named.contains(&&**name) || name == "default_locale");
+            fs::write(&file, Value::Object(fields).to_string())?;
+        }
+    }
+    step(root, "open", &root.with_file_name("report"), true)?;
+    let after = Census::take(root, &root.with_file_name("census"))?;
+    let (had, has) = (
+        before.rows("extension storage"),
+        after.rows("extension storage"),
+    );
+    let same = had.iter().filter(|(key, row)| has.get(*key) == Some(row));
+    let same = same.count();
+    if same != had.len() || has.len() != had.len() {
+        let (had, has) = (had.len(), has.len());
+        return Err(format!("extension storage: {had} items, {has} after, {same} the same").into());
+    }
+    fs::remove_dir_all(root)?;
+    fs::rename(&kept, root)?;
+    Ok(same)
 }
 
 /// Kills the take-over of a fresh copy a little later each time, until one ends by itself. The next must complete each,
@@ -156,7 +227,9 @@ fn interrupted(run: &Path, released: &Path, before: &Census) -> Result<usize> {
         }
         let mut after = Census::take(released, &run.join("census"))?;
         // This step opens no session.
-        after.0.insert("cookies", before.rows("cookies").clone());
+        for kind in ["cookies", "extension storage", "extension data"] {
+            after.0.insert(kind, before.rows(kind).clone());
+        }
         let found = reasons::compare(before, &after, &Done::default());
         if let Some((what, _)) = found.first_key_value() {
             let count = found.len();
@@ -355,6 +428,8 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
             ));
         }
         for ((kind, what, why), count) in reasons::compare(before, &after, &done) {
+            // The made-up extension only reads.
+            let why = why.filter(|_| quiet || kind != "extension storage");
             unexplained += usize::from(why.is_none()) * count;
             let why = why.unwrap_or("UNEXPLAINED");
             told.push(format!("{name}: {kind}, {count} {what}: {why}"));

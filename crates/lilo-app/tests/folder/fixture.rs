@@ -10,6 +10,7 @@ use lilo_store::{
     history::History,
     plist::REFERENCE_DATE,
     settings::Settings,
+    sqlite::Db,
     tabs::{Field, Folder, Id, Insert, Layout, Section, SpaceProps, Tab, Tabs},
     zoom::Zoom,
 };
@@ -17,7 +18,8 @@ use std::{fs, path::Path, time::SystemTime};
 
 const HOST: &str = "http://127.0.0.1:9";
 const HOUR: i64 = 3_600_000;
-const NOTES: &str = "nmlkjihgfedcbaponmlkjihgfedcbapo";
+/// The id Chrome makes of the key in its manifest.
+pub const NOTES: &str = "jpignaibiiemhngfjkcpokkamffknabf";
 
 fn tab(name: &str, home: bool) -> Tab {
     let mut tab = Tab::default();
@@ -114,6 +116,10 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64, released: bool) -> Re
         let data = dir.join("Stitch/extensions").join(NOTES);
         fs::create_dir_all(&data)?;
         fs::write(data.join("storage-local.json"), r#"{"note":"kept"}"#)?;
+        // Of an extension that is gone.
+        let gone = data.with_file_name("abcdefghijklmnopabcdefghijklmnop");
+        fs::create_dir_all(&gone)?;
+        fs::write(gone.join("alarms.json"), r#"{"alarm":1}"#)?;
         // One database of a site, which only its folder's name shows.
         fs::create_dir_all(dir.join("Stitch/indexed-db/00112233445566778899aabbccddeeff"))?;
     }
@@ -259,7 +265,10 @@ pub fn create(root: &Path, now: i64, released: bool) -> Result<()> {
             r##"{{"name":"{name}","isDefault":{default},"color":"#92a8ff","createdAt":1,"modifiedAt":1}}"##
         );
         state.set(&format!("profile {id}"), Some(&value));
-        let store = super::steps::webkit(root).join(id.to_ascii_lowercase());
+        let webkit = super::steps::webkit(root);
+        let store = webkit
+            .join("WebsiteDataStore")
+            .join(id.to_ascii_lowercase());
         fs::create_dir_all(store.join("Cookies"))?;
         // The other profile's is damaged, which must not stop Lilo.
         let saved = if default {
@@ -268,10 +277,17 @@ pub fn create(root: &Path, now: i64, released: bool) -> Result<()> {
             b"cook".to_vec()
         };
         fs::write(store.join("Cookies/Cookies.binarycookies"), saved)?;
+        let stored = webkit.join("WebExtensions").join(&id).join(NOTES);
+        fs::create_dir_all(&stored)?;
+        let _ = fs::remove_file(stored.join("LocalStorage.db"));
+        Db::open(&stored.join("LocalStorage.db"), true)?.exec(
+            r#"CREATE TABLE extension_storage (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+               INSERT INTO extension_storage VALUES ('note', '"from WebKit"'), ('list', '[1,{"é":null}]');"#,
+        )?;
         let dir = root.join("Profiles").join(&id);
         let notes = dir.join("Extensions").join(NOTES);
         fs::create_dir_all(&notes)?;
-        let manifest = r#"{"manifest_version":3,"name":"Notes","version":"1.0","permissions":["storage"],"background":{"service_worker":"worker.js"}}"#;
+        let manifest = r#"{"manifest_version":3,"name":"Notes","version":"1.0","key":"dGVzdA==","permissions":["storage"],"background":{"service_worker":"worker.js"}}"#;
         fs::write(notes.join("manifest.json"), manifest)?;
         fs::write(notes.join("worker.js"), "chrome.storage.local.get(null)")?;
         let record = format!(
