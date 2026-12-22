@@ -1,4 +1,4 @@
-use super::{Browser, Result, WAIT, WindowApp, json, menus::filled};
+use super::{Browser, Result, WAIT, WindowApp, json, menus::filled, visibility::address};
 use lilo_core::page;
 use std::time::Duration;
 
@@ -12,7 +12,10 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     run("preloadTopHit", &early)?;
     assert_eq!(b.view(), None);
     app.run_until(Duration::from_secs(1), || false);
-    run("navigate", &early)?;
+    // Through the command bar a blank tab opens, which closes with it.
+    address::type_text(b, &format!("{url}early"))?;
+    address::submit(b)?;
+    assert!(app.run_until(WAIT, || b.view().is_some()), "no page");
     assert_eq!(b.active(), Some(tab));
     let state = b.view().unwrap().state()?;
     assert!(!state.loading() && state.url().ends_with("/early"));
