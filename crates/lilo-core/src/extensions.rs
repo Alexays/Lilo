@@ -429,24 +429,6 @@ fn create_devtools_view(profile: u64, url: &str, inspected_tab_id: i32) -> Optio
     (status == StitchStatus::Ok && out.raw != 0).then_some(out.raw)
 }
 
-/// Destroys a hosted view as part of closing its window so `windows.onRemoved` fires on the last tab.
-pub fn destroy_view_for_window_close(view: u64) -> bool {
-    if view == 0 {
-        return false;
-    }
-    stitch_embed::stitch_view_destroy_for_window_close(StitchView { raw: view }) == StitchStatus::Ok
-}
-
-/// Discards a committed tab via `stitch-sdk`.
-pub fn discard_view(view: u64) -> bool {
-    view != 0 && ViewHandle::from_raw(view).discard().is_ok()
-}
-
-/// Sets a hosted view's zoom factor via `stitch-sdk`.
-pub fn set_view_zoom(view: u64, factor: f32) -> bool {
-    view != 0 && ViewHandle::from_raw(view).set_zoom(factor).is_ok()
-}
-
 fn apply_access(profile: u64, stitch_id: &str, access: &SiteAccessConfig) {
     let handle = ProfileHandle::from_raw(profile);
     match access {
