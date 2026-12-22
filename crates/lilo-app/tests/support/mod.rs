@@ -1,7 +1,9 @@
+pub mod access;
 pub mod addons;
 pub mod agents;
 pub mod around;
 pub mod captures;
+pub mod choices;
 pub mod control;
 pub mod cursor;
 pub mod desk;
@@ -22,7 +24,6 @@ pub mod little;
 pub mod locks;
 pub mod menus;
 pub mod onboarding;
-pub mod outside;
 pub mod pages;
 pub mod peek;
 pub mod quit;

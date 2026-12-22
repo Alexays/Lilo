@@ -10,8 +10,8 @@ use std::{
 use stitch_sdk::{
     Result, ViewHandle,
     window::{
-        Clipboard, Dialog, DrawnCursor, FileDialogOptions, MenuItem, Rect, SearchIndex, SearchItem,
-        Secrets, ShareItem, Shell, Window, WindowApp,
+        Clipboard, Dialog, DrawnCursor, FileDialogOptions, MenuItem, NotificationButton,
+        Notifications, Rect, SearchIndex, SearchItem, Secrets, ShareItem, Shell, Window, WindowApp,
     },
 };
 
@@ -86,6 +86,16 @@ pub trait Outside {
     }
     fn alert(&self, title: &str, text: &str) -> Result<()> {
         Dialog::alert(title, text)
+    }
+    fn notify(
+        &self,
+        id: &str,
+        title: &str,
+        body: &str,
+        sound: bool,
+        buttons: &[NotificationButton<'_>],
+    ) -> Result<()> {
+        Notifications::post(id, title, body, sound, buttons)
     }
     /// The key of a developer, as a manifest has it, whose packages count as signed by the extension store.
     fn store_key(&self) -> String {

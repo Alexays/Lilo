@@ -64,6 +64,10 @@ fn main() -> Result<()> {
     if runs("visibility") {
         support::visibility::exercise(&b, &app, &url)?;
     }
+    // Before a step takes the interface's events: it follows the keys with what it knows of the tabs.
+    if runs("access") {
+        support::access::exercise(&b, &app, &url, &root)?;
+    }
     if runs("menus") {
         support::menus::exercise(&b, &app, &url)?;
     }
@@ -148,6 +152,9 @@ fn main() -> Result<()> {
     }
     if runs("settings") {
         support::settings::exercise(&b, &app)?;
+    }
+    if runs("choices") {
+        support::choices::exercise(&b, &app, &root)?;
     }
     if let Some(step) = step {
         drop(b);

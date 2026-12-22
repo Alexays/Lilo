@@ -463,29 +463,29 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | --- | --- | --- |
 | addressPlacement | done | lilo-ui/src/stores/tabLayout.test.ts |
 | agentActionLog | done | crates/lilo-core/src/agents/log.rs |
-| agentAlwaysAllowedSites | untested | |
-| agentAskBeforeActions | untested | |
-| agentBackgroundHost | untested | |
+| agentAlwaysAllowedSites | done | crates/lilo-core/src/agents/permissions.rs |
+| agentAskBeforeActions | done | crates/lilo-core/src/agents/permissions.rs |
+| agentBackgroundHost | untested | closing the last window leaves an item in the menu bar, which a test must not show |
 | agentCommands | done | crates/lilo-app/tests/support/agents.rs |
 | agentControlEnabled | done | crates/lilo-app/tests/support/agents.rs |
 | agentConversationPlacement | done | crates/lilo-app/tests/support/agents.rs |
-| agentSystemPrompt | untested | |
-| agentSystemPromptText | untested | |
+| agentSystemPrompt | done | crates/lilo-core/src/conversations/tests.rs |
+| agentSystemPromptText | done | crates/lilo-core/src/conversations/tests.rs |
 | agentsEnabled | done | crates/lilo-app/tests/support/agents.rs |
 | agentsHidden | done | lilo-ui/e2e/agentList.spec.ts |
 | agentsLastAgent | done | lilo-ui/e2e/agentReadiness.spec.ts |
-| agentsLastProject | untested | |
-| agentsNotifyDone | untested | |
-| agentsProjectFolders | untested | |
-| appIcon | untested | |
-| askDownloadLocation | untested | |
-| autoDeviceSwitching | untested | |
-| autoUpdateExtensions | untested | |
+| agentsLastProject | done | lilo-ui/e2e/askBar.spec.ts |
+| agentsNotifyDone | done | crates/lilo-app/tests/support/talk.rs |
+| agentsProjectFolders | done | lilo-ui/e2e/askBar.spec.ts |
+| appIcon | done | crates/lilo-app/tests/support/choices.rs |
+| askDownloadLocation | done | crates/lilo-app/tests/support/files.rs |
+| autoDeviceSwitching | done | crates/lilo-app/src/setups.rs |
+| autoUpdateExtensions | done | crates/lilo-app/tests/support/store.rs |
 | autoplayPolicy | done | crates/lilo-app/tests/support/settings.rs |
-| blockerAnnoyances | untested | |
-| blockerBadware | untested | |
+| blockerAnnoyances | done | crates/lilo-app/src/filters.rs |
+| blockerBadware | done | crates/lilo-app/src/filters.rs |
 | blockerCookieNotices | done | crates/lilo-app/src/filters.rs |
-| blockerRegional | untested | |
+| blockerRegional | done | crates/lilo-app/src/filters.rs |
 | blockerTrackers | done | crates/lilo-app/src/filters.rs |
 | clearSiteDataOnQuit | done | crates/lilo-app/tests/support/quit.rs |
 | contentBlockerAllowedDomains | done | crates/lilo-app/src/filters.rs |
@@ -493,37 +493,37 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | defaultZoom | done | crates/lilo-app/tests/support/settings.rs |
 | emojiRecent | done | lilo-ui/e2e/spaceEditor.spec.ts |
 | emojiSkinTone | done | lilo-ui/e2e/spaceEditor.spec.ts |
-| emptyWindowOnLaunch | untested | |
+| emptyWindowOnLaunch | done | crates/lilo-app/tests/support/quit.rs |
 | externalLinkDefault | done | crates/lilo-app/tests/support/system.rs |
 | externalLinkRules | done | crates/lilo-app/src/links.rs |
 | folderAutoLockMinutes | done | crates/lilo-app/tests/support/locks.rs |
-| fullRefreshRate | untested | |
+| fullRefreshRate | done | crates/lilo-app/tests/support/settings.rs |
 | hiddenElements | done | crates/lilo-app/src/filters.rs |
 | hideSpaceNames | done | lilo-ui/e2e/spaceLabel.spec.ts |
 | holdToQuit | done | crates/lilo-app/src/quit.rs |
-| httpsOnly | untested | |
-| lifecyclePreset | untested | |
-| littleWindowHotKey | untested | |
-| locale | untested | |
-| meetingCard | untested | |
+| httpsOnly | untested | Stitch upgrades no loopback address: its own fetch_main.rs proves the rule the setting gives it |
+| lifecyclePreset | done | crates/lilo-app/tests/support/choices.rs |
+| littleWindowHotKey | done | crates/lilo-app/tests/support/choices.rs |
+| locale | done | crates/lilo-app/tests/support/choices.rs |
+| meetingCard | untested | turning it on asks for the calendars, which only a person answers; the card is proven in meetings.rs |
 | minimumFontSize | done | crates/lilo-app/tests/support/settings.rs |
-| onboardingUsage | untested | |
+| onboardingUsage | done | crates/lilo-app/src/onboarding.rs |
 | peekPinnedTabLinks | done | crates/lilo-app/tests/support/peek.rs |
 | permissionDefault.location | done | crates/lilo-app/tests/support/settings.rs |
 | permissionDefault.media | done | crates/lilo-app/tests/support/settings.rs |
 | permissionDefault.notifications | done | crates/lilo-app/tests/support/settings.rs |
 | pinnedExtensions | done | lilo-ui/src/stores/extensionPins.test.ts |
 | preloadTopHit | done | lilo-ui/src/stores/commandBarPreload.test.ts |
-| preventCrossSiteTracking | untested | |
+| preventCrossSiteTracking | done | crates/lilo-app/tests/support/choices.rs |
 | searchEngine | done | lilo-ui/src/stores/commandBarSearch.test.ts |
-| searchEngines | untested | |
+| searchEngines | done | lilo-ui/e2e/commandBar.spec.ts |
 | searchSuggestions | done | crates/lilo-app/tests/support/guard.rs |
-| seasonalAppIcon | untested | |
+| seasonalAppIcon | done | crates/lilo-app/tests/support/choices.rs |
 | seenTips | done | lilo-ui/e2e/onboarding.spec.ts |
 | sendGPC | done | crates/lilo-app/tests/support/settings.rs |
 | showDevelopMenu | done | crates/lilo-app/src/menus/tests.rs |
-| sidebarFoldedTrays | untested | |
-| sidebarGroupByProject | untested | |
+| sidebarFoldedTrays | done | lilo-ui/e2e/tabStacks.spec.ts |
+| sidebarGroupByProject | done | lilo-ui/e2e/tabStacks.spec.ts |
 | sidebarGroupByType | done | lilo-ui/e2e/tabStacks.spec.ts |
 | sidebarNeverStack | done | crates/lilo-app/tests/support/menus.rs |
 | sidebarStackTabs | done | lilo-ui/e2e/tabStacks.spec.ts |
@@ -531,20 +531,20 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | tabGlance | done | lilo-ui/src/stores/tabPreview.test.ts |
 | tabGlanceSize | done | lilo-ui/e2e/tabPreview.spec.ts |
 | tabPosition | done | lilo-ui/src/stores/tabLayout.test.ts |
-| terminalEnabled | untested | |
-| terminalFontFamily | untested | |
-| terminalFontSize | untested | |
+| terminalEnabled | done | crates/lilo-app/tests/support/choices.rs |
+| terminalFontFamily | done | crates/lilo-app/tests/support/choices.rs |
+| terminalFontSize | done | crates/lilo-app/tests/support/choices.rs |
 | terminalLidBatteryFloor | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
 | terminalLidClosed | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
 | terminalLidFreezeApps | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
-| terminalLidMaxHours | untested | |
+| terminalLidMaxHours | done | crates/lilo-app/tests/support/choices.rs |
 | terminalLidNeverFreeze | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
-| terminalNotifyLongCommands | untested | |
-| terminalOptionAsMeta | untested | |
-| terminalPreventSleep | untested | |
-| terminalScrollbackMB | untested | |
-| terminalTheme | untested | |
-| theme | untested | |
+| terminalNotifyLongCommands | done | crates/lilo-app/tests/support/choices.rs |
+| terminalOptionAsMeta | done | crates/lilo-app/tests/support/choices.rs |
+| terminalPreventSleep | done | crates/lilo-app/tests/support/choices.rs |
+| terminalScrollbackMB | done | crates/lilo-app/tests/support/choices.rs |
+| terminalTheme | done | crates/lilo-app/tests/support/terminals.rs |
+| theme | untested | not applied: only the pickers read it, and the app follows the system until Stitch has `WindowApp::set_appearance(Option<dark>)` |
 
 ## Shortcuts
 
@@ -855,13 +855,13 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | done | crates/lilo-app/tests/support/captures.rs |
 | Tab lifecycle and memory management, process manager and diagnostics | done | crates/lilo-app/tests/support/system.rs |
-| Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | missing | |
+| Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | done | crates/lilo-app/tests/support/files.rs |
 | Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | untested | |
 | Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | done | crates/lilo-app/tests/support/terminal.rs |
-| Split view, page translation | missing | |
+| Split view, page translation | done | crates/lilo-app/tests/support/split.rs |
 | Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | done | crates/lilo-app/tests/support/share.rs |
 | Multiple windows over shared Spaces, with per-window selection and windows restored on relaunch | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
-| Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast | missing | |
+| Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast | done | crates/lilo-app/tests/support/access.rs |
 | Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese | done | crates/lilo-app/src/words.rs |
 | Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | untested | release.yml has not run: it needs a tag, the Apple secrets and STITCH_TOKEN |
 | AppleScript dictionary | done | crates/lilo-app/tests/support/services.rs |
@@ -869,4 +869,4 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Screen Time | done | crates/lilo-app/tests/support/shell.rs |
 | Shortcuts actions and a Focus filter | untested | written with their step, `intents`, which has not run: it stops short of the system |
 | Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | untested | the tools, their consent, the Agents space, the cursor in pages and the violet edge with its badge are written; the step `cursor` has not run, and nothing was looked at on screen |
-| Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees; without a project, only the web and Lilo's own tools can be asked for | done | crates/lilo-core/src/conversations/tests.rs (without_a_project_only_the_web_and_lilo_are_asked_for, without_a_project_each_start_goes_to_the_most_careful_mode, in_a_project_everything_is_asked_for) |
+| Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees; without a project, only the web and Lilo's own tools can be asked for | done | crates/lilo-core/src/conversations/tests.rs |

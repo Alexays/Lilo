@@ -1082,13 +1082,15 @@ Profiles and New Space: profilesModel.test.ts, profiles.spec.ts, spaceEditorMode
 Command palette: commandBarRanking.test.ts, commandBarSearch.test.ts, commandBar.spec.ts, lilo-core/src/handler/search.rs.
 Localization: translate.test.ts (same keys and placeholders), nativeStrings.test.ts, localization.spec.ts (the system's language and the choice kept).
 Import: lilo-store/src/import, lilo-core/src/handler/browsers.rs, tests/support/onboarding.rs, tests/support/store.rs (extensions). Onboarding: onboarding.rs, onboarding.spec.ts, tests/support/onboarding.rs. Password managers: onboardingPasswords.spec.ts (the buttons), tests/support/store.rs (their command, with an extension made for the test: the managers' own packages were never installed).
-Extensions: tests/support/store.rs (installs, refusals, updates), tests/support/addons (menus, commands, an optional permission refused then granted), extensionsCluster.spec.ts (the popover: pins, manage, add, the permission request).
-Terminals, agents and conversations: tests/support/terminals.rs, control.rs, talk.rs.
-
-What Lilo asks of the desktop goes through lilo_core::outside, whose place tests/support/outside.rs takes: it answers questions and menus as told and notes the rest. The clipboard, the panels, the context menus as macOS draws them, and the Finder are never reached. Notifications are refused outside a bundle.
+Extensions: tests/support/store.rs (installs, refusals, updates, automatic or not), tests/support/addons (menus, commands, an optional permission refused then granted), extensionsCluster.spec.ts (the popover: pins, manage, add, the permission request).
+Terminals, agents and conversations: tests/support/terminals.rs, control.rs, talk.rs; without a project, the three tests of lilo-core/src/conversations/tests.rs that name one.
+Accessibility: tests/support/access.rs reads the tree Stitch gives the system for Changes and a terminal, and goes from tab to address bar, page, terminal, dialog and settings with keys alone; a key it sends has no modifier. The interface: a11yLabels, liveRegions, contrast, reducedMotion and sidebarTree.spec.ts (the arrows, a row's menu with Shift+F10). Nobody has listened to it with VoiceOver yet.
+Downloads: files.rs (speed, time left, quarantine, the notifications as asked for). The arc on the Dock icon is not there: Stitch only sets its badge.
+Split view: split.rs. Translation: tools.rs, where a stand-in answers: macOS's own translator is not called.
+Settings: settings.rs and choices.rs; those of the sidebar and the bars, their specs in lilo-ui/e2e.
 
 What acts on a page: tests/support/captures.rs, files.rs, guard.rs (history menus, metrics, Process Manager, blocker, suggestions, certificates), hang.rs (30 s, Stitch's limit, so it starts first and is awaited last) and devtools.rs, which needs `make devtools-frontend`. Reader and media: tools.rs and events.rs.
-lilo_core::outside is the one way to the clipboard, the panels, Finder, Quick Look, drags, sharing, printing, the certificate sheet, the color picker and the address of Lilo's own requests. tests/support/desk.rs stands in for it and keeps what each call was given, so those last calls themselves are not run.
+lilo_core::outside is the one way to the clipboard, the panels, Finder, Quick Look, drags, sharing, printing, the certificate sheet, the color picker, alerts, notifications and the address of Lilo's own requests. tests/support/desk.rs, the only stand-in, answers questions and menus as told and keeps what each call was given, so those last calls themselves are not run.
 A visible capture right after a full page one can come back at the full height: Stitch's override of the page's size ends a little after its answer. captures.rs waits for it.
 
 ## Import and onboarding

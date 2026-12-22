@@ -15,13 +15,15 @@ use std::{
 };
 use stitch_sdk::{
     Context,
-    window::{FileDialogOptions, MenuAction, MenuItem, Rect, Window},
+    window::{FileDialogOptions, MenuAction, MenuItem, NotificationButton, Rect, Window},
 };
 
 #[derive(Default)]
 struct State {
     /// The call, what it names and its bytes.
     did: Vec<(&'static str, String, Vec<u8>)>,
+    /// The title and text of each notification.
+    notified: Vec<(String, String)>,
     /// What the user picks in the panels to come: none gives the panel up.
     picks: VecDeque<Option<String>>,
     /// The start of the server Lilo's own requests go to.
@@ -69,7 +71,7 @@ impl Outside for Stand {
         self.note("confirm", text, &[]);
         Ok(self.pick().is_some())
     }
-    /// Picks an item by its title.
+    /// Picks an item by its title, of those that can be picked.
     fn popup_menu(
         &self,
         _: &Window,
@@ -83,6 +85,7 @@ impl Outside for Stand {
             if let MenuItem::Item {
                 title,
                 action: MenuAction::Command(command),
+                enabled: true,
                 ..
             } = item
             {
@@ -129,6 +132,26 @@ impl Outside for Stand {
         done(self.pick().map(|_| [1, 127, 255]));
         Ok(())
     }
+    fn paste(&self) -> stitch_sdk::Result<Vec<(String, Vec<u8>, String)>> {
+        let text = self.pick().unwrap_or_default();
+        Ok(vec![("text/plain".into(), text.into(), String::new())])
+    }
+    fn alert(&self, title: &str, _: &str) -> Done {
+        self.note("alert", title, &[]);
+        Ok(())
+    }
+    fn notify(
+        &self,
+        _: &str,
+        title: &str,
+        body: &str,
+        _: bool,
+        _: &[NotificationButton<'_>],
+    ) -> Done {
+        let told = (title.to_owned(), body.to_owned());
+        self.0.borrow_mut().notified.push(told);
+        Ok(())
+    }
     fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
         Cow::Owned(format!("{}{url}", self.0.borrow().web))
     }
@@ -143,7 +166,7 @@ pub struct Desk<'a> {
     b: &'a Browser,
     stand: Rc<Stand>,
     before: Option<Rc<dyn Outside>>,
-    page: RefCell<Watch<'a>>,
+    page: Option<RefCell<Watch<'a>>>,
     heard: RefCell<Vec<Value<'static>>>,
 }
 
@@ -157,17 +180,24 @@ impl Drop for Desk<'_> {
 
 impl<'a> Desk<'a> {
     pub fn new(b: &'a Browser, app: &'a WindowApp, context: &'a Context) -> Result<Self> {
+        let mut desk = Self::take(b, app);
+        desk.page = Some(RefCell::new(probe::watch(context)?));
+        Ok(desk)
+    }
+
+    /// Leaves the interface its events.
+    pub fn take(b: &'a Browser, app: &'a WindowApp) -> Self {
         let stand = Rc::new(Stand(RefCell::default()));
         // A request nobody expects ends on this machine.
         "http://127.0.0.1:9/".clone_into(&mut stand.0.borrow_mut().web);
-        Ok(Self {
+        Self {
             app,
             b,
             before: Some(outside::replace(Rc::<Stand>::clone(&stand))),
             stand,
-            page: RefCell::new(probe::watch(context)?),
+            page: None,
             heard: RefCell::default(),
-        })
+        }
     }
 
     pub fn run(&self, action: &str, payload: &str) -> Result<()> {
@@ -214,6 +244,11 @@ impl<'a> Desk<'a> {
         did
     }
 
+    /// The title and text of each notification since the last time.
+    pub fn notified(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.stand.0.borrow_mut().notified)
+    }
+
     /// Lilo asked the system for nothing more, and no answer is left over.
     pub fn idle(&self) {
         self.app.run_until(Duration::from_millis(400), || false);
@@ -224,7 +259,8 @@ impl<'a> Desk<'a> {
 
     fn listen(&self) {
         let mut heard = self.heard.borrow_mut();
-        probe::drain(&mut self.page.borrow_mut(), |event| {
+        let page = self.page.as_ref().expect("the interface has its events");
+        probe::drain(&mut page.borrow_mut(), |event| {
             heard.push(event.clone().into_owned());
         })
         .unwrap();
@@ -290,7 +326,11 @@ impl<'a> Desk<'a> {
     pub fn open(&self, url: &str, title: &str) -> Result<()> {
         self.run("createTab", &format!(r#"{{"url":"{url}"}}"#))?;
         super::loaded(self.b, self.app, url, title);
-        Ok(())
+        // A click reaches only what is drawn.
+        let view = self.b.view().ok_or("no page")?;
+        let drawn = "requestAnimationFrame(() => requestAnimationFrame(() => window.drawn = 1))";
+        super::tools::ask(self.app, view, drawn)?;
+        super::tools::answers(self.app, view, "window.drawn", "1")
     }
 }
 

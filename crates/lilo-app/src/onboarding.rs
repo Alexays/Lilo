@@ -177,6 +177,13 @@ mod tests {
         assert_eq!(state(), (false, 0));
         settings.set(INVITED, None);
         run("dismissDefaultBrowserInvite", "{}");
+        settings.set("onboardingUsage", Some("agents"));
+        let state = onboard(settings, "getOnboardingState", &Value::Null).unwrap();
+        assert!(
+            String::from_utf8(state)
+                .unwrap()
+                .contains(r#""usage":"agents""#)
+        );
         assert!(settings.get(INVITED, |invited| invited == Some("true")));
         drop(home);
         std::fs::remove_dir_all(dir).unwrap();

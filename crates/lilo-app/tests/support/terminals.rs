@@ -1,8 +1,9 @@
 //! Terminals of a shell that tells what it runs: their activity, those that wait, what completes a command, their
 //! themes, their context menu, and those that were closed.
 use super::{
-    Browser, Result, Value, WAIT, WindowApp, json,
-    outside::Desk,
+    Browser, Result, Value, WAIT, WindowApp,
+    desk::Desk,
+    json,
     terminal::{git, printed},
     tools::ask,
 };
@@ -30,7 +31,7 @@ fn number(row: &Value<'_>, key: &str) -> i64 {
 }
 
 /// Waits for the page of the active tab to answer `script` with `expected`.
-fn shows(b: &Browser, app: &WindowApp, script: &str, expected: &str) -> Result<()> {
+pub fn shows(b: &Browser, app: &WindowApp, script: &str, expected: &str) -> Result<()> {
     let view = b.view().unwrap();
     let mut last = String::new();
     for _ in 0..100 {
@@ -57,8 +58,8 @@ pub fn shell(home: &Path) -> Result<PathBuf> {
 }
 
 pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
-    let desk = Desk::take();
-    let home = root.join("terminals-home");
+    let desk = Desk::take(b, app);
+    let home = root.join("yard");
     fs::create_dir(&home)?;
     fs::write(home.join(".zsh_history"), "make harvest\n")?;
     fs::write(home.join("river.txt"), "slow\n")?;
@@ -171,17 +172,15 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     answer(two, r"read reply\r")?;
     active(two, &|row| text(row, "command") == "read reply");
     let close = format!(r#"{{"id":"{}"}}"#, format_id(two));
-    desk.answer(None);
+    desk.pick(None);
     run("closeTab", &close)?;
     assert!(b.terminal_text(two).is_some());
-    desk.answer(Some(""));
+    desk.pick(Some(""));
     run("closeTab", &close)?;
     assert_eq!(b.terminal_text(two), None);
-    let heard = desk.heard();
-    assert!(
-        heard.len() == 2 && heard.iter().all(|asked| asked.contains("read reply")),
-        "{heard:?}"
-    );
+    for (call, asked, _) in desk.made(2) {
+        assert!(call == "confirm" && asked.contains("read reply"), "{asked}");
+    }
     complete("")?;
     hears("terminalCompletionResults", &|e| {
         let (running, closed) = (rows(e, "terminals"), rows(e, "closedTerminals"));
@@ -190,7 +189,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
         assert_eq!(text(&closed[0], "title"), "read reply");
         number(&closed[0], "index") == 0
             && closed[0].get("hasScreen").is_some_and(Value::truthy)
-            && text(&closed[0], "folder") == "terminals-home"
+            && text(&closed[0], "folder") == "yard"
     });
     run("restoreClosedTerminal", r#"{"index":1}"#)?;
     assert_eq!(b.active(), Some(failed));
@@ -214,7 +213,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     let colors: String = (0..16).map(palette).collect();
     let colors = format!("background = 102030\nforeground = f0f0f0\n{colors}");
     fs::write(&theme, colors)?;
-    desk.answer(theme.to_str());
+    desk.pick(theme.to_str());
     run("importTerminalTheme", "{}")?;
     hears("terminalOptions", &|e| {
         let mut themes = rows(e, "themes").iter();
@@ -223,11 +222,9 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     shows(b, app, background, r#""rgb(16, 32, 48)""#)?;
     let broken = home.join("broken.json");
     fs::write(&broken, "no colors")?;
-    desk.answer(broken.to_str());
+    desk.pick(broken.to_str());
     run("importTerminalTheme", "{}")?;
-    let heard = desk.heard();
-    assert_eq!(heard[..2], ["file", "file"]);
-    assert!(heard[2].starts_with("alert "), "{heard:?}");
+    desk.takes("alert");
     b.post(
         "core",
         r#"{"action":"setSetting","payload":{"key":"terminalTheme","value":"auto"}}"#,
@@ -262,44 +259,47 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
 
 /// The context menu of a terminal's page: Copy, Paste, Select All and Clear Screen, and the Paste or Cancel asked of
 /// several lines.
-fn context_menu(b: &Browser, app: &WindowApp, desk: &Desk, tab: Id) -> Result<()> {
+fn context_menu(b: &Browser, app: &WindowApp, desk: &Desk<'_>, tab: Id) -> Result<()> {
     let view = b.view().unwrap();
-    let choose = |command: &str, then: &[Option<&str>]| -> Result<Vec<String>> {
-        desk.answer(Some(command));
+    // The menu, then the `count` things it did.
+    let choose = |title: &str, then: &[Option<&str>], count: usize| {
+        desk.pick(Some(title));
         for answer in then {
-            desk.answer(*answer);
+            desk.pick(*answer);
         }
         let press = "dispatchEvent(new MouseEvent('contextmenu', {cancelable: true}))";
         ask(app, view, press)?;
-        assert!(app.run_until(WAIT, || desk.asked()), "no {command}");
-        Ok(desk.heard())
+        Result::Ok(desk.made(1 + count))
     };
     let answer = |keys: &str| {
         let id = format_id(tab);
         let payload = format!(r#"{{"tabId":"{id}","text":"{keys}"}}"#);
         b.command("answerTerminal", &json::parse(&payload)?)
     };
-    assert_eq!(choose("selectAll", &[])?, ["menu paste selectAll clear"]);
+    let bare = choose("Select All", &[], 0)?;
+    assert_eq!(bare[0].1, "Paste|Select All|Clear Screen");
     let selected = "getSelection().toString().includes('took this')";
     shows(b, app, selected, "true")?;
-    let copied = choose("copy", &[])?;
-    assert_eq!(copied[0], "menu copy paste selectAll clear");
-    assert!(copied[1].starts_with("copy ") && copied[1].contains("echo took $it"));
+    let copied = choose("Copy", &[], 1)?;
+    assert_eq!(copied[0].1, "Copy|Paste|Select All|Clear Screen");
+    assert!(
+        copied[1].0 == "copy" && String::from_utf8_lossy(&copied[1].2).contains("echo took $it")
+    );
 
-    choose("paste", &[Some("echo pas''ted")])?;
+    choose("Paste", &[Some("echo pas''ted")], 0)?;
     printed(b, app, "echo pas''ted");
     answer(r"\r")?;
     printed(b, app, "\npasted");
     // Lines that a program would take one by one are asked about first.
     answer(r"echo reads; cat\r")?;
     printed(b, app, "\nreads");
-    let asked = choose("paste", &[Some("left\nout\n"), None])?;
-    assert!(asked[2].starts_with("confirm "), "{asked:?}");
-    choose("paste", &[Some("let\nin\n"), Some("")])?;
+    let asked = choose("Paste", &[Some("left\nout\n"), None], 1)?;
+    assert_eq!(asked[1].0, "confirm");
+    choose("Paste", &[Some("let\nin\n"), Some("")], 1)?;
     printed(b, app, "\nin");
     assert!(!b.terminal_text(tab).unwrap().contains("left"));
     answer(r"\u0004")?;
-    choose("clear", &[])?;
+    choose("Clear Screen", &[], 0)?;
     let cleared = || !b.terminal_text(tab).unwrap().contains("pasted");
     assert!(app.run_until(WAIT, cleared), "{:?}", b.terminal_text(tab));
     printed(b, app, "ready>");

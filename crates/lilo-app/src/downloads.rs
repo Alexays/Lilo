@@ -1,6 +1,9 @@
 //! What the user does with a download's file and its row.
 use super::{Host, Result, Value, context::Menu, tabs::message, words::say};
-use lilo_core::outside::outside;
+use lilo_core::{
+    handler::{self, tabs::format_id},
+    outside::outside,
+};
 use lilo_store::downloads::Download;
 use std::path::Path;
 
@@ -27,6 +30,20 @@ const RISKY: [&str; 16] = [
 fn risky(path: &Path) -> bool {
     let extension = path.extension().and_then(|ext| ext.to_str());
     extension.is_some_and(|ext| RISKY.contains(&ext.to_lowercase().as_str()))
+}
+
+/// Tells the user of the downloads that end.
+pub(super) fn listen() {
+    handler::on_download_end(|core, row| {
+        let done = row.state == "complete";
+        let title = say(if done {
+            "Download Complete"
+        } else {
+            "Download Failed"
+        });
+        let id = format!("download-{}-{}", format_id(core.profile_id()), row.id);
+        let _ = outside().notify(&id, &title, &row.filename, done, &[]);
+    });
 }
 
 /// A row's menu, by what the row and its file are now.

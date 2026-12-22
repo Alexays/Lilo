@@ -7,7 +7,7 @@ use super::{
     controls::Controls,
     conversations::{self, Conversations},
     diagnostics::Diagnostics,
-    filters, folder,
+    downloads, filters, folder,
     imports::Imports,
     json,
     little::Little,
@@ -174,6 +174,7 @@ impl App {
         });
         addons::listen(&app);
         tools::listen();
+        downloads::listen();
         terminal::listen(&app);
         share::listen();
         screen_time::listen();

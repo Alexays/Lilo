@@ -116,6 +116,17 @@ pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path, root: &Path) -> Result
 
     // The store has a newer one, which asks for nothing more.
     shelf.lock().unwrap().newer = true;
+    desk.set("autoUpdateExtensions", "false");
+    desk.forget("extensionsChanged");
+    desk.run("checkExtensionUpdates", "null")?;
+    desk.hears("extensionsChanged", |event| {
+        let listed = event
+            .get("updateCheck")
+            .and_then(|check| check.get("available"));
+        listed.and_then(Value::as_i64) == Some(1)
+    });
+    assert_eq!(version(b).as_deref(), Some("1.0"));
+    desk.set("autoUpdateExtensions", "true");
     desk.forget("extensionsChanged");
     desk.run("checkExtensionUpdates", "null")?;
     desk.hears("extensionsChanged", |event| {

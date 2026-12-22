@@ -48,6 +48,18 @@ test("Enter runs the chosen tab even when an engine suggestion shows as ghost te
 	expect((await sentCommands(page)).some((c) => c.action === "navigate")).toBe(false);
 });
 
+test("an engine of the user's own answers to its keyword", async ({ page }) => {
+	const world = initialWorld();
+	const mine = { id: "orchard", name: "Orchard", urlTemplate: "https://orchard.example/find?q=%s", keyword: "or" };
+	world.settings = { ...world.settings, searchEngines: JSON.stringify([mine]) };
+	const input = await openBar(page, world);
+	await input.fill("or red pears");
+	await expect(page.locator(".command-bar-result.selected")).toContainText("red pears");
+	await input.press("Enter");
+	const urls = (await sentCommands(page)).map((c) => c.payload?.url);
+	expect(urls).toContain("https://orchard.example/find?q=red%20pears");
+});
+
 test("Move Tab is a level that Escape, or Backspace in its empty field, leaves for the query it came from", async ({ page }) => {
 	const input = await openBar(page);
 	const crumb = page.locator(".command-bar-crumb");

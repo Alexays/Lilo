@@ -10,6 +10,7 @@ mod browsers;
 pub mod conversations;
 pub(crate) mod copy;
 mod downloads;
+pub use downloads::on_download_end;
 mod favicons;
 mod home;
 mod keyed;

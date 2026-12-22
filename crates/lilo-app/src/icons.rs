@@ -92,6 +92,13 @@ impl Host {
     }
 }
 
+impl super::Browser {
+    /// The file of the icon due today, empty for the package's own.
+    pub fn icon(&self) -> String {
+        self.app.icon.borrow().clone()
+    }
+}
+
 fn listed(folder: &Path) -> String {
     let mut out = String::from(r#"{"event":"appIconsLoaded","icons":["#);
     let shipped = |variant: &&&str| folder.join(format!("{variant}.png")).exists();

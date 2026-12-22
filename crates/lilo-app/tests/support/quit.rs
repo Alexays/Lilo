@@ -44,10 +44,15 @@ pub fn check(app: &Rc<WindowApp>, context: &'static Context, root: &Path) -> Res
         Ok(())
     })?;
     // The restored pages are the first to look.
-    run(&|b, _| {
+    run(&|b, desk| {
         loaded(b, app, "/two", "nothing");
         b.choose("nextSpace");
         loaded(b, app, "/office", "nothing");
+        desk.set("emptyWindowOnLaunch", "true");
+        Ok(())
+    })?;
+    run(&|b, _| {
+        assert_eq!(b.active(), None, "a tab in a window asked to be empty");
         Ok(())
     })
 }
