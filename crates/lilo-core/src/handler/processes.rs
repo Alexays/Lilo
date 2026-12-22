@@ -62,7 +62,8 @@ fn pid(state: &PageState) -> i32 {
 /// The tabs whose pages run in the process the list names `id`.
 pub fn pages(id: &str) -> Vec<(Id, ViewHandle)> {
     let wanted = id.strip_prefix("webContent-");
-    let Some(wanted) = wanted.and_then(|pid| pid.parse().ok()).filter(|&p| p > 0) else {
+    let wanted: Option<i32> = wanted.and_then(|wanted| wanted.parse().ok());
+    let Some(wanted) = wanted.filter(|&wanted| wanted > 0) else {
         return Vec::new();
     };
     let mut pages = page::views();
