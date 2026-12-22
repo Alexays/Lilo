@@ -18,7 +18,6 @@ document.querySelector('button').onclick = async () => {
 
 pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     let send = |action: &str, payload: &str| b.command(action, &json::parse(payload)?);
-    let shared = b.active().unwrap();
     let url = fixture::serve(ASKS.as_bytes())?;
     send("createTab", &format!(r#"{{"url":"{url}"}}"#))?;
     super::loaded(b, app, "/", "Call");
@@ -35,18 +34,25 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
         Ok(())
     };
 
-    // The first request of the run is number 1. An answer that comes before it is left aside.
-    click()?;
-    let choice = format!(
-        r#"{{"requestId":"1","choice":"tab","tabId":"{}"}}"#,
-        format_id(shared)
-    );
-    let shares = app.run_until(WAIT, || {
-        send("tabShare.resolve", &choice).unwrap();
-        title() == "Shares browser"
-    });
-    assert!(shares, "{}", title());
-    assert_eq!(share::shared(), [shared]);
+    // The picker opens on the likeliest tab, which Enter shares, and Escape refuses the page.
+    let picker = |code, key: &str, then: &str| -> Result<()> {
+        click()?;
+        assert!(app.run_until(WAIT, || title() == "Asked"), "{}", title());
+        let done = (0..50).any(|_| {
+            app.run_until(Duration::from_millis(300), || title() == then) || {
+                let window = b.window();
+                window.dispatch_ui_key_text(b.child(), code, key).unwrap();
+                false
+            }
+        });
+        assert!(done, "{} in place of {then}", title());
+        Ok(())
+    };
+    picker(36, "\r", "Shares browser")?;
+    let shared = share::shared();
+    let [shared] = shared[..] else {
+        panic!("{shared:?} are shared")
+    };
     let token = format!(r#"{{"token":"{}"}}"#, format_id(call));
 
     // Another tab takes its place, then it comes back, from the capsule over the tab: the page's track goes on.
@@ -69,14 +75,7 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     assert!(app.run_until(WAIT, || title() == "Ended"), "{}", title());
     assert_eq!(share::shared(), []);
 
-    // A picker closed without a choice refuses the page.
-    click()?;
-    let refused = app.run_until(WAIT, || {
-        let none = r#"{"requestId":"2","choice":"cancel"}"#;
-        send("tabShare.resolve", none).unwrap();
-        title() == "NotAllowedError"
-    });
-    assert!(refused, "{}", title());
+    picker(53, "\u{1b}", "NotAllowedError")?;
     send("closeTab", "null")?;
     Ok(())
 }
