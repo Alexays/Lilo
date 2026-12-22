@@ -74,6 +74,7 @@ pub(super) static BAR: &[Entry] = &[
             Line,
             Item("app.settings", "Settings…", &["⌘,"], Run("openSettings")),
             Line,
+            Filled("Extensions", "extensions"),
             Menu("Services", Services, &[]),
             Line,
             Item("app.hide", "Hide Lilo", &["⌘h"], Stock(MenuAction::Hide)),
@@ -388,6 +389,16 @@ pub(super) static BAR: &[Entry] = &[
         )],
     )]),
     Menu(
+        "Develop",
+        Plain,
+        &[Item(
+            "",
+            "Load Unpacked Extension…",
+            &[],
+            Run("loadUnpackedExtension"),
+        )],
+    ),
+    Menu(
         "Window",
         Window,
         &[
@@ -649,6 +660,7 @@ pub(super) fn bar(keys: &Shortcuts) -> Vec<MenuItem> {
     let mut bar = items(BAR, keys, &mut unlisted);
     if let Some(MenuItem::Submenu { items, .. }) = bar.first_mut() {
         items.append(&mut unlisted);
+        items.extend_from_slice(&keys.extensions);
     }
     bar
 }

@@ -137,6 +137,24 @@ impl Host {
                     self.sidebar_menu(&mut menu, space);
                 }
             }
+            "showExtensionContextMenu" => {
+                let id = text("id").unwrap_or_default();
+                let pick = |action| event("extensionMenuAction", &[("id", id), ("action", action)]);
+                if let Some(pinned) = payload.get("pinned") {
+                    let title = if pinned.truthy() {
+                        "Unpin from Address Bar"
+                    } else {
+                        "Pin to Address Bar"
+                    };
+                    menu.add(title, pick("togglePin"));
+                }
+                menu.add("Details", pick("details"));
+                if text("profileId").is_none() && self.has_options(id) {
+                    menu.add("Options", message("openExtensionOptions", &[("id", id)]));
+                }
+                menu.line();
+                menu.add("Remove…", pick("remove"));
+            }
             "showHistoryRowMenu" => {
                 let key = text("key").unwrap_or_default();
                 let row =
@@ -246,7 +264,7 @@ impl Host {
             .enabled(panes.unwrap_or_default() < MAX_PANES);
         }
         if web {
-            let (title, action) = if core.muted(id) {
+            let (title, action) = if core.sound(id).1 {
                 ("Unmute Tab", "unmuteTab")
             } else {
                 ("Mute Tab", "muteTab")

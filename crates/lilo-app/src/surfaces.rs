@@ -100,7 +100,7 @@ impl Host {
         Ok(())
     }
 
-    fn view_for(&self, id: Option<Id>) -> stitch_sdk::Result<Option<ViewHandle>> {
+    pub(super) fn view_for(&self, id: Option<Id>) -> stitch_sdk::Result<Option<ViewHandle>> {
         let Some(id) = id else { return Ok(None) };
         self.core().view_for(id, |space| self.view_context(space))
     }
@@ -153,7 +153,7 @@ impl Host {
         let listed = (self.core().profile_id(), private);
         let before = self.listed.replace(listed);
         if before != listed {
-            chrome::send(self.id, &self.profile().addons().list());
+            self.list_addons();
             self.downloads("requestDownloadsSnapshot", &Value::Null);
             self.permissions("getSitePermissions", &Value::Null);
             media::tell(None);

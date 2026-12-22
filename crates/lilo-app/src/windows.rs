@@ -1,6 +1,7 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
-    Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, chrome,
+    Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, addons,
+    chrome,
     diagnostics::Diagnostics,
     folder,
     imports::Imports,
@@ -32,6 +33,7 @@ pub(super) struct App {
     runtime: Weak<WindowApp>,
     pub profiles: Profiles,
     pub shortcuts: RefCell<Shortcuts>,
+    pub addons: addons::Shared,
     /// The last used comes last.
     windows: RefCell<Vec<Rc<Host>>>,
     /// Whether a window painted its interface, which work that can wait lets go first.
@@ -83,6 +85,7 @@ impl App {
             runtime: Rc::downgrade(runtime),
             profiles,
             shortcuts: RefCell::new(Shortcuts::open(settings)),
+            addons: addons::Shared::default(),
             windows: RefCell::default(),
             started: Cell::default(),
             closed: Cell::default(),
@@ -92,6 +95,7 @@ impl App {
             launch,
             imports: Imports::new(),
         });
+        addons::listen(&app);
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
@@ -171,7 +175,8 @@ impl App {
             runtime.set_menu_bar(&menus::bar(&shortcuts))?;
         }
         chrome::broadcast(&shortcuts.hints());
-        Ok(())
+        drop(shortcuts);
+        self.extension_keys()
     }
 
     /// The window the user last worked in.
@@ -274,6 +279,7 @@ impl App {
             folder: folder::Confirmation::default(),
             peek: Surface::new("peek"),
             extension: Surface::new("extension"),
+            addons: addons::Listed::default(),
             shell_open: Cell::default(),
             ready: Cell::default(),
             closed: Cell::default(),
@@ -305,6 +311,7 @@ impl App {
                 result = result.and(shown);
             }
         }
+        self.place_tabs();
         result
     }
 
@@ -429,6 +436,8 @@ impl Host {
                 if focused {
                     self.app.bring_forward(self);
                     self.recheck_imports();
+                    self.app.place_tabs();
+                    self.app.extension_keys().unwrap_or_else(Self::alert);
                 }
                 self.record();
                 notify("windowFocusChanged", "focused", focused);
