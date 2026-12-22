@@ -106,7 +106,7 @@ fn a_folder_keeps_its_id_and_stays_after_its_removal() {
     assert!(again.items[0].enabled());
     again.remove("unpacked-1").unwrap();
     assert!(path.exists());
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
