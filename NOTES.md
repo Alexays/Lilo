@@ -1,7 +1,7 @@
 # Rust window
 
 Base 3ae68da21 on feat/lilo-app. Stitch f52bbe2103 on main, no override. CARGO_TARGET_DIR=/Users/alex/Projects/lilo-build/target-lilo-app and CARGO_BUILD_JOBS=4.
-Run `make core-test` in a graphical session. Browser tests, relaunch and measurements use Window::new_offscreen except LILO_MEASURE=present. It requires a desktop window because Stitch capture uses CGWindowListCreateImage, which returned no image offscreen. Plain `make app-rs` launches the desktop app. LILO_PROFILE overrides ~/.lilo. Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
+Run `make core-test` in a graphical session. Browser tests, relaunch and measurements use Window::new_offscreen except LILO_MEASURE=present. It requires a desktop window because Stitch capture uses CGWindowListCreateImage, which returned no image offscreen. Plain `make run` launches the desktop app. LILO_PROFILE overrides ~/.lilo. Use `make core-test-headless` without a display. It checks formatting, all-target Clippy, app unit tests and the remaining workspace, skipping app integration tests and doctests.
 UI from build/chrome-ui. Match SDK revision and ICU data. Make isolates helpers by revision (3.7 GiB here) to avoid stale stitch-ipc fingerprints.
 
 Find uses Stitch change events. Verify rapid query changes (no request ID in PageState), navigation during load and localized menu titles before Nightly.
@@ -402,7 +402,7 @@ At that revision core-test passed (136 tests plus graphical journey), as did UI 
 
 ## Composited tab switches
 
-Run `make app-rs LILO_MEASURE=present`. From blue, alternate red/blue sidebar clicks at (115,96)/(115,130) pt. Capture once per click. Check visibility and color initially and at 100 ms, selection and handle after 300 ms.
+Run `make run LILO_MEASURE=present`. From blue, alternate red/blue sidebar clicks at (115,96)/(115,130) pt. Capture once per click. Check visibility and color initially and at 100 ms, selection and handle after 300 ms.
 Columns are target, requested ms, actual start and capture cost in µs, then observed color at five points. PNG encoding and composition do not measure physical presentation.
 Tests use Accessory activation, run_until and a loopback server. Production stays Regular. The journey checks animation suspension, handle reuse and the first key after tab and window restoration.
 At 12c308b4c9 a failed switch off the active desktop lacked a retained frame even after 450 ms. In three pairs 59906150d → f207be652 all 180 selections passed, incoming at 32 and 100 ms, 18/18 → 14/18 at 16 ms (actual median 24.79 → 20.59 ms).
@@ -435,7 +435,7 @@ Stitch 509a6d2f0e (−1) reproduced lost keys when stitch_page_embeds sorted two
 
 Lilo 0fdbeca1a with Stitch 8d17af1dfd → bc65830ec6 and the clipboard API migration, including upstream media and AX changes. Same Mac, three interleaved pairs with matching helpers. Median command 597.21 → 602.88 µs, CPU per animation callback 2.458 → 2.482 ms, elapsed 7.935 → 7.952 ms. Switch ranges overlap.
 Idle 16–28 s, one tab median CPU 0.16056% → 0.01668%, interrupt wakes/s 1.160 → 0.248. Twenty tabs 0.13907% → 0.00108% and 1.079 → 0.166/s. Host interrupts 14/2/25 → 8/3/0 and 0/33/13 → 12/2/1. No helper or package wakes, but new helpers consumed 0.493 ms on the first one-tab run and 1.358 ms on the first twenty-tab run. Four and 23 processes except one 22-process baseline. High variance precludes ranking energy use.
-make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. make app-rs LILO_MEASURE=present initially stalled in dyld before launch. The same process completed 30 captures, incoming 0/0/6/6/6 out of six at 0/8/16/32/100 ms. Median start at the 16 ms target was 25.22 ms. No physical display timing guarantee.
+make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. make run LILO_MEASURE=present initially stalled in dyld before launch. The same process completed 30 captures, incoming 0/0/6/6/6 out of six at 0/8/16/32/100 ms. Median start at the 16 ms target was 25.22 ms. No physical display timing guarantee.
 
 ### Held gestures across slot changes
 
@@ -444,7 +444,7 @@ One unit, 33 embed and 12 native attachment checks passed alongside formatting, 
 
 Lilo 39f2a353f with Stitch d89d27b880 → 8d17af1dfd. Same Mac, three interleaved pairs with matching helpers. Median command 570.08 → 547.46 µs, CPU per animation callback 2.381 → 2.382 ms, elapsed 7.926 → 7.966 ms. Switch ranges overlap.
 Idle 16–28 s, one tab (4 processes) median CPU 0% → 0.000345% and interrupt wakes/s 0 → 0.083. Twenty tabs (23 processes) 0.000486% → 0.000450% and 0.083/s on both. Only the host woke, with 1/0/0 → 1/0/1 interrupts for one tab and 1/1/0 on both for twenty. No measured helper CPU or package wakes.
-make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. make app-rs LILO_MEASURE=present saw incoming content 0/0/6/6/6 times out of six at 0/8/16/32/100 ms. Actual 16 ms starts had a 26.24 ms median, excluding capture time.
+make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. make run LILO_MEASURE=present saw incoming content 0/0/6/6/6 times out of six at 0/8/16/32/100 ms. Actual 16 ms starts had a 26.24 ms median, excluding capture time.
 
 ### Pointer focus between slots
 
@@ -455,7 +455,7 @@ Older standalone comparison binaries remain linked from the PSSD to ~/Library/Ca
 
 Lilo 81e68c8b7 with Stitch 8a5038794b → d89d27b880 including upstream changes. Three interleaved pairs per workload on the same busy Mac with matching helpers. Median command 588.33 → 605.63 µs, CPU per animation callback 2.364 → 2.349 ms, elapsed 7.893 → 7.802 ms. Ranges overlap.
 Idle 16–28 s, one tab (4 processes) median CPU 0.000424% → 0% and zero interrupt wakes/s on both. Twenty tabs (23 processes) 0% → 0.000607% and 0 → 0.083/s. Host interrupt counts 0/0/1 → 0/1/0 and 1/0/0 → 2/1/0 respectively. No measured helper CPU, helper wakes or package wakes.
-make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. Separate make app-rs LILO_MEASURE=present run saw incoming content 0/0/2/5/6 times out of six at 0/8/16/32/100 ms.
+make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. Separate make run LILO_MEASURE=present run saw incoming content 0/0/2/5/6 times out of six at 0/8/16/32/100 ms.
 Three further interleaved pairs, 180 captures. Both 0/18 at 0 and 8 ms, 16/18 → 17/18 at 16 ms, both 18/18 at 32 and 100 ms. Actual median capture starts 25.06 → 24.85 ms at the 16 ms target and 46.15 → 47.15 ms at 32 ms. No physical display timing guarantee.
 
 ### Explicit focus between slots
@@ -466,7 +466,7 @@ Discarded the first probe with mismatched helpers. With rebuilt helpers, all 33 
 
 Lilo 7495ddb0b, a9968d55b3 → 8a5038794b with matching helpers, including upstream changes. Three interleaved pairs on the same Mac. Median command 516.33 → 517.50 µs, CPU per animation callback 2.153 → 2.172 ms, elapsed 7.959 → 7.953 ms.
 Idle 16–28 s: one tab medians 0% CPU and 0 interrupt wakes/s on both. At 20 tabs 0 → 0.000456% CPU and 0 → 0.083 interrupt wakes/s. The new host woke once in one of three single-tab and two of three 20-tab runs. No measured helper CPU, helper wakes or package wakes.
-make core-test passed Clippy, formatting, 137 Rust tests and graphical relaunch. One make app-rs LILO_MEASURE=present run had incoming content 0/6 at 0 and 8 ms, 6/6 at 16, 32 and 100 ms. Actual 16 ms starts ranged from 16.51 to 27.47 ms, median 26.08 ms. First physical frame timing remains unknown.
+make core-test passed Clippy, formatting, 137 Rust tests and graphical relaunch. One make run LILO_MEASURE=present run had incoming content 0/6 at 0 and 8 ms, 6/6 at 16, 32 and 100 ms. Actual 16 ms starts ranged from 16.51 to 27.47 ms, median 26.08 ms. First physical frame timing remains unknown.
 
 ### Offscreen windows and switch costs
 
@@ -500,7 +500,7 @@ At 037ad64be1, 60 direct switches gave median µs 38.79 core, 0.67 handle, 532.0
 12c308b4c9 (−22 lines) indexes native views by ID and display links by Arc identity. Running retains the allocation. Reattaching the same view cannot alias an earlier link.
 11 native checks passed, including returning a retired view to a different slot, keyboard traversal, hover and AX. Both visible and hidden idle checks recorded 4 host and 0 helper wakes over 2 s.
 Three interleaved pairs on b5c6ce534f → 12c308b4c9, load 20–21. Whole 20-slot test median 206 → 193 ms, reattach test 111 → 112 ms. Includes fixture costs. No isolated speed claim.
-Lilo make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. The first launch probe timed out including build time. A standalone make app-rs retry opened a window.
+Lilo make core-test passed formatting, Clippy, 137 Rust tests and graphical relaunch. The first launch probe timed out including build time. A standalone make run retry opened a window.
 
 e4e6b9d21 / 037ad64be1 → e1b60ad68 / 12c308b4c9, same UI and driver, matching helpers, three interleaved pairs. Load 17–63. Includes upstream changes.
 - Median switch 595.54 → 631.79 µs. CPU ms/animation callback 2.343 → 2.314, wall 8.020 → 8.028. No reliable speedup.
@@ -510,7 +510,7 @@ e4e6b9d21 / 037ad64be1 → e1b60ad68 / 12c308b4c9, same UI and driver, matching 
 
 ### Direct message delivery
 
-343c8a811 / c33851cd5a → 58de697bf / 037ad64be1, same protocol as below. Includes upstream changes. Fresh make app-rs window 1280 × 800.
+343c8a811 / c33851cd5a → 58de697bf / 037ad64be1, same protocol as below. Includes upstream changes. Fresh make run window 1280 × 800.
 - Synchronous switch µs 572/592/611 → 590/631/641 (medians 592.25 → 630.75). This bypasses message delivery. Investigate before claiming a speedup.
 - CPU ms/animation callback 2.361 → 2.342, wall 8.145 → 8.001. At 16 ms requested, capture started at 25.05 → 25.27 ms, incoming 12/18 → 13/18. All 180 handle checks passed. All incoming at 32 and 100 ms.
 - Idle CPU % at 1 / 20 tabs 0.00819 / 0.00835 → 0.00781 / 0.42586. Interrupts/s 0 / 0.083 → 0 / 5.731. No package wakes. System load fell across the series.
@@ -703,7 +703,7 @@ A diagnostic recording key, focus and active element passed 10 Popup and 10 Pane
 
 ## Selection latency
 
-Run `make app-rs-compare` or `make app-rs LILO_MEASURE=selection`. Same loopback HTML, fresh profiles, size and scale. Check final selection among 20 buttons after 10 warmups and 60 synthetic clicks.
+Run `make compare-selection` or `make run LILO_MEASURE=selection`. Same loopback HTML, fresh profiles, size and scale. Check final selection among 20 buttons after 10 warmups and 60 synthetic clicks.
 Desktop baseline f2d65b659, 1004 × 784 CSS px at 2x, Chrome 159.0.8154.110. Median of three p50/p95 pairs in ms from handler entry to first then second callback. Lilo 0.4/0.5 and 11.8/15.1, Chrome 0.2/0.3 and 4.5/8.3.
 Offscreen on d2401ddba6, same dimensions and Chrome version, three interleaved pairs. Lilo 0.4/0.6 and 12.2/17.1, headless Chrome 7.6/15.4 and 23.9/32.2. Different frame clocks change the ranking. These callback times compare scheduling only, with core-test and debug helpers against a Chrome release. Physical input and display latency remain unmeasured.
 
@@ -743,7 +743,7 @@ This earlier idle series sampled seconds 2–6. Interrupt and package counters a
 
 ### Repeating the hosted view measurements
 
-Use `make app-rs LILO_MEASURE=switch` with a temporary profile. Hold build profile, helpers, UI and screen constant unless comparing SDKs. Switch verifies IDs and handles and reports the upper median ns over 60 warm commands 40 ms apart, excluding presentation.
+Use `make run LILO_MEASURE=switch` with a temporary profile. Hold build profile, helpers, UI and screen constant unless comparing SDKs. Switch verifies IDs and handles and reports the upper median ns over 60 warm commands 40 ms apart, excluding presentation.
 With `anim`, sample CPU at ready and send a newline. At anim (µs and ≥360 callbacks) sample again and send a newline. A single tab translates an 80 px square and updates its title every ten callbacks. CPU includes run_until and title reads, excludes GPU. Callbacks can share a frame.
 Modes `1` and `20` load each tab in turn. At start sample the normal event loop externally, count PIDs present at both endpoints, report membership changes and close the window.
 
@@ -928,20 +928,20 @@ Not checked on screen: the menus as macOS draws them, recording a shortcut, the 
 
 ## Packaging and updates
 
-docs/RELEASING.md lists the Makefile targets. package.rs finds what ships with Lilo: ../Resources beside the program when it holds package.json, else the source tree. Nothing else in Lilo knows it is packaged. A folder needed at run time (the interface, the DevTools front end, the shell integration) is copied by scripts/package-app-rs.sh and found by Package::resource.
-lilo-helpers holds no code: a program of a git dependency is built only when a workspace member depends on it. It is not a default member, so checks skip it. app-rs-deps could build the debug helpers the same way and drop its own 7 GB target directory.
+docs/RELEASING.md lists the Makefile targets. package.rs finds what ships with Lilo: ../Resources beside the program when it holds package.json, else the source tree. Nothing else in Lilo knows it is packaged. A folder needed at run time (the interface, the DevTools front end, the shell integration) is copied by scripts/package-app.sh and found by Package::resource.
+lilo-helpers holds no code: a program of a git dependency is built only when a workspace member depends on it. It is not a default member, so checks skip it. app-deps could build the debug helpers the same way and drop its own 7 GB target directory.
 lilo_core::update is the engine of the updater. Installed::check verifies the feed, reads the newest release this system runs, and Installed::accepts verifies the download. The format is Sparkle's: the last comment of the feed signs what precedes it, and each enclosure carries the signature of its file. A build without a feed, the Nightly, has no Installed. Deltas are ignored: they patch with Sparkle's own format.
 
 updates.rs in lilo-app has one state: idle, looking, ready, installing. It looks at launch, then as a window takes the focus an hour or more after the last look, or when asked. No timer runs. A look fetches the feed, then the image into Update.dmg in the data folder, verified in memory before it is written and again when a later run finds it. An error is told only to who asked.
 Ready shows the card, also in windows opened later. Dismissed, the update still installs as Lilo quits: the installation starts with the shutdown and the process waits for it, one minute at most. Stitch's Updater exchanges the two apps in one step, after it checked the signature, team and identifier.
-`make app-rs-update-test` runs all of it on ad hoc apps in a temporary folder, with a loopback feed and a throwaway key.
+`make update-test` runs all of it on ad hoc apps in a temporary folder, with a loopback feed and a throwaway key.
 Limits: the image is in memory while it downloads (131 MB). The Swift app's choice of automatic updates is Sparkle's, in the system defaults of fr.arouillard.lilo and nowhere in Lilo's folder, so it is not read: they start on. A Lilo left open with an update ready does not look for a newer one. An update that cannot be installed, as for a user who may not write in /Applications, stays ready.
 
 One arm64 build, ad hoc: Lilo Rust Nightly.app 293 MB, its DMG 131 MB, about 20 minutes with three jobs on a busy Mac. Lilo is 104 MB, stitch-helper 76, lilo-mcp 38, the DevTools front end 22, stitch-rtc 12, the app icons 12. The released 0.21.0, universal and on the system's WebKit, is 58 MB, its DMG 35.6 MB. The next size to win is lilo-mcp: it only relays a pipe, yet links lilo-app and with it much of the engine.
-`make app-rs-check` starts the package on a throwaway folder, home and keychain. The packaged example, in a copy of the bundle and offscreen, opens a page and DevTools and starts a shell with its integration. Lilo's own program then restores that folder, in a window shown for a few seconds: it loads the page (2.0 and 3.3 s after its start, a busy Mac), starts the shell, and lilo-mcp lists its tools. The shells start without USER, since login(1) would give them the user's real home: that wrapper is not covered.
+`make app-check` starts the package on a throwaway folder, home and keychain. The packaged example, in a copy of the bundle and offscreen, opens a page and DevTools and starts a shell with its integration. Lilo's own program then restores that folder, in a window shown for a few seconds: it loads the page (2.0 and 3.3 s after its start, a busy Mac), starts the shell, and lilo-mcp lists its tools. The shells start without USER, since login(1) would give them the user's real home: that wrapper is not covered.
 An app origin (serve_app) opens a document at / or /index.html alone, in its profile's first view, and never in an incognito profile. DevTools follows that. The pages of served.rs do not: a terminal's page ends in BlockedByClient and stays blank, though its shell runs. ProfileOptions.remote has to be on for a session that leaves this Mac, as the updater's.
-Checked besides: an appcast made by app-rs-appcast with a throwaway key, and the published one, verify with openssl over the bytes update.rs reads.
-Not checked: how the packaged app looks, DevTools from Lilo's own program, a Swift Lilo updating to this app, an update signed by a team, the published feed read by the app, the universal build, app-rs-release, release.yml.
+Checked besides: an appcast made by appcast with a throwaway key, and the published one, verify with openssl over the bytes update.rs reads.
+Not checked: how the packaged app looks, DevTools from Lilo's own program, a Swift Lilo updating to this app, an update signed by a team, the published feed read by the app, the universal build, release, release.yml.
 
 ## Sleep, archive and media
 
@@ -977,7 +977,7 @@ A page is read and driven over its own DevTools protocol (agents/pages.rs, ViewH
 An agent gets a space of its own in a profile of its own. One of the user's profiles, or a private space for isolated tabs, is asked for. No tool lists or reaches the user's private spaces.
 clients.rs edits the agents' configuration files: only the entry named after this Lilo, and never in a file it cannot parse. Tests run in a home folder of their own (Browser::import_from).
 An approval binds to the agent's name and program: the team that signed it, else its path. `lilo-mcp` names the program at the other end of its standard input (`Shell::peer`), and Lilo believes it once the process on the socket is this Lilo's own `lilo-mcp`, before and after a random challenge (`lilo/challenge`, answered by `lilo/answer`): the agent never sees either.
-Limits: the kernel only names the other end of a socket. Agents built on Node or Bun start their servers over one; one that uses pipes, or connects to Lilo itself, asks at each connection, and its access to a profile lasts for the session. A script is known by its interpreter. The agent itself answers no challenge. A recording's PNG frames are decoded by a blank page at its export, since Stitch gives no decoder. No cursor is drawn in the page. `lilo-mcp` does not start Lilo. The package does not hold it yet: the Makefile's app-rs-bundle and scripts/package-app-rs.sh have to list it beside Stitch's helpers.
+Limits: the kernel only names the other end of a socket. Agents built on Node or Bun start their servers over one; one that uses pipes, or connects to Lilo itself, asks at each connection, and its access to a profile lasts for the session. A script is known by its interpreter. The agent itself answers no challenge. A recording's PNG frames are decoded by a blank page at its export, since Stitch gives no decoder. No cursor is drawn in the page. `lilo-mcp` does not start Lilo. The package does not hold it yet: the Makefile's app-rs-bundle and scripts/package-app.sh have to list it beside Stitch's helpers.
 
 With "Stay open for agents" on, closing the last window hides it and leaves the Dock: status.rs then shows an item in the menu bar. The same item tells what keeps the machine awake: a command, a conversation's turn until it waits on the user, or another agent within 5 minutes of its last call (App::agents_at_work). It stays 1.5 s longer than its reason. It is gone the rest of the time. The journey does not enter this state, which would put the test in the Dock as it leaves.
 
@@ -1087,7 +1087,7 @@ Under Stitch the interface and the page share one window and one input path, so 
 
 ### AppleScript, Spotlight, Screen Time
 
-AppleScript: scripts.rs answers Window::on_script by the keys of Lilo/Resources/Lilo.sdef, which both apps share. The package script only swaps the class and the method the dictionary names for Stitch's. A private space, a Little window and DevTools answer no tab. A tab of a locked folder is not reachable. The dictionary has no command that runs a script in a page, as in the Swift app.
+AppleScript: scripts.rs answers Window::on_script by the keys of crates/lilo-app/resources/Lilo.sdef. A private space, a Little window and DevTools answer no tab. A tab of a locked folder is not reachable. The dictionary has no command that runs a script in a page, as in the Swift app.
 Spotlight: spotlight.rs sends the links of `bookmarks.urls`, the store extensions write to, as the Swift app does. The bookmarked tabs of the sidebar are in neither. A change waits a second, then sends only its difference from the profile's `spotlight` file, written once the system confirmed. Nothing tells that the system lost its index, so the first look of a week clears the group and sends it all. The groups have the Swift app's names, so that look also removes its entries. A chosen result comes back through on_open_urls. With 2,000 bookmarks (174 kB) a look that finds nothing new takes 1.8 ms of the main loop and one that finds a new link 6.5 ms, file included (medians of 21 runs of an unoptimized build on a busy M4 Pro). The system's own indexing was not measured, since tests never reach the real index.
 Two data folders under the same bundle share the group of a profile with the same id, as a throwaway folder would.
 Screen Time: Host::tell_screen_time tells the page of each pane as panes mount, as an address changes and as an agent takes or leaves a tab. A private space and an agent's tab pass `private`: the limits hold and nothing is recorded, as in the Swift app. A covered page has its media paused. Peek, glances and Little windows are not told, as in the Swift app. Media that starts after the cover is not silenced. Run from the source tree, lilo-app tells nothing, so no test reaches the user's record.
@@ -1164,30 +1164,6 @@ The offscreen probe checks the chrome message contract. Verify the actual drawer
 The open page missed live:prompt at 7974bf8906 and receives it without reloading on 24cfb3e726. ProfileHandle::update_permission passed profile and port isolation. Stitch validation stopped on the previously recorded Canvas differences.
 The old SQLite table now imports directly into Settings. A fixture verifies case normalization, exact timestamps and preservation of existing decisions. Verify active device shutdown on revocation separately from PermissionStatus changes.
 
-## Rust and Swift apps compared
-
-scripts/compare_apps.swift measures builds of Lilo from outside, the same way for each, and prints the median and the lowest and highest pass:
-
-    swift -O scripts/compare_apps.swift rust=<path>.app swift=<path>.app [--passes 5] [--switches 20] [--settle 30] [--idle 60]
-
-Folder: each app makes its own by the same steps, as the released Swift app keeps SQLite databases that lilo-app does not import (nothing in lilo-app calls legacy.moveIn: such a folder opens on the welcome screen, with a new profile). Onboarding is done, the content blocker off so that nothing is downloaded, and the conservative sleep preset keeps 20 tabs awake in both. The app then opens 20 local pages and quits, uncounted. Every pass starts from a copy of that folder. The apps take turns and their order alternates. The pages come from a server in the script, each on a site of its own (page0.localhost, page1.localhost and so on) and in a plain color of its own.
-
-What is on screen is read from the frames macOS says it displayed (ScreenCaptureKit, at the display's rate, a quarter of the size), over a plain backdrop, each with the time it was displayed:
-
-- Start to first drawn window: from the request to open the app (NSWorkspace, as the Dock does) to the first frame where something covers a further 8 % of the backdrop. The window may still be empty.
-- Start to first page shown: from the same request to the first frame where the color of the restored tab's page covers over 15 %.
-- Tab switch to drawn: from the key press (Option-Command-Right or Left, sent to the app) to the first frame with the other page's color. Median of the pass's switches between two loaded tabs.
-- Memory with 20 loaded tabs: 19 more pages are opened as links from another app, each waited for on screen. After the settle time, the physical footprint (the figure of Activity Monitor) summed over the app, its descendants and the processes macOS says it is responsible for, which is how WebKit's are found. Each page keeps a request to the server open, so the script counts the pages still loaded at that moment and prints it: under 20, the memory is not that of 20 tabs. Tabs restored but not loaded are in the folder of both apps.
-- Idle CPU: user and system time of those same processes over the idle time, as a share of one core. The recording is stopped. A process that starts and ends within it is missed, and what WindowServer does for the app is not counted.
-
-Needs: an unlocked screen nobody uses, Screen Recording, and for the tab switches Accessibility, both allowed for the app that runs the script. Without Accessibility the switches are left out, and said so. It refuses apps in an Applications folder, the bundle ids of Lilo and Lilo Nightly, and an app already running. Neither app touches the keychain: the folder holds a made-up stitch-cookie-key, which lilo-app reads as the Swift app does.
-
-Apps to give it, each with a bundle id of its own:
-
-- Rust: make app-rs-nightly.
-- Swift, as released: Lilo.app copied out of the release's DMG, then with plutil -replace a CFBundleIdentifier of its own and SUEnableAutomaticChecks and SUAutomaticallyUpdate off, then codesign -f -s -. 0.21.0 is the last one on SQLite and WebKit alone.
-- Swift, from this tree: make vt-build stitch-build devtools-frontend, then scripts/bench_startup.sh --build-only, which writes .derived.noindex/bench/Build/Products/Release/Lilo.app with the id fr.arouillard.lilo.bench. Its engine library alone takes about 14 GB.
-
 ## Verification
 - 85ca7c6af (+40) and a2f6d3263 (−2) initially missed all events. Register the probe at document start (618f1b52a, −3). Without the route only the control event arrived. The test attaches a capture page at shutdown before and after relaunch. Only the current default profile is available. Count confirmed session extensions in constant time by excluding the only possible outstanding load at the tail (2277806c9, +24). At f212a027e (−1) make core-test passed 142 tests and the offscreen journey (two loaded, zero after relaunch), before directory restoration.
 
@@ -1200,7 +1176,7 @@ Apps to give it, each with a bundle id of its own:
 - Use dedicated private app views (a58914f84a) for internal navigation. Never trust a displayed URL.
 - Intermittent Settings timeout at visibility/address.rs:45 on a619c69d1 and 46f12a3b16 over 9fe0d61a8f. Reruns passed.
 - Manual focus remains necessary for popup and panel typing. Close Tab restores focus. A frozen zoomed tab resumed on the same handle after duplicate resizes.
-- UI lint, 703 tests and three Process Manager cases passed at faf57f550. Full make validate regenerates excluded extension outputs and builds Swift.
+- UI lint, 703 tests and three Process Manager cases passed at faf57f550.
 - Chrome narrowSidebar:41 intermittently moved Agents offscreen. The isolated retry passed. The headless shell timeout also reproduced on 3ae68da21.
 
 ### Regression coverage
