@@ -31,7 +31,7 @@ pub fn ask(app: &WindowApp, view: ViewHandle, script: &str) -> Result<String> {
     Ok(answer.ok_or("the page does not answer")??)
 }
 
-fn answers(app: &WindowApp, view: ViewHandle, script: &str, expected: &str) -> Result<()> {
+pub fn answers(app: &WindowApp, view: ViewHandle, script: &str, expected: &str) -> Result<()> {
     let mut last = String::new();
     for _ in 0..50 {
         last = ask(app, view, script)?;

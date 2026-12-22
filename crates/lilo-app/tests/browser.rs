@@ -30,7 +30,7 @@ fn main() -> Result<()> {
     }
     let dir = support::fixture::profile(&root);
     let context: &Context = Box::leak(Box::new(Context::new()?));
-    let (app, b) = support::fixture::open(context, &dir, Window::new_offscreen)?;
+    let (app, b) = support::fixture::open(context, &dir, support::fixture::offscreen)?;
     let again = Browser::open(&app, context, &root, Window::new_offscreen, |_| {
         panic!("a second Lilo opened the folder")
     });
@@ -72,6 +72,18 @@ fn main() -> Result<()> {
     }
     if runs("tools") {
         support::tools::exercise(&b, &app)?;
+    }
+    if runs("captures") {
+        support::captures::exercise(&b, &app, &root)?;
+    }
+    if runs("files") {
+        support::files::exercise(&b, &app, &root)?;
+    }
+    if runs("guard") {
+        support::guard::exercise(&b, &app, &root)?;
+    }
+    if runs("devtools") {
+        support::devtools::exercise(&b, &app)?;
     }
     if runs("onboarding") {
         support::onboarding::exercise(&b, &app, &root)?;
