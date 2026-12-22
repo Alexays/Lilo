@@ -70,8 +70,11 @@ PLIST="$APP/Contents/Info.plist"
 sed -e "s|\$(LILO_APP_NAME)|$NAME|; s|\$(PRODUCT_BUNDLE_IDENTIFIER)|$ID|; s|\$(MARKETING_VERSION)|$VERSION|" \
     -e "s|\$(CURRENT_PROJECT_VERSION)|$BUILD|; s|\$(STITCH_COMMIT)|$STITCH_COMMIT|; s|\$(SPARKLE_PUBLIC_ED_KEY)|$KEY|" \
     Lilo/Info.plist > "$PLIST"
-# What only the Swift app has: its classes, AppleScript, Handoff and Sparkle.
-for key in LSUIElement NSPrincipalClass NSAppleScriptEnabled OSAScriptingDefinition NSUserActivityTypes SUFeedURL \
+# AppleScript's dictionary, with Stitch's class and method in place of the Swift app's.
+sed -e 's/LiloScriptTab/StitchScriptItem/; s/handle[A-Za-z]*ScriptCommand:/runScriptCommand:/' \
+    Lilo/Resources/Lilo.sdef > "$RESOURCES/Lilo.sdef"
+# What only the Swift app has: its classes, Handoff and Sparkle.
+for key in LSUIElement NSPrincipalClass NSUserActivityTypes SUFeedURL \
     SUAutomaticallyUpdate SUEnableAutomaticChecks SUScheduledCheckInterval SUVerifyUpdateBeforeExtraction; do
     plutil -remove "$key" "$PLIST"
 done
