@@ -48,7 +48,7 @@ async function until(what, done) {
   }
 }
 
-/** The tools `lilo-mcp` of `at` lists, or null when Lilo does not answer it. */
+/** The tools `lilo-mcp` of `at` lists: none when Lilo does not answer it. */
 async function tools(at, data) {
   const child = spawn(join(at, "Contents/MacOS/lilo-mcp"), { env: env(data), stdio: ["pipe", "pipe", "inherit"] });
   const say = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -57,11 +57,11 @@ async function tools(at, data) {
   try {
     for await (const line of createInterface({ input: child.stdout })) {
       const { id, error, result } = JSON.parse(line);
-      if (error) return null;
+      if (error) return [];
       if (id === 1) say({ id: 2, method: "tools/list" });
       if (id === 2) return result.tools;
     }
-    return null;
+    return [];
   } finally {
     child.kill();
   }
@@ -108,7 +108,7 @@ try {
   await until("Lilo did not start its terminal", () => fs.existsSync(join(home, "shells")));
   assert.deepEqual(new Set(shells()), new Set([integration(app)]));
   let listed;
-  await until("lilo-mcp has no answer", async () => (listed = await tools(app, "own")));
+  await until("lilo-mcp has no answer", async () => (listed = await tools(app, "own")).length);
   assert.ok(listed.some((tool) => tool.name === "tabs_create_mcp"));
   assert.equal(lilo.exitCode, null);
   console.log(`packaged: its shell has the integration, and lilo-mcp lists ${listed.length} tools`);
