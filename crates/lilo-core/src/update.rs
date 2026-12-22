@@ -76,7 +76,7 @@ impl Installed {
 }
 
 impl Release {
-    /// `None` for an item of another channel, for a later system, or without a whole download.
+    /// `None` for an item of another channel, for a later system or another processor, or without a whole download.
     fn read(item: &str, system: &str) -> Option<Self> {
         let item = item.split("</item>").next()?;
         let text = |name: &str| {
@@ -90,6 +90,8 @@ impl Release {
         if text("sparkle:channel").is_some()
             || text("sparkle:minimumSystemVersion")
                 .is_some_and(|least| numbers(least) > numbers(system))
+            || text("sparkle:hardwareRequirements") == Some("arm64")
+                && std::env::consts::ARCH != "aarch64"
         {
             return None;
         }
@@ -228,6 +230,11 @@ mod tests {
         assert_eq!(offered(7, "25.6"), None);
         assert_eq!(offered(9, "26.9"), None);
         assert_eq!(offered(12, "27.0"), None);
+        let arm = "<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>";
+        let feed = self::feed(&item(8, "26.0", arm, b"eight"));
+        let found = installed(7).check(feed.as_bytes(), "26.0", verify);
+        let runs = std::env::consts::ARCH == "aarch64";
+        assert_eq!(found.unwrap().is_some(), runs);
     }
 
     #[test]
