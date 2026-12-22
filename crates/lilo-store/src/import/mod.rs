@@ -6,9 +6,12 @@
 //! kind that fails is in `errors` as `[cause, message]`, the cause `locked`, `access` or `other`, and never stops the
 //! others.
 
+pub mod arc;
 pub mod chromium;
 pub mod firefox;
 pub mod safari;
+pub mod scan;
+pub mod session;
 
 use std::collections::HashSet;
 use std::io;
@@ -31,6 +34,10 @@ pub struct Bookmark {
     pub title: String,
     pub url: Option<String>,
     pub children: Vec<Self>,
+    /// A folder's `#rrggbb`.
+    pub color: Option<String>,
+    /// Set on a split view, whose children are its panes: the `vertical` of its layout.
+    pub split: Option<bool>,
 }
 
 impl Bookmark {
@@ -38,15 +45,15 @@ impl Bookmark {
         Self {
             title: title.to_owned(),
             url: Some(url.to_owned()),
-            children: Vec::new(),
+            ..Self::default()
         }
     }
 
     fn folder(title: &str, children: Vec<Self>) -> Self {
         Self {
             title: title.to_owned(),
-            url: None,
             children,
+            ..Self::default()
         }
     }
 }
@@ -298,7 +305,7 @@ impl Reply {
 }
 
 /// What the import summary shows of a failure.
-fn cause(error: &io::Error) -> &'static str {
+pub fn cause(error: &io::Error) -> &'static str {
     match error.kind() {
         io::ErrorKind::ResourceBusy => "locked",
         io::ErrorKind::PermissionDenied => "access",
@@ -320,6 +327,17 @@ fn bookmarks(out: &mut Vec<u8>, items: &[Bookmark]) {
         } else {
             out.extend_from_slice(b",\"children\":");
             bookmarks(out, &item.children);
+            if let Some(color) = &item.color {
+                out.extend_from_slice(b",\"color\":");
+                json::string(out, color);
+            }
+            if let Some(vertical) = item.split {
+                out.extend_from_slice(if vertical {
+                    b",\"split\":true"
+                } else {
+                    b",\"split\":false"
+                });
+            }
         }
         out.push(b'}');
     }
@@ -409,9 +427,11 @@ fn hosts(payload: &Value<'_>) -> HashSet<String> {
         .collect()
 }
 
-/// Runs a reader: `chromium`, `firefox` or `safari`, or `chromium.favicons` or `firefox.favicons`.
+/// Runs a reader: `arc` (a profile's part of the sidebar in `dir`, as `{"profile", "profiles"}` say), `chromium`,
+/// `firefox` or `safari`, or `chromium.favicons` or `firefox.favicons`.
 pub fn run(action: &str, payload: &Value<'_>, out: &mut Vec<u8>) -> io::Result<()> {
     match action {
+        "arc" => out.extend_from_slice(&arc::read(payload)),
         "chromium" => out.extend_from_slice(&chromium::read(&Request::new(payload))),
         "firefox" => out.extend_from_slice(&firefox::read(&Request::new(payload))),
         "safari" => out.extend_from_slice(&safari::read(

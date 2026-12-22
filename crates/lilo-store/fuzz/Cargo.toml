@@ -36,3 +36,17 @@ path = "fuzz_targets/safari.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "arc"
+path = "fuzz_targets/arc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session"
+path = "fuzz_targets/session.rs"
+test = false
+doc = false
+bench = false
