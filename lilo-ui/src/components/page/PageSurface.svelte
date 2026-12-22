@@ -30,7 +30,7 @@
       style:width={pane && `${pane.width * 100}%`}
       style:height={pane && `${pane.height * 100}%`}
     >
-      <!-- Beside the page, never over it: the host draws the agent's cursor only on a page nothing covers. -->
+      <!-- Beside the page, never over it: the host copies a page anything covers, at each of its frames. -->
       {#if driver}<div class="driver">{t("tabItem.controlledBy", { name: driver })}</div>{/if}
       <stitch-surface name={i ? `pane${i}` : "page"} role={tab?.url ? "document" : undefined}
         aria-label={tab?.url ? tab.customTitle || tabDisplayTitle(tab.title) : undefined}

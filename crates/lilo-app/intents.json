@@ -1,4 +1,5 @@
 {
+  "module": "Lilo",
   "lists": [{ "id": "space", "type": "SpaceEntity", "title": "Space" }],
   "actions": [
     {
