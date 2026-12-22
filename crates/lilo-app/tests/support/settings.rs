@@ -7,6 +7,11 @@ use super::{
 use std::time::Duration;
 use stitch_sdk::Context;
 
+/// Has the scheme it shows for a title, kept up to date.
+const SCHEME: &str = "<!doctype html><title></title><script>
+const dark = matchMedia('(prefers-color-scheme: dark)');
+(dark.onchange = () => document.title = dark.matches ? 'dark' : 'light')()</script>";
+
 /// Tells in its title how a sound, which holds only silence, starts without a gesture.
 const SOUND: &str = "<!doctype html><title>Sound</title><script>
 new Audio('/silence.wav').play().then(() => document.title = 'plays', e => document.title = e.name);</script>";
@@ -51,6 +56,7 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
             );
             Some(("text/html", page.into()))
         }
+        "/scheme" => Some(("text/html", SCHEME.into())),
         "/text" => Some(("text/html", TEXT.into())),
         _ => None,
     })?;
@@ -94,6 +100,15 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
         &format!(r#"{{"requestId":"{id}","granted":false,"remember":false}}"#),
     )?;
     super::loaded(b, app, "/place", "refused 1");
+    desk.run("closeTab", "null")?;
+
+    desk.run("createTab", &format!(r#"{{"url":"{url}scheme"}}"#))?;
+    for theme in ["dark", "light", "dark", "system"] {
+        desk.set("theme", theme);
+        if theme != "system" {
+            super::loaded(b, app, "/scheme", theme);
+        }
+    }
     desk.run("closeTab", "null")?;
 
     open("gpc", "true true")?;

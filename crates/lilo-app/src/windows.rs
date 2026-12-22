@@ -179,6 +179,7 @@ impl App {
         share::listen();
         screen_time::listen();
         app.listen(runtime)?;
+        app.show_theme();
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
             saved.push((number, window.clone()));

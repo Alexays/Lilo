@@ -326,6 +326,7 @@ impl Host {
             let meetings = setting && key == Some(meetings::ENABLED);
             let guards = setting && key == Some("folderAutoLockMinutes");
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
+            let theme = setting && key == Some("theme");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
                 if shared {
@@ -365,6 +366,9 @@ impl Host {
                 self.app.follow_devices();
             }
             if meetings {
+            if theme {
+                self.app.show_theme();
+            }
                 self.app.follow_meetings(true);
             }
             if guards {

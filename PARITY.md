@@ -544,7 +544,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | terminalPreventSleep | done | crates/lilo-app/tests/support/choices.rs |
 | terminalScrollbackMB | done | crates/lilo-app/tests/support/choices.rs |
 | terminalTheme | done | crates/lilo-app/tests/support/terminals.rs |
-| theme | untested | not applied: only the pickers read it, and the app follows the system until Stitch has `WindowApp::set_appearance(Option<dark>)` |
+| theme | done | crates/lilo-app/tests/support/settings.rs |
 
 ## Shortcuts
 
