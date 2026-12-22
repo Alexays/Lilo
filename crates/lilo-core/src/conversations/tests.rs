@@ -352,3 +352,34 @@ fn only_a_plain_web_page_is_asked_to_open() {
         assert!(!page(url), "{url}");
     }
 }
+
+#[test]
+fn the_user_s_prompt_takes_the_place_of_the_agent_s_unless_it_keeps_its_own() {
+    for (kind, text, wanted) in [
+        ("lilo", Some("Speak of orchards."), "Speak of orchards."),
+        ("lilo", None, DEFAULTS[1].1.lines().next().unwrap()),
+        ("agent", Some("Speak of orchards."), ""),
+    ] {
+        let rig = Rig::new(
+            r#"
+*'"protocolVersion":2'*) refuse -32602 "unknown fields";;
+*'"method":"initialize"'*) answer '{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"systemPrompt":{"mode":{"override":{}}}}}}';;
+*'"method":"session/new"'*) answer '{"sessionId":"s1"}';;
+*'"method":"session/prompt"'*) answer '{"stopReason":"end_turn"}';;
+"#,
+        );
+        rig.host.settings.set("agentSystemPrompt", Some(kind));
+        rig.host.settings.set("agentSystemPromptText", text);
+        rig.prompt("Hello");
+        rig.done();
+        let heard = fs::read_to_string(rig.folder.0.join("heard")).unwrap();
+        let new = heard.lines().find(|line| line.contains("session/new"));
+        let new = value::read(new.unwrap().as_bytes()).unwrap();
+        let prompt = new
+            .get("params")
+            .and_then(|params| params.get("systemPrompt"));
+        let said = prompt.map(value::text).unwrap_or_default();
+        assert_eq!(!wanted.is_empty(), !said.is_empty(), "{kind} {said}");
+        assert!(said.contains(wanted), "{said}");
+    }
+}

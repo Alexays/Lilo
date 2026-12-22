@@ -2,6 +2,7 @@ pub mod access;
 pub mod addons;
 pub mod agents;
 pub mod captures;
+pub mod choices;
 pub mod control;
 pub mod desk;
 pub mod devtools;

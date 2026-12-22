@@ -33,6 +33,13 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     desk.set("downloadsFolder", folder.to_str().unwrap());
     desk.open(&fixture::serve(PAGE.as_bytes())?, "Colors")?;
     let view = b.view().unwrap();
+    // The page starts as large as the window, until the interface gives it its place.
+    let whole = b.window().content_size().0 * b.window().backing_scale();
+    let placed = || {
+        view.device_size()
+            .is_ok_and(|size| f64::from(size.0) < whole)
+    };
+    assert!(app.run_until(WAIT, placed), "no place for the page");
     let (width, height) = view.device_size()?;
 
     // Each is on the clipboard and on a card, under a name of its own.

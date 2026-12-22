@@ -125,11 +125,15 @@ fn main() -> Result<()> {
     if runs("settings") {
         support::settings::exercise(&b, &app)?;
     }
+    if runs("choices") {
+        support::choices::exercise(&b, &app, &root)?;
+    }
     if let Some(step) = step {
         drop(b);
         if step == "quit" {
             support::quit::check(&app, context, &root)?;
         }
+        stitch_sdk::wait_for_profile_writes();
         return Ok(std::fs::remove_dir_all(root)?);
     }
     restore::relaunch(b, &app, &url, &dir)?;

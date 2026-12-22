@@ -184,6 +184,13 @@ impl App {
     }
 }
 
+impl super::Browser {
+    /// Whether every app gives Lilo the keys that open a Little window.
+    pub fn hears_anywhere(&self) -> bool {
+        self.app.hot_key.borrow().is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

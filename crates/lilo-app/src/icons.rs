@@ -106,6 +106,13 @@ impl Host {
     }
 }
 
+impl super::Browser {
+    /// The file of the icon due today, empty for the package's own.
+    pub fn icon(&self) -> String {
+        self.app.icon.borrow().clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
