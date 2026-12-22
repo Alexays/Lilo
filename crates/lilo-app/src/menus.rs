@@ -798,7 +798,22 @@ fn push(
     }));
 }
 
-/// `entries` as items. The shortcuts of filled menus go to `unlisted`, as hidden items.
+/// Keeps the shortcuts of `items` alone, as hidden items.
+fn hide(items: Vec<MenuItem>, unlisted: &mut Vec<MenuItem>) {
+    for mut item in items {
+        if let MenuItem::Item {
+            shortcut: Some(_),
+            hidden,
+            ..
+        } = &mut item
+        {
+            *hidden = true;
+            unlisted.push(item);
+        }
+    }
+}
+
+/// `entries` as items. The shortcuts of filled and hidden menus go to `unlisted`, as hidden items.
 pub(super) fn items(
     entries: &[Entry],
     keys: &Shortcuts,
@@ -828,6 +843,15 @@ pub(super) fn items(
                 }
             }
             Line => out.push(MenuItem::Separator),
+            // Its shortcuts work either way.
+            Menu("Develop", _, entries)
+                if keys
+                    .settings
+                    .get("showDevelopMenu", |on| on == Some("false")) =>
+            {
+                let entries = items(entries, keys, unlisted);
+                hide(entries, unlisted);
+            }
             Menu(title, role, entries) => out.push(MenuItem::Submenu {
                 title: say(title),
                 role: *role,
@@ -843,29 +867,9 @@ pub(super) fn items(
             Filled(title, id) => {
                 if *id == "spaces" {
                     let known = [SPACES[0], &[SPACE_DIGITS], SPACES[1]];
-                    for item in known
-                        .iter()
-                        .flat_map(|entries| items(entries, keys, &mut Vec::new()))
-                    {
-                        if let MenuItem::Item {
-                            title,
-                            action,
-                            shortcut: shortcut @ Some(_),
-                            ..
-                        } = item
-                        {
-                            unlisted.push(MenuItem::Item {
-                                title,
-                                action,
-                                shortcut,
-                                enabled: true,
-                                checked: false,
-                                hidden: true,
-                                icon: None,
-                                tooltip: None,
-                                alternate: false,
-                            });
-                        }
+                    for entries in known {
+                        let known = items(entries, keys, &mut Vec::new());
+                        hide(known, unlisted);
                     }
                 }
                 out.push(MenuItem::Filled {

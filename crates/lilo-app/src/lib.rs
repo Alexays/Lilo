@@ -289,7 +289,7 @@ impl Host {
             let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
             let restyles = action == "updateSpace"
                 || setting && key.is_some_and(|key| key.starts_with("terminal"));
-            let locale = setting && key == Some("locale");
+            let menus = setting && matches!(key, Some("locale" | "showDevelopMenu"));
             let lists = setting && key.is_some_and(|key| filters::CHOICES.contains(&key));
             let rules = setting && key.is_some_and(|key| filters::RULES.contains(&key));
             let agents = setting && key == Some("agentControlEnabled");
@@ -325,7 +325,7 @@ impl Host {
             if talks {
                 self.app.follow_conversations();
             }
-            if locale {
+            if menus {
                 self.app.refresh_menus().unwrap_or_else(Self::alert);
             }
             if hot_key {

@@ -184,3 +184,37 @@ fn the_help_menu_records_a_performance_session() {
     assert_eq!(title.as_deref(), Some("Record Performance Session"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_hidden_develop_menu_keeps_its_shortcuts() {
+    let (dir, shortcuts) = open("develop");
+    let shown = |on: &str| {
+        shortcuts.settings.set("showDevelopMenu", Some(on));
+        let bar = bar(&shortcuts);
+        let title = say("Develop");
+        let listed = bar
+            .iter()
+            .any(|item| matches!(item, MenuItem::Submenu { title: named, .. } if *named == title));
+        let mut keys = Vec::new();
+        walk(&bar, &mut |item| {
+            if let MenuItem::Item {
+                action: MenuAction::Command(command),
+                shortcut: Some(_),
+                hidden,
+                ..
+            } = item
+                && ["showInspector", "viewPageSource"].contains(&command.as_str())
+            {
+                keys.push((command.clone(), *hidden));
+            }
+        });
+        keys.sort_unstable();
+        (listed, keys)
+    };
+    let keys =
+        |hidden| ["showInspector", "viewPageSource"].map(|command| (command.to_owned(), hidden));
+    assert_eq!(shown("true"), (true, keys(false).to_vec()));
+    assert_eq!(shown("false"), (false, keys(true).to_vec()));
+    assert_eq!(shown("true"), (true, keys(false).to_vec()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
