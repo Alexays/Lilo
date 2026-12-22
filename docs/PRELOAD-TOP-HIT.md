@@ -18,13 +18,11 @@ hides it: the time between the top hit becoming clear and Return is spent loadin
 1. The command bar store (`lilo-ui/src/stores/commandBar.svelte.ts`) checks the top row after each
    result update and posts `preloadTopHit { url }` when it changes, `url: ""` to drop it. Closing
    the bar drops it too, after the `navigate` that Return sent.
-2. `SearchBridgeHandler` hands it to `TabManager.preloadTopHit`, which makes a Stitch page in the
-   tab's session (`StitchTabHost.makeView`) and loads the URL. The page has no handlers and no
-   place in the window: the tab, the sidebar, history and the address bar see nothing of it.
-3. Return sends the usual `navigate`. `TabManager.load(_:inTab:)` sees a preload for that URL and
-   that tab, and `StitchTabHost.adopt` makes it the tab's page in place of the blank one. The
-   window binds it and reads its state once, so the tab state, the zoom and the history visit are
-   what a normal load would have left.
+2. `crates/lilo-app/src/pages.rs` makes a page in the tab's session and loads the URL. The page has
+   no place in the window: the tab, the sidebar, history and the address bar see nothing of it.
+3. Return sends the usual `navigate`. When a page is ready for that URL and that tab, it becomes the
+   tab's page in place of the blank one, so the tab state, the zoom and the history visit are what
+   a normal load would have left.
 
 ## Decisions
 
@@ -36,7 +34,7 @@ hides it: the time between the top hit becoming clear and Return is spent loadin
 - **One at a time.** A new top hit tears the previous preload down before starting; the same top
   hit asked again is a no-op.
 - **Cancellation.** The top hit changing to a row the rule rejects, the bar closing, and the target
-  tab being discarded all drop the preload. Low Power Mode or a hot Mac never starts one.
+  tab being discarded all drop the preload.
 - **Blank tabs only.** A swapped-in page brings its own back list, so a tab already showing a
   page would lose its history. For such a tab Lilo only warms the connection to the top hit
   (the session's preconnect), which costs nothing visible.
@@ -50,7 +48,7 @@ hides it: the time between the top hit becoming clear and Return is spent loadin
   session, as Chrome runs them in a prerendered page. Until Return the page is no extension tab:
   extensions see no `webNavigation` event for that load. Once swapped in, the tab keeps
   its id, so there is no `onTabReplaced`, and `tabs.onUpdated` reports its URL, title and status.
-  `COMPATIBILITY.md` lists the difference.
+  That differs from Chrome.
 - **A failed preload** (offline, refused) is not swapped in: Return loads the URL in the tab, which
   shows the error page as usual.
 - **JavaScript blocked for the site** by an extension's content setting: no preload, since that
@@ -61,30 +59,6 @@ hides it: the time between the top hit becoming clear and Return is spent loadin
 One extra page, in its own helper process, for as long as the bar is open with a confident
 top hit: for a heavy site a few hundred MB and its CPU while it loads, and the page's bytes when the
 guess is wrong. A preload never outlives the bar, and nothing runs when the setting is off.
-
-## Benchmark
-
-`make preload-bench` (`LiloTests/Tabs/TopHitPreloadBenchmarkTests.swift`) serves a page from
-localhost the way the signed-in home page above loads (750 KB of head in 100 ms, a 1.3 s pause,
-1.6 MB of body), then measures Return to the first frame showing the feed, through the same bridge
-messages the command bar sends. The lead is the time the preload gets before Return: what typing
-leaves after the top hit turns confident and the 100 ms search debounce, at 180 ms a keystroke.
-The table was measured with a WebKit page; the benchmark now measures the Stitch one.
-
-| Run (median of 7) | Return to first paint | Return to LCP |
-|---|---|---|
-| No preload | 1450 ms | 1437 ms |
-| Lead 150 ms (fast "yo" + Return) | 1300 ms | 1288 ms |
-| Lead 440 ms ("y", then "ou" + Return) | 999 ms | 991 ms |
-| Lead 980 ms ("yo", then "utube" + Return) | 460 ms | 450 ms |
-| Lead 2000 ms (a pause before Return) | 24 ms | not reported |
-
-WebKit reports no largest contentful paint for a page that loaded entirely while hidden, as the
-spec asks; the first-paint column is the frame showing the feed, measured in the page.
-
-A real signed-in page cannot run in a test without the user's cookies, so the numbers come from the
-reproduction. The gain is the lead, capped by the server's time: once the preload has the whole
-page, Return costs only the swap and a frame.
 
 ## Not done
 
