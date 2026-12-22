@@ -1,4 +1,4 @@
-//! The app: the open windows, the profiles they and which of them has a tab on screen.
+//! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
     Cell, ChildId, Context, Host, Id, Package, Path, Rc, RefCell, Result, ScriptedPage, Surface,
     Value, Window, WindowApp, addons, chrome,
@@ -54,6 +54,8 @@ pub(super) struct App {
     pub imports: Imports,
     pub devtools: RefCell<Vec<tools::DevTools>>,
     pub terminals: Terminals,
+    /// The tabs that run out of sight for the page that shares them.
+    pub sharing: RefCell<Vec<Id>>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -112,10 +114,12 @@ impl App {
             imports: Imports::new(),
             devtools: RefCell::default(),
             terminals: Terminals::default(),
+            sharing: RefCell::default(),
         });
         addons::listen(&app);
         tools::listen();
         terminal::listen(&app);
+        share::listen();
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {

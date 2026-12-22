@@ -20,6 +20,7 @@ mod processes;
 mod profiles;
 mod saved;
 mod served;
+mod share;
 mod shortcuts;
 mod sleep;
 mod spaces;
@@ -566,6 +567,7 @@ impl Host {
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
             _ if self.terminal_action(action, payload)? => {}
+            _ if self.share_action(action, payload)? => {}
             _ if self.addon_action(action, payload)? => {}
             _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}

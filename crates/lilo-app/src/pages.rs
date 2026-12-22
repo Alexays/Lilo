@@ -159,7 +159,11 @@ impl Host {
     }
 
     /// What `view` does while no surface shows it.
-    fn set_visibility(&self, view: ViewHandle, visibility: ViewVisibility) -> Result<()> {
+    pub(super) fn set_visibility(
+        &self,
+        view: ViewHandle,
+        visibility: ViewVisibility,
+    ) -> Result<()> {
         let (_, mut state) = self.view_context(None)?;
         state.visibility = visibility;
         state.requests.permission = true;
