@@ -8,7 +8,6 @@ pub mod app;
 mod bookmarks;
 mod browsers;
 pub mod conversations;
-pub(crate) mod copy;
 mod downloads;
 pub use downloads::{Change, Conflict, Hooks, Wish, on_downloads};
 mod favicons;
@@ -286,28 +285,6 @@ fn imported(page: &Value<'_>) -> Option<ImportedPage> {
             .filter_map(|visit| Some((number(visit.get("time"))?, opened_from(visit))))
             .collect(),
     })
-}
-
-/// Runs a reader of another browser's files: its reply, or `{"error"}`.
-pub fn import(message: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let result = json::parse(message)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-        .and_then(|message| {
-            let action = text(&message, "action").unwrap_or_default();
-            let payload = message.get("payload").unwrap_or(&Value::Null);
-            if action.starts_with("lilo.") {
-                return copy::run(action, payload, &mut out);
-            }
-            lilo_store::import::run(action, payload, &mut out)
-        });
-    if let Err(error) = result {
-        out.clear();
-        out.extend_from_slice(b"{\"error\":");
-        json::string(&mut out, &error.to_string());
-        out.push(b'}');
-    }
-    out
 }
 
 impl Core {
