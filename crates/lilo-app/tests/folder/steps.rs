@@ -152,9 +152,24 @@ pub fn run(root: &Path, report: &Path, step: &str) -> Result<()> {
         shown += 1;
     }
     writeln!(report, "spaces {shown}")?;
+    // A profile with no page in its spaces answers through one of the check's.
+    for &(space, profile) in &spaces {
+        if !told.contains(&profile) {
+            let origin = serve()?;
+            writeln!(report, "origin {origin}")?;
+            b.command("switchSpace", &id("id", &format_id(space)))?;
+            let ask = format!(r#"{{"url":"{origin}"}}"#);
+            b.command("createTab", &json::parse(&ask)?)?;
+            app.run_until(Duration::from_secs(10), || b.view().is_some());
+            let list = cookies(&app, b.view().ok_or("no page for a profile")?)?;
+            writeln!(report, "cookies {} {list}", format_id(profile))?;
+            told.insert(profile);
+        }
+    }
     if step == "cut" {
         writeln!(report, "waits 1")?;
-        app.run_until(Duration::MAX, || false);
+        app.run_until(Duration::from_mins(1), || false);
+        return Err("nothing killed the step".into());
     }
 
     if use_it {

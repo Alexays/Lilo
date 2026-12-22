@@ -187,6 +187,11 @@ fn isolated(real: &Path, copy: &Path) -> Result<()> {
             fs::read_dir(real).is_err_and(|e| e.kind() == refused),
             "the real folder",
         ),
+        (
+            env::var_os("LILO_FOLDER_WEBKIT")
+                .is_some_and(|dir| fs::read_dir(dir).is_err_and(|e| e.kind() == refused)),
+            "WebKit's stores",
+        ),
         (remote.is_err_and(|e| e.kind() == refused), "the network"),
         (
             Secrets::read("lilo-folder-check", "nothing").is_err(),

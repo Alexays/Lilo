@@ -59,6 +59,6 @@ mkdir -p "$run/home" "$run/tmp" "$run/helpers"
 # The one of calls is the only one that reaches the network by itself: nothing runs in its place.
 : >"$run/helpers/stitch-rtc"
 env -i PATH=/usr/bin:/bin HOME="$run/home" CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" LANG=en_US.UTF-8 \
-	LILO_HELPERS="$run/helpers" LILO_FOLDER_COPY="$run/copy" LILO_FOLDER_REAL="$real" \
+	LILO_HELPERS="$run/helpers" LILO_FOLDER_COPY="$run/copy" LILO_FOLDER_REAL="$real" LILO_FOLDER_WEBKIT="$HOME/Library/WebKit" \
 	/usr/bin/sandbox-exec -D RUN="$run" -D REAL="$real" -D WEBKIT="$HOME/Library/WebKit" -D KEYS="$HOME/Library/Keychains" \
 	-D CHECK="$check" -f "$(dirname "$(realpath "$0")")/check-folder.sb" "$check"

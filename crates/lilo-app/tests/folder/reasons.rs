@@ -99,6 +99,9 @@ fn lost(
         "cookies" if !row["partition"].is_empty() && row["secure"] == "false" => Some(
             "kept apart under a site without being Secure, which Stitch refuses as Chrome does",
         ),
+        "cookies" if row["partition"].starts_with("chrome-extension://") => Some(
+            "NOT CARRIED OVER: of a site inside an extension's page, which Stitch does not import",
+        ),
         "cookies" => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
             let expires = row["expires"].parse::<u64>().ok()?;
@@ -148,6 +151,8 @@ fn gained(
         "settings" | "app state" => changed(kind, key, "value", None, row.get("value"), done),
         "site storage" => Some("made by the engine for a page or an extension that ran"),
         "extension data" => Some("written by an extension that ran"),
+        // With no network, no page of theirs loads.
+        "cookies" => Some("set by an extension that ran"),
         "windows" => Some("the check opens a window"),
         _ => None,
     }

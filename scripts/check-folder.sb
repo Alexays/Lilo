@@ -15,6 +15,15 @@
     (global-name "com.apple.securityd.xpc")
     (global-name "com.apple.dnssd.service")
     (global-name "com.apple.nsurlsessiond"))
+; The settings of the copy may turn on the calendar's card and the switch of sound devices.
+(deny mach-lookup
+    (global-name-prefix "com.apple.tccd")
+    (global-name-prefix "com.apple.calaccessd")
+    (global-name-prefix "com.apple.CalendarAgent")
+    (global-name-prefix "com.apple.spotlight")
+    (global-name-prefix "com.apple.searchd")
+    (global-name-prefix "com.apple.ScreenTimeAgent")
+    (global-name "com.apple.audio.audiohald"))
 (deny user-preference-write)
 (deny appleevent-send)
 (deny lsopen)

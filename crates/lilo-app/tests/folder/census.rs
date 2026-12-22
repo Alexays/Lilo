@@ -13,6 +13,7 @@ use lilo_store::{
     zoom::Zoom,
 };
 use std::{
+    cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     fs,
     hash::{BuildHasher, DefaultHasher, Hasher, RandomState},
@@ -159,21 +160,28 @@ impl Census {
 
     /// The cookies WebKit left for the profiles, each as the engine is to keep it. A damaged file holds none.
     pub fn webkit_cookies(&mut self, stores: &Path) {
-        for profile in self.rows("profiles").clone().into_keys() {
+        for key in self.rows("profiles").clone().into_keys() {
+            let profile = key.trim_start_matches("profile ");
             let store = stores.join(profile.to_ascii_lowercase());
             let Ok(bytes) = fs::read(store.join("Cookies/Cookies.binarycookies")) else {
                 continue;
             };
-            for cookie in lilo_store::import::safari::cookies(&bytes).unwrap_or_default() {
+            let mut cookies = lilo_store::import::safari::cookies(&bytes).unwrap_or_default();
+            // WebKit names one site in two ways and may hold a cookie under each: the newest counts.
+            cookies.sort_by(|a, b| a.created.partial_cmp(&b.created).unwrap_or(Ordering::Equal));
+            for cookie in cookies {
                 let partition = cookie.partition.unwrap_or_default();
+                // Chrome has no cookie for all of localhost, only for the host itself.
+                let host = cookie.domain.strip_prefix('.');
+                let host = host.filter(|host| !host.contains('.'));
                 let key = [
-                    &profile,
-                    &cookie.domain,
+                    profile,
+                    host.unwrap_or(&cookie.domain),
                     &cookie.path,
                     &cookie.name,
                     &partition,
-                ];
-                let key = key.map(String::as_str).join(" ");
+                ]
+                .join(" ");
                 // Without Secure, None counts as nothing said.
                 let site = cookie
                     .same_site
