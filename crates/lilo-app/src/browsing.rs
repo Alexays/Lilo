@@ -44,7 +44,7 @@ impl Host {
         // Permissions carry no date, so only clearing all time drops them.
         let permissions = has("siteData") && reach.is_none();
         let Some(kinds) = engine_kinds(has) else {
-            return self.cleared(failure, false);
+            return self.cleared(failure.as_deref(), false);
         };
         let window = self.id;
         let earlier = failure.clone();
@@ -52,24 +52,25 @@ impl Host {
         let done = move |result: std::result::Result<(), String>| {
             addons::with_window(window, |host| {
                 let forget = permissions && result.is_ok();
-                let failure = earlier.or(result.err().map(|error| failed(&error)));
-                host.cleared(failure, forget);
+                let failure = earlier.or_else(|| result.err().map(|error| failed(&error)));
+                host.cleared(failure.as_deref(), forget);
                 Ok(())
             });
         };
         let web = self.profile.borrow().web.handle();
         if let Err(error) = web.clear_data(kinds, None, since, done) {
-            self.cleared(failure.or_else(|| Some(failed(&error.to_string()))), false);
+            let failure = failure.unwrap_or_else(|| failed(&error.to_string()));
+            self.cleared(Some(&failure), false);
         }
     }
 
-    fn cleared(&self, failure: Option<String>, permissions: bool) {
+    fn cleared(&self, failure: Option<&str>, permissions: bool) {
         if permissions {
             self.core().clear_permissions();
             self.permissions("getSitePermissions", &Value::Null);
         }
         chrome::send(self.id, &self.core().browsing_data_sizes());
-        let told = failure.as_deref().unwrap_or("Browsing data cleared");
+        let told = failure.unwrap_or("Browsing data cleared");
         self.completed("clearBrowsingData", told, failure.is_none());
     }
 

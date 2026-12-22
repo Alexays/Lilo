@@ -172,7 +172,7 @@ impl Host {
                     })?;
                 }
                 _ => {
-                    self.check_password(id, password, move |host, right| host.unlocked(id, right))?
+                    self.check_password(id, password, move |host, right| host.unlocked(id, right))?;
                 }
             },
             _ => {}

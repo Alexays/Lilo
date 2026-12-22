@@ -5,6 +5,7 @@ use lilo_core::{extensions, session};
 use lilo_store::settings::Settings;
 use std::{
     cell::Cell,
+    fmt::Write as _,
     fs, io, mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
@@ -27,9 +28,9 @@ pub(super) const RULES: [&str; 3] = [
 ];
 
 /// The quick fixes change several times a day.
-const FRESH: Duration = Duration::from_secs(4 * 3600);
+const FRESH: Duration = Duration::from_hours(4);
 /// After a failure, and for the first pages of a launch to load before.
-const RETRY: Duration = Duration::from_secs(600);
+const RETRY: Duration = Duration::from_mins(10);
 const SETTLED: Duration = Duration::from_secs(30);
 const LARGEST: usize = 32 << 20;
 
@@ -475,7 +476,7 @@ impl App {
         let mut event =
             format!(r#"{{"event":"contentBlockerStatus","updating":{updating},"lists":{lists}"#);
         if let Some(updated) = updated {
-            event.push_str(&format!(r#","updated":{}"#, updated / 1000));
+            let _ = write!(event, r#","updated":{}"#, updated / 1000);
         }
         event.push('}');
         chrome::broadcast(event.as_bytes());
