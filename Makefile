@@ -49,7 +49,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its helper programs, C header and Swift SDK, the zip
 # `make stitch-zip` makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := a5d95e7d297f4aa2bf799ea28083267533bae684
+STITCH_COMMIT := f7d5d5f82afce4dab0207321d3332ef39a9cefc0
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -721,7 +721,7 @@ core-test-headless: vt-build build/chrome-ui/index.html
 
 # The Rust Lilo as an app (docs/RELEASING.md). lilo-helpers puts Stitch's programs in the workspace: one cargo build
 # compiles the engine once for all of them.
-APP_RS_HELPERS := stitch-helper stitch-media stitch-rtc stitch-gpu
+APP_RS_HELPERS := stitch-helper stitch-media stitch-rtc stitch-gpu stitch-awake
 APP_RS_NAME = $(if $(NIGHTLY),Lilo Rust Nightly,Lilo)
 APP_RS_APP = build/app-rs/$(APP_RS_NAME).app
 APP_RS_DMG = build/app-rs/$(subst $() ,-,$(APP_RS_NAME)).dmg
