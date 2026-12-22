@@ -56,6 +56,25 @@ fn locking_a_folder_leaves_its_tabs_and_ends_their_pages() -> io::Result<()> {
     let selected = |tabs: &Tabs| tabs.active(1, space);
     assert_eq!(core.with_tabs(selected), Some(held));
     assert!(core.with_tabs(|tabs| tabs.node(held).is_some_and(Node::open_tab)));
+
+    // A locked folder keeps its lock whatever is asked of it; an open one takes the change and stays open.
+    let folder = |id| core.lockable_folder(1, id).unwrap();
+    core.relock(1, 90, None)?;
+    assert!(core.protect_folder(1, 90, false)?.is_empty());
+    assert_eq!((folder(90).lock, folder(90).unlocked), (Some(true), false));
+    core.unlock_folder(1, 90)?;
+    core.relock(1, 90, Some(false))?;
+    assert_eq!((folder(90).lock, folder(90).unlocked), (Some(false), true));
+    assert_eq!(core.protect_folder(1, 90, true)?, [held]);
+    assert_eq!((folder(90).lock, folder(90).unlocked), (Some(true), false));
+    core.unlock_folder(1, 90)?;
+    core.relock(1, 90, None)?;
+    assert_eq!((folder(90).lock, folder(90).unlocked), (None, false));
+    core.unlock_folder(1, 91)?;
+    assert!(!folder(91).unlocked);
+    assert!(core.protect_folder(1, 91, false)?.is_empty());
+    assert_eq!(folder(91).lock, Some(false));
+    assert!(core.lockable_folder(3, 90).is_none() && core.lockable_folder(1, held).is_none());
     drop(core);
     lilo_store::drain();
     fs::remove_dir_all(dir)

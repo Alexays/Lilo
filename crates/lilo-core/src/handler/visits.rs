@@ -1,4 +1,4 @@
-use super::{Core, Ordering, PoisonError, entry, io, session::Checkpoint};
+use super::{Core, Ordering, PoisonError, entry, io, removed, session::Checkpoint};
 use crate::{extensions, page};
 use lilo_store::{history::Entry, tabs::Id};
 use stitch_sdk::PageState;
@@ -19,6 +19,24 @@ impl Core {
             self.tell_history_readers();
         }
         (self.changed)(changed);
+    }
+
+    /// Forgets the visits since `since`, in milliseconds since 1970; all of them for 0.
+    pub fn clear_history(&self, since: i64) -> io::Result<()> {
+        let mut changed = Vec::new();
+        let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        if since == 0 {
+            history.clear_all()?;
+            removed(&mut changed, true, &[]);
+        } else {
+            let urls = history.delete_range(since, i64::MAX)?;
+            removed(&mut changed, false, &urls);
+        }
+        drop(history);
+        if !changed.is_empty() {
+            self.publish(&changed);
+        }
+        Ok(())
     }
 
     /// The bytes the profile keeps, for Clear Browsing Data. Stitch does not measure its own yet.
@@ -66,6 +84,19 @@ fn the_sizes_of_browsing_data_count_the_history() {
     let head = r#"{"event":"browsingDataSizesLoaded","history":"#;
     assert!(sizes.starts_with(head), "{sizes}");
     assert!(sizes.ends_with(r#","historyEntries":1}"#), "{sizes}");
+
+    // What `clearBrowsingData` asks of the history: nothing is that recent, then all of it.
+    let entries = || {
+        let sizes = String::from_utf8(core.browsing_data_sizes()).unwrap();
+        sizes.rsplit(':').next().unwrap().to_owned()
+    };
+    core.clear_history(i64::MAX - 1).unwrap();
+    assert_eq!(entries(), "1}");
+    core.clear_history(1).unwrap();
+    assert_eq!(entries(), "0}");
+    core.handle(br#"{"action":"visit","payload":{"url":"https://example.com/","title":"A"}}"#);
+    core.clear_history(0).unwrap();
+    assert_eq!(entries(), "0}");
     drop(core);
     std::fs::remove_dir_all(dir).unwrap();
 }

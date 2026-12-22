@@ -121,6 +121,12 @@ fn a_row_follows_its_file() {
     );
     assert!(!missing(paused));
 
+    // `retryDownload` leaves a finished download alone, and keeps what is on disk when nothing can start.
+    let (whole, kept) = add("whole", "complete", 5);
+    core.retry_download(None, whole).unwrap();
+    assert!(core.retry_download(None, paused).is_err());
+    assert!(kept.exists() && !missing(whole) && !missing(paused));
+
     core.settings.set("downloadsFolder", dir.to_str());
     assert_eq!(core.downloads_folder(None), Some(dir.clone()));
     drop(core);

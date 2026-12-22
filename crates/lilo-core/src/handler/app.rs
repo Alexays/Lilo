@@ -143,6 +143,10 @@ fn imported_window(value: &Value<'_>) -> io::Result<(u64, Window)> {
 }
 
 impl AppCore {
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn open(dir: &Path) -> io::Result<Self> {
         Ok(Self {
             app: Mutex::new(App::open(dir)?),

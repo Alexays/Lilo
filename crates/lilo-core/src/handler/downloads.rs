@@ -19,6 +19,8 @@ pub struct Lists {
     pub profile: Downloads,
     /// The row of each transfer, by its private space and its id in that space's Stitch profile.
     pub(super) active: HashMap<(Option<Id>, u64), i64>,
+    /// The row each transfer the user asked again for starts over, until the server answers.
+    retried: HashMap<(Option<Id>, u64), i64>,
     /// A private space's, by its partition.
     pub private: HashMap<String, Downloads>,
 }

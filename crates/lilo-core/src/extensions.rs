@@ -354,6 +354,25 @@ pub fn set_block_tab_capture(profile: u64, blocked: bool) -> StitchStatus {
     )
 }
 
+/// Blocks with these lists from the profile's next request on, and refuses consent prompts for the user when `refuse`.
+pub fn set_filters(profile: u64, lists: &[&str], refuse: bool) -> StitchStatus {
+    let lists: Vec<_> = lists.iter().map(|list| stitch_text(list)).collect();
+    let consent = if refuse {
+        stitch_embed::STITCH_CONSENT_REFUSE
+    } else {
+        stitch_embed::STITCH_CONSENT_OFF
+    };
+    // SAFETY: the texts stay live for the duration of the call, which copies them.
+    unsafe {
+        stitch_embed::stitch_profile_set_filters(
+            StitchProfile { raw: profile },
+            lists.as_ptr(),
+            lists.len(),
+            consent,
+        )
+    }
+}
+
 /// Sets the profile's optional API permission request policy JSON object.
 pub fn set_permission_policy(profile: u64, policy_json: &str) -> StitchStatus {
     let trimmed = policy_json.trim();

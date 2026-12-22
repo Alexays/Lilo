@@ -2,6 +2,7 @@ use super::{Download, Lists, now};
 use crate::{chrome, handler::Core};
 use lilo_store::tabs::Id;
 use std::{
+    io,
     path::{Path, PathBuf},
     sync::{MutexGuard, PoisonError},
 };
@@ -107,7 +108,8 @@ impl Core {
 
     fn start_download(&self, private: Option<Id>, e: &mut HostEvent) -> Option<Vec<u8>> {
         let reply = e.reply.take()?;
-        if !e.user_gesture {
+        let retried = self.lists().retried.remove(&(private, e.id));
+        if !e.user_gesture && retried.is_none() {
             return None;
         }
         let path = self.destination(&e.name)?;
@@ -122,7 +124,7 @@ impl Core {
             "url"
         };
         let row = Download {
-            id: 0,
+            id: retried.unwrap_or_default(),
             url: std::mem::take(&mut e.url),
             filename: filename.into(),
             destination: destination.into(),
@@ -143,7 +145,13 @@ impl Core {
         let earlier = list.newest().into_iter();
         let earlier = earlier.filter(|r| !r.missing && r.destination == row.destination);
         let lost: Vec<_> = earlier.map(|r| r.id).collect();
-        let id = list.insert(row);
+        let id = if list.get(row.id).is_some() {
+            let id = row.id;
+            list.update(row);
+            id
+        } else {
+            list.insert(row)
+        };
         lists.active.insert((private, e.id), id);
         let message = updated(lists.of(private).get(id)?);
         drop(lists);
@@ -155,6 +163,9 @@ impl Core {
 
     fn progress(&self, private: Option<Id>, e: &HostEvent) -> Option<Vec<u8>> {
         let mut lists = self.lists();
+        if e.download_state == STITCH_DOWNLOAD_FAILED {
+            lists.retried.remove(&(private, e.id));
+        }
         let id = *lists.active.get(&(private, e.id))?;
         let terminal = match e.download_state {
             STITCH_DOWNLOAD_DONE => Some("complete"),
@@ -250,6 +261,24 @@ impl Core {
                 self.lists().of(private).edit(id, interrupt);
             }
         }
+    }
+
+    /// Downloads again what was cut short, on the same row. A blob's bytes came from its page, which its address is not.
+    pub fn retry_download(&self, private: Option<Id>, id: i64) -> io::Result<()> {
+        let row = self.download(private, id);
+        let row = row.filter(|row| row.state == "interrupted" && row.source != "blob");
+        let Some((row, profile)) = row.zip(self.profile(private)) else {
+            return Ok(());
+        };
+        let mut lists = self.lists();
+        let mut retried = lists.retried.iter();
+        if !retried.any(|(key, &row)| key.0 == private && row == id) {
+            let transfer = profile.download(&row.url).map_err(io::Error::other)?;
+            lists.retried.insert((private, transfer), id);
+        }
+        drop(lists);
+        // The answer comes on this thread later, when its name is free again for the new file.
+        self.remove_download_file(private, id)
     }
 
     pub fn download_command(
