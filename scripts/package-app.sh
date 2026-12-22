@@ -16,10 +16,9 @@ DATA="Library/Application Support/Lilo"
 ICON="$SOURCE/AppIcon.icon"
 ICON_NAME="AppIcon"
 if [ "${3:-}" = nightly ]; then
-    # Apart from Lilo Nightly 0.21 and before, whose data this engine would convert for good.
-    NAME="Lilo Rust Nightly"
-    ID="fr.arouillard.lilo.rust-nightly"
-    DATA="Library/Application Support/Lilo-Rust-Nightly"
+    NAME="Lilo Nightly"
+    ID="fr.arouillard.lilo.nightly"
+    DATA="Library/Application Support/Lilo-Nightly"
     ICON="$SOURCE/Nightly.xcassets"
     ICON_NAME="AppIcon-Nightly"
 fi

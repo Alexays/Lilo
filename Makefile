@@ -356,7 +356,7 @@ core-test-headless: vt-build $(UI_BUNDLE)
 # Lilo as an app (docs/RELEASING.md). lilo-helpers puts Stitch's programs in the workspace: one cargo build compiles the
 # engine once for all of them.
 APP_HELPERS := stitch-helper stitch-media stitch-rtc stitch-gpu stitch-awake
-APP_NAME = $(if $(NIGHTLY),Lilo Rust Nightly,Lilo)
+APP_NAME = $(if $(NIGHTLY),Lilo Nightly,Lilo)
 APP_BUNDLE = build/app/$(APP_NAME).app
 APP_DMG = build/app/$(subst $() ,-,$(APP_NAME)).dmg
 LILO_SIGN_IDENTITY ?= -

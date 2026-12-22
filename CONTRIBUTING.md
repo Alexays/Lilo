@@ -101,7 +101,7 @@ and explains how to find your identities. Release signing and notarization are i
 | Build | Bundle id | Data |
 |-------|-----------|------|
 | Installed (`make install`, the DMG) | `fr.arouillard.lilo` | `~/Library/Application Support/Lilo` |
-| Nightly (`make nightly-install`) | `fr.arouillard.lilo.rust-nightly` | `~/Library/Application Support/Lilo-Rust-Nightly` |
+| Nightly (`make nightly-install`) | `fr.arouillard.lilo.nightly` | `~/Library/Application Support/Lilo-Nightly` |
 | From the sources (`make run`) | none | `~/.lilo` |
 
 `LILO_PROFILE=<path>` opens another folder, whatever the build. Tests use temporary folders.

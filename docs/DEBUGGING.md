@@ -7,7 +7,7 @@ How to inspect Lilo and find out what it does. Commands run from the repository 
 | Lilo | Data |
 |------|------|
 | Installed (`make install`, the DMG) | `~/Library/Application Support/Lilo` |
-| Nightly (`make nightly`) | `~/Library/Application Support/Lilo-Rust-Nightly` |
+| Nightly (`make nightly`) | `~/Library/Application Support/Lilo-Nightly` |
 | From the sources (`make run`) | `~/.lilo` |
 
 `LILO_PROFILE=<path>` opens another folder, whatever the build: use it for a throwaway profile (`LILO_PROFILE=$(mktemp -d) make run`), or a copy of a folder that shows a bug. Never point two builds at the folder you browse with: a newer engine converts its site storage for good. Keep the path short, since the agents' socket lives there and must fit in 104 bytes. `lilo-mcp` with the same variable reaches that Lilo and never starts one.

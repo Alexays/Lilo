@@ -159,8 +159,8 @@ The update feed and its signatures are in Sparkle's format. `make appcast` downl
 
 ```bash
 make app              # build/app/Lilo.app
-make nightly          # build/app/Lilo Rust Nightly.app
-make dmg              # build/app/Lilo.dmg, or Lilo-Rust-Nightly.dmg with NIGHTLY=1
+make nightly          # build/app/Lilo Nightly.app
+make dmg              # build/app/Lilo.dmg, or Lilo-Nightly.dmg with NIGHTLY=1
 make update-test      # an update from a loopback feed, in a temporary folder
 make app-check        # the packaged app on a throwaway folder, home and keychain
 make release          # the universal DMG, signed, notarized and stapled, and its appcast
@@ -174,8 +174,8 @@ build, its data folder and its update feed; without that file, `lilo-app` runs f
 
 | | Lilo | Nightly |
 | --- | --- | --- |
-| Identifier | `fr.arouillard.lilo` | `fr.arouillard.lilo.rust-nightly` |
-| Data, in `~/Library/Application Support` | `Lilo` | `Lilo-Rust-Nightly` |
+| Identifier | `fr.arouillard.lilo` | `fr.arouillard.lilo.nightly` |
+| Data, in `~/Library/Application Support` | `Lilo` | `Lilo-Nightly` |
 | Updates | the appcast of the releases, at launch and at most hourly, installed on request or on quit | none |
 
 `Lilo.app` opens the installed Lilo's data, and a newer engine converts its site storage for good: to try a build, use
