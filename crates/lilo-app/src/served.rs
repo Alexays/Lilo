@@ -129,7 +129,7 @@ mod tests {
                 folder: root.clone(),
                 ..Launch::default()
             };
-            Session::run(1, command, "sh".into(), launch, Arc::clone(&settings)).unwrap()
+            Session::run(1, command, launch, Arc::clone(&settings)).unwrap()
         };
         let state = ViewState::new(800., 600., 2.);
         let wait = |view: stitch_sdk::ViewHandle, ready: &dyn Fn() -> bool| {
