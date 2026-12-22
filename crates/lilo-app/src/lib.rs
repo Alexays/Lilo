@@ -1,11 +1,15 @@
 //! Stitch windows over shared profiles. The interface owns the layout of its named surfaces.
 mod addons;
 mod address;
+mod blocker;
 mod context;
+mod diagnostics;
 mod downloads;
 mod folder;
 mod history;
+mod imports;
 mod menus;
+mod onboarding;
 mod overlays;
 mod package;
 mod pages;
@@ -34,7 +38,7 @@ use page::web_url;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-use stitch_sdk::window::{ChildId, ItemState, MenuAction, MenuItem, Window, WindowApp};
+use stitch_sdk::window::{ChildId, ItemState, MenuAction, MenuItem, Shell, Window, WindowApp};
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
     ViewHandle, ViewKind,
@@ -64,6 +68,7 @@ struct Host {
     folder: folder::Confirmation,
     peek: Surface,
     extension: Surface,
+    addons: addons::Listed,
     shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
@@ -144,6 +149,10 @@ impl Browser {
     }
     pub fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
         self.front().run(action, payload)
+    }
+    /// Looks for other browsers in `home`, not in the user's folder.
+    pub fn import_from(&self, home: &Path) {
+        home.clone_into(&mut self.app.imports.home.borrow_mut());
     }
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
@@ -254,16 +263,15 @@ impl Host {
         }
         let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
         let close_peek = |next| self.dismiss(&self.peek, Self::PEEK_CLOSED, next);
-        if self.private_restriction(action) {
-            return Ok(());
-        }
         match action {
             "chromeVisualReady" if !self.ready.replace(true) => {
+                self.diagnose(action, payload)?;
                 if !self.app.started.replace(true) {
                     for profile in self.app.profiles.opened() {
-                        profile.addons().resume(profile.web.raw());
+                        self.app.profiles.sync_addons(&profile, true);
                     }
                 }
+                self.list_addons();
             }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
@@ -318,12 +326,6 @@ impl Host {
             "deleteProfile" => {
                 if let Some(id) = id() {
                     self.delete_profile(id, text("moveTo").and_then(parse_id))?;
-                }
-            }
-            "loadUnpackedExtension" => self.pick_extension()?,
-            "openExtensionPopup" => {
-                if let Some(id) = text("id") {
-                    self.open_extension(id)?;
                 }
             }
             "closeExtensionSurface" => close_extension(None)?,
@@ -427,6 +429,12 @@ impl Host {
             "getMediaActivity" | "controlMedia" | "muteTab" | "unmuteTab" => {
                 self.media(action, id(), payload)?;
             }
+            "toggleMute" => {
+                if let Some(id) = self.active() {
+                    let core = self.core();
+                    core.mute(id, !core.sound(id).1);
+                }
+            }
             "closeTab" if matches!(payload, Value::Null) => self.close_front()?,
             "closeTab" => self.close_tabs(id())?,
             "closeTabs" => self.close_tabs(ids(payload, "ids"))?,
@@ -475,7 +483,32 @@ impl Host {
                     }
                 }
             }
+            "scanImportSources" | "runImport" | "closeImport" | "openFullDiskAccessSettings" => {
+                self.import(action, payload)?;
+            }
+            "getOnboardingState"
+            | "setOnboardingStep"
+            | "completeOnboarding"
+            | "dismissDefaultBrowserInvite" => self.onboard(action, payload),
+            "requestWhatsNew" | "showWhatsNew" | "whatsNewPresented" | "dismissWhatsNew" => {
+                self.whats_new(action, payload)?;
+            }
+            "getUpdaterStatus" => self.updater_status(),
+            "ready"
+            | "initialStateApplied"
+            | "startupMark"
+            | "reportChromeError"
+            | "getStartupMetrics"
+            | "copyDiagnosticsReport"
+            | "reportIssue"
+            | "reportBrokenPage"
+            | "unlockDeveloperTools" => self.diagnose(action, payload)?,
+            "openPasswordsApp" => {
+                Shell::open_external("file:///System/Applications/Passwords.app")?;
+            }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
+            _ if self.addon_action(action, payload)? => {}
+            _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}
             _ => self.history(action, payload)?,
         }

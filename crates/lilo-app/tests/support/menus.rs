@@ -129,6 +129,18 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
         state("togglePinActiveTab").title.as_deref(),
         Some("Pin Tab")
     );
+    b.choose("toggleMute");
+    assert_eq!(state("toggleMute").title.as_deref(), Some("Unmute Tab"));
+    let on_tab = format!(r#"{{"id":"{}"}}"#, format_id(second));
+    b.command("unmuteTab", &json::parse(&on_tab)?)?;
+    b.command("muteTab", &json::parse(&on_tab)?)?;
+    b.choose(&command(
+        &context(b, "showTabContextMenu", &on_tab)?,
+        "Unmute Tab",
+    ));
+    assert_eq!(state("toggleMute").title.as_deref(), Some("Mute Tab"));
+    b.choose("reloadWithoutCache");
+    super::loaded(b, app, "/menus", "Loaded");
     assert!(!state("goForward").enabled && !state("closeSplitView").enabled);
     b.choose("toggleSidebar");
     assert_eq!(

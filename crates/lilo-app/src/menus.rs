@@ -31,9 +31,11 @@ pub(super) enum Entry {
     Menu(&'static str, SubmenuRole, &'static [Entry]),
     /// A menu whose items come as it opens (`Host::fill`).
     Filled(&'static str, &'static str),
+    /// Entries only for who unlocked the developer tools.
+    Developer(&'static [Entry]),
 }
 use Does::{Run, Stock};
-use Entry::{Digits, Filled, Item, Keys, Line, Menu};
+use Entry::{Developer, Digits, Filled, Item, Keys, Line, Menu};
 use SubmenuRole::{Help, Plain, Services, Window};
 
 macro_rules! position {
@@ -72,6 +74,7 @@ pub(super) static BAR: &[Entry] = &[
             Line,
             Item("app.settings", "Settings…", &["⌘,"], Run("openSettings")),
             Line,
+            Filled("Extensions", "extensions"),
             Menu("Services", Services, &[]),
             Line,
             Item("app.hide", "Hide Lilo", &["⌘h"], Stock(MenuAction::Hide)),
@@ -212,6 +215,12 @@ pub(super) static BAR: &[Entry] = &[
             ),
             Line,
             Item("page.reload", "Reload Page", &["⌘r"], Run("reload")),
+            Item(
+                "page.reloadFromOrigin",
+                "Reload Without Cache",
+                &["⇧⌘r"],
+                Run("reloadWithoutCache"),
+            ),
             Item("page.stop", "Stop", &["⌘."], Run("stopLoading")),
             Line,
             // "⌘+" is the plus key of layouts like German; US layouts type plus with Shift.
@@ -298,6 +307,7 @@ pub(super) static BAR: &[Entry] = &[
                 &[],
                 Run("duplicateActiveTab"),
             ),
+            Item("tab.mute", "Mute Tab", &["⇧⌘m"], Run("toggleMute")),
             Item("tab.pin", "Pin Tab", &[], Run("togglePinActiveTab")),
             Item(
                 "tab.bookmark",
@@ -368,6 +378,26 @@ pub(super) static BAR: &[Entry] = &[
             ),
         ],
     ),
+    Developer(&[Menu(
+        "Develop",
+        Plain,
+        &[Item(
+            "",
+            "Design System",
+            &[],
+            Run(r#"{"event":"openDesignSystem"}"#),
+        )],
+    )]),
+    Menu(
+        "Develop",
+        Plain,
+        &[Item(
+            "",
+            "Load Unpacked Extension…",
+            &[],
+            Run("loadUnpackedExtension"),
+        )],
+    ),
     Menu(
         "Window",
         Window,
@@ -407,12 +437,28 @@ pub(super) static BAR: &[Entry] = &[
                     r#"{"action":"createTab","payload":{"url":"https://github.com/Alexays/Lilo#readme"}}"#,
                 ),
             ),
+            Item("", "What\u{2019}s New", &[], Run("showWhatsNew")),
             Item(
                 "help.shortcuts",
                 "Keyboard Shortcuts",
                 &["⌘/"],
                 Run("openShortcuts"),
             ),
+            Item(
+                "",
+                "Replay Onboarding",
+                &[],
+                Run(r#"{"event":"startOnboarding"}"#),
+            ),
+            Line,
+            Item(
+                "",
+                "Diagnostics",
+                &[],
+                Run(r#"{"event":"openDiagnostics"}"#),
+            ),
+            Item("", "Report an Issue…", &[], Run("reportIssue")),
+            Item("", "Report a Broken Page…", &[], Run("reportBrokenPage")),
         ],
     ),
 ];
@@ -472,7 +518,7 @@ pub(super) fn actions() -> Vec<Action> {
                 Menu(_, _, items) => {
                     walk(menu, items, out);
                 }
-                Line | Filled(..) => {}
+                Line | Filled(..) | Developer(_) => {}
             }
         }
     }
@@ -568,6 +614,12 @@ pub(super) fn items(
                 role: *role,
                 items: items(entries, keys, unlisted),
             }),
+            Developer(entries) => {
+                let on = |value: Option<&str>| value == Some("true");
+                if keys.settings.get("developerToolsUnlocked", on) {
+                    out.extend(items(entries, keys, unlisted));
+                }
+            }
             Filled(title, id) => {
                 if *id == "spaces" {
                     let known = [SPACES[0], &[SPACE_DIGITS], SPACES[1]];
@@ -608,6 +660,7 @@ pub(super) fn bar(keys: &Shortcuts) -> Vec<MenuItem> {
     let mut bar = items(BAR, keys, &mut unlisted);
     if let Some(MenuItem::Submenu { items, .. }) = bar.first_mut() {
         items.append(&mut unlisted);
+        items.extend_from_slice(&keys.extensions);
     }
     bar
 }

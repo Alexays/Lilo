@@ -39,6 +39,7 @@ impl Host {
         match action {
             "reload" if view.state()?.unresponsive() => view.answer_hang(HangAnswer::Reload)?,
             "reload" => view.navigate(Navigate::Reload)?,
+            "reloadWithoutCache" => view.navigate(Navigate::Refetch)?,
             "goBack" => view.navigate(Navigate::Go(-1))?,
             "goForward" => view.navigate(Navigate::Go(1))?,
             "stopLoading" => view.navigate(Navigate::Stop)?,

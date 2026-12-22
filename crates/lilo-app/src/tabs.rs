@@ -59,7 +59,7 @@ impl Recent {
 }
 
 /// The open tabs of `space` one can go to, in the sidebar's order.
-fn open_tabs(tabs: &Tabs, space: Id) -> Vec<Id> {
+pub(super) fn open_tabs(tabs: &Tabs, space: Id) -> Vec<Id> {
     let mut open = Vec::new();
     tabs.walk(space, |id, node, _| {
         if node.open_tab() && !tabs.locked(id) {
@@ -142,7 +142,8 @@ impl Host {
             | "openHistory"
             | "openDownloads"
             | "openAddSpaceEditor"
-            | "openClearBrowsingData" => {
+            | "openClearBrowsingData"
+            | "openExtensions" => {
                 self.ask(format!(r#"{{"event":"{action}"}}"#).as_bytes())?;
             }
             "editSpace" => {
@@ -501,8 +502,8 @@ impl Host {
                 (state.history_index() as usize) + 1 < state.history_entries().len()
             }),
             "stopLoading" => view().is_some_and(|state| state.loading()),
-            "reload" | "zoomIn" | "zoomOut" | "zoomReset" | "showFindBar" | "findNext"
-            | "findPrevious" => self.navigation_target().is_some(),
+            "reload" | "reloadWithoutCache" | "zoomIn" | "zoomOut" | "zoomReset"
+            | "showFindBar" | "findNext" | "findPrevious" => self.navigation_target().is_some(),
             "copyPageURL" | "copyPageLink" | "duplicateActiveTab" => {
                 active.and_then(page::view).is_some()
             }
@@ -535,6 +536,11 @@ impl Host {
                 checked = self.section() == Some(Section::Bookmarked);
                 active.is_some()
             }
+            "toggleMute" => {
+                let muted = active.is_some_and(|id| core.sound(id).1);
+                toggle(muted, "Unmute Tab", "Mute Tab");
+                active.is_some()
+            }
             "moveToNewWindow" => active.is_some() && !self.single_window(),
             "newSplitView" => active.is_some() && panes() < MAX_PANES,
             "closeSplitView" | "closeSplitPane" => panes() > 0,
@@ -547,6 +553,7 @@ impl Host {
                 }));
                 core.pane_beside(self.id, command).is_some()
             }
+            "reportBrokenPage" => self.reportable().is_some(),
             "editSpace" => self.private_space().is_none(),
             _ => return None,
         };
@@ -561,6 +568,7 @@ impl Host {
     pub(super) fn fill(&self, menu: &str) -> Vec<MenuItem> {
         match menu {
             "spaces" => self.spaces_menu(),
+            "extensions" => self.extensions_menu(),
             "recentlyClosed" => {
                 let entries = self.core().closed_entries(self.id);
                 let entries = entries.iter().map(|(entry, title)| {
