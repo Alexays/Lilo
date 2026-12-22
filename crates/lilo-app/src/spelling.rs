@@ -97,5 +97,5 @@ fn a_choice_is_kept_for_the_next_launch_and_the_others_follow_the_system() {
     };
     assert_eq!(WindowApp::substitutions(), kept);
     drop(shortcuts);
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }

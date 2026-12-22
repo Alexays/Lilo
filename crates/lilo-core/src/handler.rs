@@ -1084,7 +1084,7 @@ mod tests {
         assert_eq!(changes[6], r#"{"removed":{"allHistory":true,"urls":[]}}"#);
         drop(changes);
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1109,7 +1109,7 @@ mod tests {
         assert!(!left.contains("a.example") && left.contains("b.example"));
         assert_eq!(call(&core, "getRecentHistory", "{}"), left);
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1130,6 +1130,6 @@ mod tests {
             assert!(reply.starts_with(r#"{"space":"#), "round {round}: {reply}");
             drop((core, again));
         }
-        std::fs::remove_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

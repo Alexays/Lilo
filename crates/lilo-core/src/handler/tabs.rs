@@ -1477,7 +1477,7 @@ mod tests {
             r#"{"error":"no such tab or folder"}"#
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1592,7 +1592,7 @@ mod tests {
             "an icon goes once per window: {again}"
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1629,7 +1629,7 @@ mod tests {
         );
         assert!(call(&core, "spaces.list", "{}").contains(r#""sortOrder":3"#));
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     const OTHER: &str = "0A1B2C3D-0000-4000-8000-000000000002";
@@ -1782,7 +1782,7 @@ mod tests {
         assert!(state.contains(r##""color":"#173456""##));
         assert!(state.contains(r#""material":"glass""#));
         assert!(state.contains(r#""name":"Work""#));
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1858,7 +1858,7 @@ mod tests {
             format!(r#"{{"id":"{one}","parentFolderId":"{FOLDER_B}","split":null}}"#)
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1877,7 +1877,7 @@ mod tests {
             assert_eq!(state.contains("profileId"), shown, "{state}");
         }
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1954,7 +1954,7 @@ mod tests {
             "the same fields, with the icons window 8 lacks"
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2021,7 +2021,7 @@ mod tests {
             "each list holds its own: {archive}"
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2048,7 +2048,7 @@ mod tests {
             )]
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2070,7 +2070,7 @@ mod tests {
             )]
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2106,7 +2106,7 @@ mod tests {
         assert_eq!(items[0].get("sortOrder").and_then(Value::as_i64), Some(3));
         assert!(operation.get("removedTreeItemIds").is_none());
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2171,7 +2171,7 @@ mod tests {
             4
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2210,7 +2210,7 @@ mod tests {
             .unwrap();
         assert_eq!(items.len(), 1, "{}", heard[0].1);
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2323,7 +2323,7 @@ mod tests {
         );
         assert!(take_posted().is_empty(), "a query changes nothing");
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2377,7 +2377,7 @@ mod tests {
             )
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2488,7 +2488,7 @@ mod tests {
             .collect();
         assert_eq!(clear_found, [idle.as_str(), active.as_str()]);
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2560,7 +2560,7 @@ mod tests {
         assert_eq!(deleted, [tab_id(4), tab_id(5), tab_id(6)]);
 
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2600,7 +2600,7 @@ mod tests {
         assert!(take_posted().is_empty());
 
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2737,6 +2737,6 @@ mod tests {
         assert!(masked[0].get("locked").is_some_and(Value::truthy));
 
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

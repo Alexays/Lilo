@@ -90,7 +90,7 @@ fn the_records_of_earlier_versions_are_read_as_they_are() {
     catalog.remove(KNOWN).unwrap();
     assert!(!path.exists(), "Lilo's copy goes with its extension");
     assert!(Catalog::open(&home, PROFILE).get(KNOWN).is_none());
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

@@ -126,6 +126,6 @@ mod tests {
             r#"{"b proxy":[1,2]}"#
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

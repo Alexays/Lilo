@@ -490,7 +490,7 @@ pub(super) mod tests {
             }
         }
         lilo_store::drain();
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -514,7 +514,7 @@ pub(super) mod tests {
             .get(SETTING, |stored| assert_eq!(stored, None));
         json::parse(std::str::from_utf8(&shortcuts.listed()).unwrap()).unwrap();
         lilo_store::drain();
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -541,7 +541,7 @@ pub(super) mod tests {
         assert_eq!(recorded("Escape", 0), ["⌃⌥1"], "cancelled");
         assert!(recorded("Backspace", 0).is_empty());
         lilo_store::drain();
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -578,7 +578,7 @@ pub(super) mod tests {
         assert_eq!(shortcuts.keys("window.new"), ["⌘n"]);
         assert!(shortcuts.keys("window.zoom").is_empty());
         lilo_store::drain();
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

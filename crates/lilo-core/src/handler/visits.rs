@@ -103,5 +103,5 @@ fn the_sizes_of_browsing_data_count_the_history() {
     core.clear_history(0).unwrap();
     assert_eq!(entries(), "0}");
     drop(core);
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }

@@ -280,6 +280,6 @@ mod tests {
             "an import fills only a store never written"
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

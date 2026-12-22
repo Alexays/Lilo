@@ -309,7 +309,7 @@ pub mod tests {
         assert_eq!(diff.base, "main");
         assert!(String::from_utf8_lossy(&diff.patch).contains("+other"));
         for dir in [linked, root] {
-            fs::remove_dir_all(dir).unwrap();
+            let _ = fs::remove_dir_all(dir);
         }
     }
 
@@ -318,6 +318,6 @@ pub mod tests {
         let dir = std::env::temp_dir().join(format!("lilo-git-none-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(count(&dir), None);
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 }

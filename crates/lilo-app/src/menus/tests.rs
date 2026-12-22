@@ -50,7 +50,7 @@ fn every_shortcut_of_the_menu_bar_runs_one_action() {
         let expected = (key.to_owned(), modifiers, action, page_first);
         assert!(keys.contains(&expected), "{expected:?}");
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn unlocked_developer_tools_add_their_items() {
         let action = listed.iter().find(|action| action.id == id).unwrap();
         assert_eq!(action.defaults.first().map(String::as_str), keys);
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn the_system_s_own_actions_have_their_keys() {
         let item = (action, keys.map(|(key, held)| (key.to_owned(), held)));
         assert!(items.contains(&item), "{item:?}");
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn moving_the_tabs_runs_from_the_keys_the_user_gives_it() {
         let set = r#"{"action":"setSetting","payload":{"key":"tabPosition","value":""#;
         assert_eq!(runs, [format!(r#"{set}{edge}"}}}}"#)]);
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn the_help_menu_records_a_performance_session() {
         }
     });
     assert_eq!(title.as_deref(), Some("Record Performance Session"));
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn a_hidden_develop_menu_keeps_its_shortcuts() {
     assert_eq!(shown("true"), (true, keys(false).to_vec()));
     assert_eq!(shown("false"), (false, keys(true).to_vec()));
     assert_eq!(shown("true"), (true, keys(false).to_vec()));
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -272,5 +272,5 @@ fn the_terminals_have_their_items_and_keys() {
         let expected = (title.to_owned(), command.to_owned(), keys);
         assert!(items.contains(&expected), "{expected:?}");
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }

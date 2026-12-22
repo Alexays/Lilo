@@ -62,5 +62,5 @@ fn toggle_blocker_allowlist_adds_a_site_then_removes_it() {
     );
     assert_eq!(toggle(&settings, "a.example"), r#"["b.example"]"#);
     lilo_store::drain();
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }

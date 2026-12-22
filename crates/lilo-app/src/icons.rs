@@ -129,7 +129,7 @@ mod tests {
             std::fs::write(folder.join(file), "").unwrap();
         }
         let event = listed(&folder);
-        std::fs::remove_dir_all(folder).unwrap();
+        let _ = std::fs::remove_dir_all(folder);
         let icon = |id| {
             format!(
                 r#"{{"id":"{id}","dataURL":"./app-icons/{id}.png","seasonalDataURL":"./app-icons/{id}-seasonal.png"}}"#

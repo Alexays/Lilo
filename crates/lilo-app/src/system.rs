@@ -182,7 +182,7 @@ mod tests {
         assert!(status(true).contains(r#""isDefault":true,"shouldInvite":false"#));
         settings.set(INVITED, Some("true"));
         assert!(status(false).contains(r#""isDefault":false,"shouldInvite":false"#));
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

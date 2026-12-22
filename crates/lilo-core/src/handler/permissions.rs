@@ -285,7 +285,7 @@ mod tests {
         core.clear_permissions();
         assert_eq!(entries(&core), "[]");
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(private(origin), None, "a private space asks again");
         assert_eq!(core.permission("http://c.example", "popups"), None);
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -330,6 +330,6 @@ mod tests {
             r#"[{"id":"location https://c.example","origin":"https://c.example","type":"location","decision":"allow","updatedAt":1700000000.123}]"#
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
