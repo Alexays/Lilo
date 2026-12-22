@@ -2,12 +2,41 @@
 //! code and opened files.
 use super::{Browser, Result, WAIT, WindowApp, desk, loaded};
 use desk::{Desk, text};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    io::{Read as _, Write as _},
+    net::TcpListener,
+    path::Path,
+    process::Command,
+    time::Duration,
+};
 use stitch_sdk::{Context, json::Value};
 
 const PAGE: &str = "<!doctype html><title>Rose/Red: one</title><h1>Rivers</h1>
 <style>h1{color:rgb(1,2,3)}</style><a style='position:fixed;inset:0' download href='/report.txt'>Save</a>";
 const REPORT: &[u8] = b"a report";
+
+/// A server that gives a file bit by bit: all of `/slow.bin`, the start of `/cut.bin`.
+fn slow() -> Result<String> {
+    let server = TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}/", server.local_addr()?);
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut bytes = [0; 8192];
+                let read = stream.read(&mut bytes).unwrap_or_default();
+                let whole = bytes[..read].starts_with(b"GET /slow.bin ");
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(head.as_bytes());
+                for _ in 0..if whole { 10 } else { 2 } {
+                    let _ = stream.write_all(&[1; 10_000]);
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            });
+        }
+    });
+    Ok(url)
+}
 
 fn downloads(
     b: &Browser,
@@ -48,6 +77,20 @@ fn downloads(
     desk.run("showDownloadsFolder", "null")?;
     assert_eq!(desk.takes("open").0, folder.to_str().unwrap());
 
+    // Or one asked for each time.
+    desk.set("askDownloadLocation", "true");
+    let elsewhere = at("elsewhere.txt");
+    for pick in [None, Some(&*elsewhere)] {
+        desk.pick(pick);
+        desk.click(0.65, 0.5)?;
+        assert_eq!(desk.takes("save").0, "report.txt");
+    }
+    desk.hears("downloadUpdated", |e| {
+        text(e, "filename") == "elsewhere.txt" && text(e, "state") == "complete"
+    });
+    assert_eq!(fs::read(&elsewhere)?, REPORT);
+    desk.set("askDownloadLocation", "false");
+
     // A program opens only once the user says so.
     let script = "document.querySelector('a').href='/tool.command'";
     super::tools::ask(app, b.view().unwrap(), script)?;
@@ -61,6 +104,38 @@ fn downloads(
     let made = desk.made(2);
     let made: Vec<_> = made.iter().map(|did| (did.0, &*did.1)).collect();
     assert_eq!(made, [("confirm", asked), ("open", &at("tool.command"))]);
+
+    // A long one tells its speed and what is left of it, and ends in a notification, as one the server cuts does.
+    let ended = |title: &str, name: &str| (title.to_owned(), name.to_owned());
+    let told = desk.notified();
+    assert_eq!(
+        told.last(),
+        Some(&ended("Download Complete", "tool.command"))
+    );
+    let slow = slow()?;
+    for (name, state, title) in [
+        ("slow.bin", "complete", "Download Complete"),
+        ("cut.bin", "interrupted", "Download Failed"),
+    ] {
+        let script = format!("document.querySelector('a').href='{slow}{name}'");
+        super::tools::ask(app, b.view().unwrap(), &script)?;
+        desk.click(0.65, 0.5)?;
+        if state == "complete" {
+            desk.hears("downloadUpdated", |e| {
+                let number = |key| e.get(key).and_then(Value::as_i64).unwrap_or_default();
+                number("speedBytesPerSec") > 0 && number("eta") > 0
+            });
+        }
+        desk.hears("downloadUpdated", |e| {
+            text(e, "filename") == name && text(e, "state") == state
+        });
+        assert_eq!(desk.notified(), [ended(title, name)]);
+    }
+    // The system asks before what came from the web runs.
+    let marked = Command::new("/usr/bin/xattr")
+        .args(["-p", "com.apple.quarantine", &at("tool.command")])
+        .output()?;
+    assert!(marked.status.success() && !marked.stdout.is_empty());
 
     // A row goes, its file stays.
     desk.run("eraseDownload", &row)?;

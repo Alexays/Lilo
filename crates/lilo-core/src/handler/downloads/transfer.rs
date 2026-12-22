@@ -1,10 +1,12 @@
-use super::{Download, Lists, now};
+use super::{Download, Lists, Transfer, now};
 use crate::{chrome, handler::Core, outside::outside};
 use lilo_store::{downloads::Downloads, tabs::Id};
 use std::{
-    io,
+    cell::Cell,
+    io::{self, Write as _},
     path::{Path, PathBuf},
     sync::{MutexGuard, PoisonError},
+    time::{Duration, Instant},
 };
 use stitch_embed::{
     STITCH_DOWNLOAD_DONE, STITCH_DOWNLOAD_FAILED, STITCH_DOWNLOAD_PAUSED, STITCH_EVENT_DOWNLOAD,
@@ -14,6 +16,43 @@ use stitch_sdk::{Decision, HostEvent, json::Value, window::FileDialogOptions};
 
 /// The source of rows whose resume data is what Stitch names their body with; the Swift app's rows have their own.
 const STITCH: &str = "stitch";
+
+thread_local! {
+    static ENDED: Cell<fn(&Core, &Download)> = const { Cell::new(|_, _| ()) };
+}
+
+/// Hands `told` each download of this thread's profiles that completes or fails by itself, a private space's left out.
+pub fn on_download_end(told: fn(&Core, &Download)) {
+    ENDED.set(told);
+}
+
+impl Transfer {
+    pub(super) const fn new(row: i64) -> Self {
+        Self {
+            row,
+            measured: None,
+            speed: 0,
+        }
+    }
+
+    /// Measures the speed at most every 0.3 s, and smooths it: a page shows it as text.
+    fn measure(&mut self, received: i64, now: Instant) {
+        if let Some((then, had)) = self.measured {
+            let elapsed = now - then;
+            if elapsed < Duration::from_millis(300) {
+                return;
+            }
+            let elapsed = i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX);
+            let speed = (received - had).max(0).saturating_mul(1000) / elapsed;
+            self.speed = if self.speed == 0 {
+                speed
+            } else {
+                (speed * 3 + self.speed * 7) / 10
+            };
+        }
+        self.measured = Some((now, received));
+    }
+}
 
 fn safe_name(name: &str) -> &str {
     let name = name.trim();
@@ -153,7 +192,7 @@ impl Core {
         } else {
             list.insert(row)
         };
-        lists.active.insert((private, e.id), id);
+        lists.active.insert((private, e.id), Transfer::new(id));
         let message = updated(lists.of(private).get(id)?);
         drop(lists);
         for id in lost {
@@ -167,20 +206,27 @@ impl Core {
         if e.download_state == STITCH_DOWNLOAD_FAILED {
             lists.asked.remove(&(private, e.id));
         }
-        let id = *lists.active.get(&(private, e.id))?;
+        let received = i64::try_from(e.received).unwrap_or(i64::MAX);
+        let transfer = lists.active.get_mut(&(private, e.id))?;
+        let id = transfer.row;
         let state = match e.download_state {
             STITCH_DOWNLOAD_DONE => "complete",
             STITCH_DOWNLOAD_FAILED => "interrupted",
             STITCH_DOWNLOAD_PAUSED => "paused",
             _ => "inProgress",
         };
+        if state == "inProgress" {
+            transfer.measure(received, Instant::now());
+        } else {
+            *transfer = Transfer::new(id);
+        }
+        let speed = transfer.speed;
         let ended = matches!(state, "complete" | "interrupted");
         if ended {
             lists.active.remove(&(private, e.id));
         }
         let list = lists.of(private);
         let row = list.get(id)?;
-        let received = i64::try_from(e.received).unwrap_or(i64::MAX);
         if row.state == state && row.received == received && row.total == e.total {
             return None;
         }
@@ -198,8 +244,22 @@ impl Core {
                 r.resume = None;
             }
         });
-        let message = updated(list.get(id)?);
+        let row = list.get(id)?.clone();
         drop(lists);
+        if ended && private.is_none() {
+            ENDED.get()(self, &row);
+        }
+        let mut message = updated(&row);
+        if speed > 0 {
+            message.pop();
+            let _ = write!(message, r#","speedBytesPerSec":{speed}"#);
+            if row.total > 0 {
+                // The last second counts as one.
+                let left = (row.total - received + speed - 1) / speed;
+                let _ = write!(message, r#","eta":{left}"#);
+            }
+            message.push(b'}');
+        }
         Some(message)
     }
 
@@ -271,7 +331,7 @@ impl Core {
         let mut lists = self.lists();
         let transfers: Vec<_> = lists.active.extract_if(|key, _| key.0 == private).collect();
         let list = lists.of(private);
-        for ((_, transfer), id) in transfers {
+        for ((_, transfer), Transfer { row: id, .. }) in transfers {
             if keep && list.get(id).is_some_and(|row| row.resume.is_some()) {
                 list.edit(id, |row| "paused".clone_into(&mut row.state));
             } else if profile.cancel_download(transfer).is_ok() {
@@ -298,15 +358,25 @@ impl Core {
         let Some((row, profile)) = row.zip(self.profile(private)) else {
             return Ok(());
         };
-        let mine = |(key, known): (&(Option<Id>, u64), &i64)| {
-            (key.0 == private && *known == id).then_some(key.1)
+        let mine = |(key, row): (&(Option<Id>, u64), i64)| {
+            (key.0 == private && row == id).then_some(key.1)
         };
-        if let Some(transfer) = lists.active.iter().find_map(mine) {
+        if let Some(transfer) = lists
+            .active
+            .iter()
+            .map(|(key, t)| (key, t.row))
+            .find_map(mine)
+        {
             return profile.resume_download(transfer).map_err(io::Error::other);
         }
         if !matches!(row.state.as_str(), "paused" | "interrupted")
             || row.source == "blob"
-            || lists.asked.iter().find_map(mine).is_some()
+            || lists
+                .asked
+                .iter()
+                .map(|(key, &row)| (key, row))
+                .find_map(mine)
+                .is_some()
         {
             return Ok(());
         }
@@ -323,7 +393,7 @@ impl Core {
         let transfer = profile
             .continue_download(&row.url, path, validator)
             .map_err(io::Error::other)?;
-        lists.active.insert((private, transfer), id);
+        lists.active.insert((private, transfer), Transfer::new(id));
         let list = lists.of(private);
         list.edit(id, |row| {
             "inProgress".clone_into(&mut row.state);
@@ -361,7 +431,7 @@ impl Core {
         if let Some(&key) = lists
             .active
             .iter()
-            .find_map(|(key, &v)| (key.0 == private && v == id).then_some(key))
+            .find_map(|(key, transfer)| (key.0 == private && transfer.row == id).then_some(key))
         {
             let profile = self.profile(private)?;
             if action == "pauseDownload" {
@@ -409,4 +479,20 @@ fn remote_names_cannot_select_a_path_or_hide_an_extension() {
         assert_eq!(safe_name(name), "download");
     }
     assert_eq!(safe_name(" résumé.txt "), "résumé.txt");
+}
+
+#[test]
+fn a_speed_is_smoothed_over_measures_a_third_of_a_second_apart() {
+    let start = Instant::now();
+    let mut transfer = Transfer::new(1);
+    let mut at = |ms, received| {
+        transfer.measure(received, start + Duration::from_millis(ms));
+        transfer.speed
+    };
+    assert_eq!(at(0, 500), 0);
+    assert_eq!(at(100, 900), 0);
+    assert_eq!(at(500, 1000), 1000);
+    assert_eq!(at(700, 9000), 1000);
+    assert_eq!(at(1500, 3000), 1300);
+    assert_eq!(at(2000, 0), 910, "one that starts over is not negative");
 }
