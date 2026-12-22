@@ -1,6 +1,10 @@
 //! The commands of the settings, the menus and the address bar, on the extension "Popup" and on one that calls back.
 use super::{Browser, Path, Result, Value, WAIT, WindowApp, fs, json};
-use stitch_sdk::window::{MenuAction, MenuItem};
+use crate::restore::probe;
+use stitch_sdk::{
+    Context,
+    window::{MenuAction, MenuItem},
+};
 
 const ID: &str = "unpacked-2";
 /// Each event the worker hears, and what it finds out, comes back as its badge.
@@ -10,7 +14,12 @@ chrome.runtime.onInstalled.addListener(() =>
   chrome.contextMenus.create({ id: "count", title: "Count tabs", contexts: ["action"] }));
 chrome.contextMenus.onClicked.addListener(async () =>
   show("tabs" + (await chrome.tabs.query({ active: true, currentWindow: true })).length));
-chrome.commands.onCommand.addListener(name => show(name));
+chrome.commands.onCommand.addListener(async name => {
+  show(name);
+  if (name !== "debug") return;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  await chrome.debugger.attach({ tabId: tab.id }, "1.3"); });
+chrome.debugger.onDetach.addListener((_, reason) => show(reason));
 chrome.omnibox.onInputStarted.addListener(() => show("started"));
 chrome.omnibox.onInputChanged.addListener((text, suggest) => {
   suggest([{ content: text, description: text }]); show("changed " + text); });
@@ -99,6 +108,22 @@ pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
             .unwrap()
             .contains("createTab")
     );
+    // No extension comes from the store here, so nothing is asked of it.
+    let context = Context::new()?;
+    let mut observer = probe::attach(&context)?;
+    b.choose(&command(&menu, "Check for Extension Updates").unwrap());
+    probe::wait(app, &mut observer, "extensionsChanged", |event| {
+        let last = event.get("updateCheck").and_then(|c| c.get("lastCheck"));
+        last.and_then(Value::as_f64).is_some_and(|last| last > 0.)
+    });
+    // A folder of the user is never replaced.
+    send(b, "updateExtension", &on)?;
+    probe::wait(app, &mut observer, "extensionActionCompleted", |event| {
+        event.get("action").and_then(Value::as_str) == Some("update")
+            && event.get("success") == Some(&Value::Bool(false))
+    });
+    drop(observer);
+    assert!(b.extension_ready(ID));
     calls(b, app, dir)
 }
 
@@ -107,7 +132,7 @@ fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     fs::create_dir(&path)?;
     fs::write(
         path.join("manifest.json"),
-        r#"{"manifest_version":3,"name":"Calls","version":"1.0","permissions":["contextMenus","tabs"],"action":{},
+        r#"{"manifest_version":3,"name":"Calls","version":"1.0","permissions":["contextMenus","tabs","debugger"],"action":{},
 "background":{"service_worker":"worker.js"},"omnibox":{"keyword":"docs"},"commands":{"run":{"description":"Run"}}}"#,
     )?;
     fs::write(path.join("worker.js"), WORKER)?;
@@ -135,6 +160,35 @@ fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
         &format!(r#"{{"id":"{id}","command":"run"}}"#),
     )?;
     badge("run");
+    let context = Context::new()?;
+    let mut observer = probe::attach(&context)?;
+    let mut debuggers = |count| {
+        let mut first = String::new();
+        probe::wait(app, &mut observer, "extensionDebuggers", |event| {
+            let rows = event.get("debuggers").and_then(Value::as_array);
+            let rows = rows.unwrap_or_default();
+            let id = rows.first().and_then(|row| row.get("id")?.as_str());
+            id.unwrap_or_default().clone_into(&mut first);
+            rows.len() == count
+        });
+        first
+    };
+    send(
+        b,
+        "extensionCommand",
+        &format!(r#"{{"id":"{id}","command":"debug"}}"#),
+    )?;
+    let owner = debuggers(1);
+    assert!(owner.ends_with(&format!("/{id}")), "{owner}");
+    b.command("getExtensionDebuggers", &Value::Null)?;
+    assert_eq!(debuggers(1), owner);
+    send(
+        b,
+        "cancelExtensionDebugging",
+        &format!(r#"{{"id":"{owner}"}}"#),
+    )?;
+    debuggers(0);
+    badge("canceled_by_user");
     for (action, fields, told) in [
         ("omniboxInputStarted", r#""query":"docs ""#, "started"),
         ("omniboxInputChanged", r#""query":"docs a""#, "changed a"),

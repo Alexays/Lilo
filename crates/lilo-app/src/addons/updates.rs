@@ -1,0 +1,524 @@
+//! Newer versions of the extensions the Chrome Web Store gave: looked for and put in place when the user asks.
+use super::{
+    Addon, Catalog, Id, Manifest, Path, PathBuf, Result, Value,
+    calls::acknowledge,
+    manifest::{EVERY_SITE, strings, warnings},
+    now, object, put, string,
+};
+use crate::{profiles::Profile, updates::back, windows::App, words::say};
+use std::{fmt::Write, fs, rc::Rc, sync::mpsc, thread};
+use stitch_sdk::{ProfileHandle, unpack_extension, window::Dialog};
+
+const SERVICE: &str = "https://clients2.google.com/service/update2/crx";
+/// The Chrome the engine names itself, which the store picks a package for.
+const CHROME: &str = "156.0.0.0";
+/// Extensions one request asks of, so that its address stays short.
+const BATCH: usize = 25;
+/// The largest answer and package read, in bytes.
+const ANSWER: usize = 1 << 20;
+const PACKAGE: usize = 256 << 20;
+/// On unless "false": what a look finds is installed, not only listed.
+const AUTOMATIC: &str = "autoUpdateExtensions";
+/// When the store last answered, in seconds since 1970.
+const LOOKED: &str = "extensionUpdateLastCheck";
+
+/// The look under way, or how the last one ended.
+#[derive(Default)]
+pub(super) struct Look {
+    checking: bool,
+    updated: i32,
+    failed: i32,
+}
+
+/// An extension the store gave.
+struct Copy {
+    owner: Id,
+    id: String,
+    version: String,
+    /// The version whose new permissions the user refused.
+    declined: Option<String>,
+    store: PathBuf,
+}
+
+/// Whether the dotted version `a` comes after `b`; a part that is not there counts as 0.
+fn newer(a: &str, b: &str) -> bool {
+    let parts = |version: &str| {
+        let parts = version.split('.').map(|part| part.parse().unwrap_or(0));
+        let mut parts: Vec<u64> = parts.collect();
+        while parts.last() == Some(&0) {
+            parts.pop();
+        }
+        parts
+    };
+    parts(a) > parts(b)
+}
+
+fn check_url(copies: &[Copy]) -> String {
+    let mut url = format!("{SERVICE}?response=updatecheck&prodversion={CHROME}&acceptformat=crx3");
+    for copy in copies {
+        url.push_str("&x=");
+        for byte in format!("id={}&v={}&uc", copy.id, copy.version).bytes() {
+            if byte.is_ascii_alphanumeric() {
+                url.push(byte.into());
+            } else {
+                let _ = write!(url, "%{byte:02X}");
+            }
+        }
+    }
+    url
+}
+
+fn package_url(id: &str) -> String {
+    // Without a platform the service answers nothing.
+    format!(
+        "{SERVICE}?response=redirect&os=mac&arch=x86-64&nacl_arch=x86-64&prod=chromecrx&prodchannel=stable\
+         &prodversion={CHROME}&acceptformat=crx3&x=id%3D{id}%26installsource%3Dondemand%26uc"
+    )
+}
+
+/// The newest version of each extension the service has one for.
+fn versions(answer: &str) -> Vec<(&str, &str)> {
+    // The space keeps `version` from being read inside `prodversionmin`.
+    fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+        let (_, value) = tag.split_once(&format!(" {name}=\""))?;
+        Some(value.split_once('"')?.0)
+    }
+    let apps = answer.split("<app").skip(1).filter_map(|app| {
+        let (_, check) = app.split_once("<updatecheck")?;
+        (attribute(check, "status")? == "ok")
+            .then(|| Some((attribute(app, "appid")?, attribute(check, "version")?)))
+            .flatten()
+    });
+    apps.collect()
+}
+
+/// Gets a file of the web, on a thread that may wait.
+fn get(session: ProfileHandle, url: &str, limit: usize) -> Option<Vec<u8>> {
+    let (tell, told) = mpsc::channel();
+    let done =
+        move |found: std::result::Result<stitch_sdk::Fetched, _>| drop(tell.send(found.ok()));
+    session.fetch(url, limit, done).ok()?;
+    let found = told.recv().ok()??;
+    (found.status == 200).then_some(found.body)
+}
+
+/// Gets the newest package of an extension and unpacks it at `staged`, in the folder of the copies; false unless the
+/// store signed it.
+fn unpack(session: ProfileHandle, id: &str, staged: &Path) -> bool {
+    let Some(package) = get(session, &package_url(id), PACKAGE) else {
+        return false;
+    };
+    let crx = staged.with_extension("crx");
+    let _ = fs::remove_dir_all(staged);
+    let unpacked = fs::write(&crx, package)
+        .map_err(|error| error.to_string())
+        .and_then(|()| unpack_extension(&crx, staged));
+    let _ = fs::remove_file(&crx);
+    unpacked.is_ok_and(|new| new.from_store && new.id == id)
+}
+
+/// Asks the store about `copies`, then tells the app what to do with each.
+fn look(session: ProfileHandle, copies: &[Copy], automatic: bool) {
+    let mut reached = copies.is_empty();
+    for batch in copies.chunks(BATCH) {
+        let answer = get(session, &check_url(batch), ANSWER);
+        reached |= answer.is_some();
+        let answer = answer.map(|answer| String::from_utf8_lossy(&answer).into_owned());
+        let latest = answer.as_deref().map(versions);
+        for copy in batch {
+            let (owner, id) = (copy.owner, copy.id.clone());
+            let Some(latest) = &latest else {
+                back(|app| app.addons.look.borrow_mut().failed += 1);
+                continue;
+            };
+            let found = latest.iter().find(|(known, version)| {
+                *known == id
+                    && newer(version, &copy.version)
+                    && copy.declined.as_deref() != Some(version)
+            });
+            if found.is_some() && automatic {
+                let staged = copy.store.join(format!(".found-{id}"));
+                let unpacked = unpack(session, &id, &staged);
+                back(move |app| app.end_update(owner, &id, &staged, unpacked, false));
+                continue;
+            }
+            let version = found.map_or_else(String::new, |(_, version)| (*version).to_owned());
+            back(move |app| {
+                let profile = app.profiles.opened().into_iter();
+                let mut profile = profile.filter(|profile| profile.core.profile_id() == owner);
+                if let Some(profile) = profile.next()
+                    && let Some(addon) = profile.addons.borrow_mut().get_mut(&id)
+                {
+                    addon.available = version;
+                }
+            });
+        }
+    }
+    back(move |app| {
+        if reached {
+            app.profiles
+                .home
+                .settings
+                .set(LOOKED, Some(&now().to_string()));
+        }
+        app.addons.look.borrow_mut().checking = false;
+        app.publish_look();
+    });
+}
+
+impl Addon {
+    fn version(&self) -> &str {
+        let manifest = self.manifest.as_ref();
+        manifest.map_or_else(|| self.text("version"), |manifest| &manifest.version)
+    }
+
+    /// What `new` could do that this version cannot, as the install dialog says it.
+    fn added(&self, new: &Manifest) -> Vec<String> {
+        let mut permissions = strings(self.access.get("optionalPermissions"));
+        let mut hosts = strings(self.access.get("optionalMatchPatterns"));
+        if let Some(manifest) = &self.manifest {
+            permissions.extend_from_slice(&manifest.permissions);
+            hosts.extend_from_slice(&manifest.hosts);
+        }
+        let every = hosts.iter().any(|host| EVERY_SITE.contains(&host.as_str()));
+        let added = |new: &[String], known: &[String]| -> Vec<String> {
+            let added = new.iter().filter(|new| !known.contains(new));
+            added.cloned().collect()
+        };
+        let permissions = added(&new.permissions, &permissions);
+        let hosts = if every {
+            Vec::new()
+        } else {
+            added(&new.hosts, &hosts)
+        };
+        warnings(&permissions, &hosts)
+    }
+}
+
+impl Catalog {
+    /// The extensions the store updates: never a folder of the user, nor one another service serves.
+    fn copies(&self) -> impl Iterator<Item = Copy> {
+        let mine = self.items.iter().filter(|item| {
+            let store = |id: &str| id.len() == 32 && id.bytes().all(|b| matches!(b, b'a'..=b'p'));
+            let manifest = item.manifest.as_ref();
+            store(&item.id)
+                && item.path().starts_with(&self.store)
+                && manifest.is_none_or(|manifest| manifest.from_store)
+        });
+        let owner = self.owner_id;
+        mine.map(move |item| {
+            let declined = item.access.get("declinedUpdateVersion");
+            Copy {
+                owner,
+                id: item.id.clone(),
+                version: item.version().to_owned(),
+                declined: declined.and_then(Value::as_str).map(str::to_owned),
+                store: self.store.clone(),
+            }
+        })
+    }
+
+    /// The state of the updates as the interface takes it.
+    pub(super) fn update_check(&self, look: &Look) -> Value<'static> {
+        let listed = self.items.iter().filter(|item| !item.available.is_empty());
+        let last = self.home.settings.get(LOOKED, |at| at?.parse().ok());
+        object(vec![
+            ("checking", Value::Bool(look.checking)),
+            ("lastCheck", Value::Number(last.unwrap_or_default())),
+            ("updated", Value::Int(look.updated)),
+            ("available", Value::Number(listed.count() as f64)),
+            ("failed", Value::Int(look.failed)),
+        ])
+    }
+
+    /// Where the version an update replaces waits until the new one runs.
+    fn replaced(&self, id: &str) -> PathBuf {
+        self.store.join(format!(".{id}.update-bak"))
+    }
+
+    /// Puts the folder `staged` in place of an extension's.
+    fn replace(&mut self, id: &str, staged: &Path) -> Result<()> {
+        let replaced = self.replaced(id);
+        let path = self.get(id).ok_or("The extension is gone")?.path();
+        let path = path.to_owned();
+        let _ = fs::remove_dir_all(&replaced);
+        fs::rename(&path, &replaced)?;
+        if let Err(error) = fs::rename(staged, &path) {
+            fs::rename(&replaced, &path)?;
+            return Err(error.into());
+        }
+        self.read_again(id);
+        self.edit(id, |addon| {
+            put(&mut addon.access, "declinedUpdateVersion", None);
+            addon.pending = addon.enabled().then_some("update");
+        });
+        Ok(())
+    }
+
+    fn read_again(&mut self, id: &str) {
+        self.edit(id, |addon| {
+            addon.available.clear();
+            addon.refresh();
+            if let Some(manifest) = &addon.manifest {
+                let (name, version) = (string(&manifest.name), string(&manifest.version));
+                put(&mut addon.record, "name", Some(name));
+                put(&mut addon.record, "version", Some(version));
+            }
+        });
+    }
+
+    /// Ends an update once the new version ran; one that does not run goes, and the version before comes back.
+    pub(super) fn settle_update(&mut self, id: &str, runs: bool) {
+        let replaced = self.replaced(id);
+        if !runs
+            && replaced.exists()
+            && let Some(path) = self.get(id).map(|addon| addon.path().to_owned())
+        {
+            let _ = fs::remove_dir_all(&path);
+            let _ = fs::rename(&replaced, &path);
+            self.read_again(id);
+        }
+        let _ = fs::remove_dir_all(&replaced);
+    }
+}
+
+impl App {
+    /// Asks the store for newer versions of the extensions of every opened profile.
+    pub(super) fn look_for_extension_updates(&self) -> Result<()> {
+        if self.addons.look.borrow().checking {
+            return Ok(());
+        }
+        let session = self.front().ok_or("No window")?.session(None)?;
+        let mut copies = Vec::new();
+        for profile in self.profiles.opened() {
+            copies.extend(profile.addons.borrow().copies());
+        }
+        self.addons.look.replace(Look {
+            checking: true,
+            ..Look::default()
+        });
+        self.publish_look();
+        let settings = &self.profiles.home.settings;
+        let automatic = settings.get(AUTOMATIC, |on| on != Some("false"));
+        thread::spawn(move || look(session, &copies, automatic));
+        Ok(())
+    }
+
+    fn publish_look(&self) {
+        for profile in self.profiles.opened() {
+            self.publish_addons(&profile);
+        }
+    }
+
+    /// Installs the newest version of an extension, once the user accepted what it adds.
+    pub(super) fn update_extension(profile: &Rc<Profile>, id: &str) {
+        let mut catalog = profile.addons.borrow_mut();
+        let copy = catalog.copies().find(|copy| copy.id == id);
+        let Some((copy, addon)) = copy.zip(catalog.get_mut(id)) else {
+            drop(catalog);
+            return acknowledge(id, "update", Some("Extension update failed"));
+        };
+        if std::mem::replace(&mut addon.updating, true) {
+            return;
+        }
+        drop(catalog);
+        let session = profile.web.handle();
+        thread::spawn(move || {
+            let staged = copy.store.join(format!(".asked-{}", copy.id));
+            let unpacked = unpack(session, &copy.id, &staged);
+            back(move |app| app.end_update(copy.owner, &copy.id, &staged, unpacked, true));
+        });
+    }
+
+    /// Installs the version unpacked at `staged`, if it was, and counts it or tells the user who asked.
+    fn end_update(&self, owner: Id, id: &str, staged: &Path, unpacked: bool, asked: bool) {
+        let mut opened = self.profiles.opened().into_iter();
+        let profile = opened.find(|profile| profile.core.profile_id() == owner);
+        let placed = match &profile {
+            Some(profile) if unpacked => self.place_update(profile, id, staged, asked),
+            _ => Err("Extension update failed".into()),
+        };
+        let _ = fs::remove_dir_all(staged);
+        if !asked {
+            let mut look = self.addons.look.borrow_mut();
+            look.updated += i32::from(matches!(placed, Ok(true)));
+            look.failed += i32::from(placed.is_err());
+            drop(look);
+        }
+        let Some(profile) = profile else { return };
+        let mut loads = false;
+        if let Some(addon) = profile.addons.borrow_mut().get_mut(id) {
+            addon.updating &= !asked;
+            loads = matches!(placed, Ok(true)) && addon.pending.is_some();
+        }
+        // What loads now ends in `publish_addons`.
+        if !loads {
+            if matches!(placed, Ok(true)) {
+                profile.addons.borrow_mut().settle_update(id, true);
+            }
+            if asked {
+                let error = placed.err().map(|error| error.to_string());
+                acknowledge(id, "update", error.as_deref());
+            }
+        }
+        self.follow_addons(&profile);
+    }
+
+    /// False when the version is only listed: it adds permissions, which the user has yet to accept or refused.
+    fn place_update(
+        &self,
+        profile: &Rc<Profile>,
+        id: &str,
+        staged: &Path,
+        asked: bool,
+    ) -> Result<bool> {
+        let new = Manifest::read(staged)?;
+        let mut catalog = profile.addons.borrow_mut();
+        let addon = catalog.get_mut(id).ok_or("The extension is gone")?;
+        if !newer(&new.version, addon.version()) {
+            return Err("The store has no newer version".into());
+        }
+        let added = addon.added(&new);
+        if !added.is_empty() && !asked {
+            addon.available = new.version;
+            return Ok(false);
+        }
+        if !added.is_empty() {
+            let enable = |on| {
+                move |addon: &mut Addon| {
+                    put(&mut addon.record, "enabled", Some(Value::Bool(on)));
+                }
+            };
+            catalog.edit(id, enable(false));
+            drop(catalog);
+            self.follow_addons(profile);
+            let title = say("%@ needs new permissions").replace("%@", &new.name);
+            let mut text = say("The update to version %@ also asks to:");
+            text = text.replace("%@", &new.version);
+            for warning in added {
+                text.push_str("\n- ");
+                text.push_str(&warning);
+            }
+            let (accept, refuse) = (say("Accept and Enable"), say("Keep Disabled"));
+            let accepted = Dialog::confirm(&title, &text, &accept, &refuse)?;
+            catalog = profile.addons.borrow_mut();
+            if !accepted {
+                catalog.edit(id, |addon| {
+                    let version = Some(string(&new.version));
+                    put(&mut addon.access, "declinedUpdateVersion", version);
+                    addon.available.clear();
+                });
+                return Ok(false);
+            }
+            catalog.edit(id, enable(true));
+        }
+        catalog.replace(id, staged)?;
+        drop(catalog);
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::tests, *};
+    use lilo_core::handler::{app::AppCore, tabs::format_id};
+    use std::sync::Arc;
+
+    const ID: &str = "abcdefghijklmnopabcdefghijklmnop";
+
+    #[test]
+    fn versions_compare_part_by_part() {
+        assert!(newer("1.10", "1.9") && newer("2", "1.9.9") && newer("1.0.1", "1"));
+        assert!(!newer("1.0", "1") && !newer("1.9", "1.10") && !newer("", "0.1"));
+    }
+
+    #[test]
+    fn the_store_is_asked_and_read_as_chrome_does() {
+        let copy = Copy {
+            owner: 1,
+            id: ID.into(),
+            version: "1.2".into(),
+            declined: None,
+            store: PathBuf::new(),
+        };
+        let asked = check_url(&[copy]);
+        assert!(
+            asked.ends_with(&format!("&x=id%3D{ID}%26v%3D1%2E2%26uc")),
+            "{asked}"
+        );
+        assert!(package_url(ID).contains(&format!("&x=id%3D{ID}%26installsource")));
+        let answer = format!(
+            r#"<gupdate><app appid="{ID}" status="ok"><updatecheck prodversionmin="9" status="ok" version="1.3"/></app>
+<app appid="b"><updatecheck status="noupdate" version="7"/></app><app appid="c" status="error"/></gupdate>"#
+        );
+        assert_eq!(versions(&answer), [(ID, "1.3")]);
+    }
+
+    fn catalog(name: &str) -> (PathBuf, Catalog) {
+        let dir = tests::folder(name);
+        let home = Arc::new(AppCore::open(&dir).unwrap());
+        let store = home.profile_dir(tests::PROFILE).join("Extensions");
+        for id in [ID, "ponmlkjihgfedcbaponmlkjihgfedcba"] {
+            let served = r#","update_url":"https://updates.example/x""#;
+            let path = tests::extension(&store, id, if id == ID { "" } else { served });
+            let record = format!(
+                r#"{{"name":"{id}","version":"1.0","path":"{}","enabled":true}}"#,
+                path.display()
+            );
+            tests::keep(&home, &format!("extension {id}"), &record);
+        }
+        (store, Catalog::open(&home, tests::PROFILE))
+    }
+
+    fn unpacked(store: &Path, version: &str, more: &str) -> PathBuf {
+        let staged = tests::extension(store, ".found", more);
+        let file = staged.join("manifest.json");
+        let manifest = fs::read_to_string(&file).unwrap();
+        let version = format!(r#""version":"{version}""#);
+        fs::write(&file, manifest.replace(r#""version":"1.0""#, &version)).unwrap();
+        staged
+    }
+
+    /// What `checkExtensionUpdates` asks about and `updateExtension` puts in place.
+    #[test]
+    fn an_update_takes_the_place_of_a_store_copy_and_leaves_if_it_does_not_run() {
+        let (store, mut catalog) = catalog("update");
+        let copies: Vec<_> = catalog.copies().map(|copy| copy.id).collect();
+        assert_eq!(copies, [ID], "another service serves the other");
+        for (version, runs, left) in [("1.1", true, "1.1"), ("1.2", false, "1.1")] {
+            let staged = unpacked(&store, version, "");
+            catalog.replace(ID, &staged).unwrap();
+            assert!(!staged.exists());
+            let addon = catalog.get(ID).unwrap();
+            assert_eq!((addon.version(), addon.pending), (version, Some("update")));
+            catalog.settle_update(ID, runs);
+            let addon = catalog.get(ID).unwrap();
+            assert_eq!((addon.version(), addon.text("version")), (left, left));
+            assert!(!catalog.replaced(ID).exists());
+        }
+        let known = Catalog::open(&catalog.home, tests::PROFILE);
+        assert_eq!(known.get(ID).unwrap().text("version"), "1.1");
+        assert_eq!(known.owner, format_id(tests::PROFILE));
+    }
+
+    #[test]
+    fn an_update_that_adds_permissions_says_which() {
+        crate::words::speak(Some("en"));
+        let (store, mut catalog) = catalog("added");
+        let more = r#","permissions":["storage","tabs"],"host_permissions":["*://a.example/*"]"#;
+        let new = Manifest::read(&unpacked(&store, "2.0", more)).unwrap();
+        let addon = catalog.get_mut(ID).unwrap();
+        assert_eq!(addon.added(&new).len(), 2);
+        let granted = Value::Array(vec![string("<all_urls>")]);
+        put(&mut addon.access, "optionalMatchPatterns", Some(granted));
+        assert_eq!(
+            addon.added(&new),
+            ["See the list and content of your open tabs"]
+        );
+        addon.available = "2.0".into();
+        let shown = catalog.update_check(&Look::default());
+        assert_eq!(shown.get("available").and_then(Value::as_i64), Some(1));
+        let row = catalog.get(ID).unwrap().row(true, 1, -1, &store);
+        assert_eq!(row.get("availableUpdate"), Some(&string("2.0")));
+    }
+}

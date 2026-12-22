@@ -301,6 +301,15 @@ impl Caller<'_> {
         let Some(addon) = catalog.get_mut(&self.id) else {
             return;
         };
+        if let Some(change) = method.strip_prefix("debugger.") {
+            let tab = (self.raw, number(first.get("tabId")).unwrap_or(-1));
+            addon.debugs.retain(|known| *known != tab);
+            if change == "attach" {
+                addon.debugs.push(tab);
+            }
+            drop(catalog);
+            return self.app.follow_debuggers();
+        }
         if let Some(change) = method.strip_prefix("contextMenus.") {
             return super::menus::change(&mut addon.menus, self.raw, change, args);
         }

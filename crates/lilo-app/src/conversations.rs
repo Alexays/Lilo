@@ -6,7 +6,7 @@ mod sign_in;
 use super::{
     Id, Rc,
     agents::{on_main, post},
-    chrome,
+    chrome, terminal,
     windows::App,
     words::say,
 };
@@ -23,13 +23,18 @@ use lilo_store::tabs::Node;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::Duration,
 };
-use stitch_sdk::window::{Dialog, Notifications, WindowApp};
+use stitch_sdk::window::{Attention, Dialog, Notifications, WindowApp};
 
 /// Starts the identifier of a conversation's notification, which its tab ends.
 pub(super) const NOTIFICATION: &str = "lilo.conversation.";
+/// The pictures a thread shows, and how large.
+const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "avif"];
+const PICTURE: u64 = 20_000_000;
 /// How long a file of the web can take: an agent can be large.
 const DOWNLOAD: Duration = Duration::from_mins(10);
 
@@ -39,8 +44,10 @@ pub(super) struct Conversations {
     /// The conversations on screen in each window.
     shown: RefCell<HashMap<u64, HashSet<Id>>>,
     telling: Cell<bool>,
+    /// The Dock's icon asks for the user until a conversation is answered or seen.
+    attention: RefCell<Option<Attention>>,
     /// The hidden terminals of the sign-ins that run, by conversation.
-    hidden: RefCell<HashMap<Id, Arc<super::terminal::session::Session>>>,
+    hidden: RefCell<HashMap<Id, Arc<terminal::session::Session>>>,
     /// The terminal tabs a sign-in runs in, and who it is for.
     terminals: RefCell<HashMap<Id, For>>,
 }
@@ -57,6 +64,50 @@ impl Conversations {
 
 fn send(window: u64, event: &Json) {
     chrome::send(window, value::text(event).as_bytes());
+}
+
+/// The picture of a thread the interface asks for at `conversation-file/` and its path.
+pub(super) fn local_image(asked: &Path) -> Option<Vec<u8>> {
+    let host = terminal::app()?.conversations.host()?;
+    let tabs = host.tabs().into_iter();
+    picture(asked, tabs.filter_map(|tab| host.working_folder(tab)))
+}
+
+/// A picture in one of `folders`, those of the open conversations, wherever links lead: nothing else of the disk.
+fn picture(asked: &Path, mut folders: impl Iterator<Item = PathBuf>) -> Option<Vec<u8>> {
+    let file = Path::new("/").join(asked.strip_prefix("conversation-file").ok()?);
+    let file = fs::canonicalize(file).ok()?;
+    let kind = file.extension()?.to_str()?.to_ascii_lowercase();
+    let meta = fs::metadata(&file).ok()?;
+    let within = |folder| fs::canonicalize(folder).is_ok_and(|folder| file.starts_with(folder));
+    let shown = PICTURES.contains(&&*kind) && meta.is_file() && meta.len() < PICTURE;
+    (shown && folders.any(within)).then(|| fs::read(&file).ok())?
+}
+
+/// The buttons of a permission a conversation asks for: its request and the option each one picks, then its title. A
+/// question has none: it takes more than a yes.
+fn buttons(summary: &Json) -> Vec<(String, String)> {
+    let Some(asked) = summary.get("permission") else {
+        return Vec::new();
+    };
+    let options = asked.get("options").and_then(|options| options.as_array());
+    let options = options.unwrap_or_default();
+    let kinds = [
+        ("allow_once", "Allow"),
+        ("allow_always", "Always Allow"),
+        ("reject_once", "Don't Allow"),
+    ];
+    let button = |(kind, title)| {
+        let mut of_kind = options.iter();
+        let option = of_kind.find(|option| value::string(option, "kind") == Some(kind))?;
+        let option = value::string(option, "optionId")?;
+        let request = value::string(asked, "requestId")?;
+        Some((format!("{request}\n{option}"), say(title)))
+    };
+    if asked.get("question").is_some_and(Json::truthy) {
+        return Vec::new();
+    }
+    kinds.into_iter().filter_map(button).collect()
 }
 
 fn withdraw(tab: Id) {
@@ -149,6 +200,7 @@ impl App {
                     .borrow_mut()
                     .retain(|_, known| *known != tab);
                 withdraw(tab);
+                self.keep_awake().unwrap_or_else(super::Host::alert);
                 self.list_conversations();
             }
         }
@@ -193,17 +245,25 @@ impl App {
                 if !self.sees(tab) {
                     let asked = host.asks(tab).filter(|title| !title.is_empty());
                     let asked = asked.unwrap_or_else(|| say("Waiting for your answer"));
-                    Self::notify_conversation(&host, tab, &asked, true);
+                    let summary = host.summary(tab);
+                    let buttons = summary.map(|summary| buttons(&summary));
+                    let buttons = buttons.unwrap_or_default();
+                    Self::notify_conversation(&host, tab, &asked, true, &buttons);
+                    let attention = self.runtime().map(|runtime| runtime.request_attention());
+                    self.conversations.attention.replace(attention);
                 }
             }
-            News::Answered(tab) => withdraw(tab),
+            News::Answered(tab) => {
+                withdraw(tab);
+                self.conversations.attention.take();
+            }
             News::Done(tab, said) => {
                 if !self.sees(tab) {
                     host.mark_unread(tab);
                     let settings = &self.profiles.home.settings;
                     if settings.get("agentsNotifyDone", |on| on != Some("false")) {
                         let said = said.unwrap_or_else(|| say("Done"));
-                        Self::notify_conversation(&host, tab, &said, false);
+                        Self::notify_conversation(&host, tab, &said, false, &[]);
                     }
                 }
             }
@@ -254,11 +314,29 @@ impl App {
         };
         let asks = row.asks || self.asks_for(tab);
         let followed = profile.core.follow_conversation(tab, &row, asks);
-        followed.unwrap_or_else(super::Host::alert);
+        followed
+            .map_err(Into::into)
+            .and_then(|()| self.keep_awake())
+            .unwrap_or_else(super::Host::alert);
         self.list_conversations();
     }
 
-    fn notify_conversation(host: &Host, tab: Id, body: &str, sound: bool) {
+    /// A notification's button: the question it was about, or none if that one was answered since.
+    pub(super) fn press_conversation(&self, tab: Id, button: &str) {
+        if let Some(host) = self.conversations.host()
+            && let Some((request, option)) = button.split_once('\n')
+        {
+            host.answer(tab, request, Some(option));
+        }
+    }
+
+    fn notify_conversation(
+        host: &Host,
+        tab: Id,
+        body: &str,
+        sound: bool,
+        buttons: &[(String, String)],
+    ) {
         let title = host.row(tab).map(|row| row.title).unwrap_or_default();
         let title = if title.is_empty() {
             host.agent_name(tab).unwrap_or_else(|| "Agent".to_owned())
@@ -266,7 +344,9 @@ impl App {
             title
         };
         let id = format!("{NOTIFICATION}{}", format_id(tab));
-        let _ = Notifications::post(&id, &title, body, sound, &[]);
+        let buttons = buttons.iter().map(|(id, title)| (&**id, &**title));
+        let buttons: Vec<_> = buttons.collect();
+        let _ = Notifications::post(&id, &title, body, sound, &buttons);
     }
 
     /// Sends every window the conversations, once per turn.
@@ -346,4 +426,52 @@ impl super::Browser {
     pub fn serves_agents(&self) -> bool {
         self.app.agents.serves()
     }
+}
+
+#[test]
+fn a_permission_is_answered_from_its_notification_a_question_is_not() {
+    let read = |question| {
+        let text = format!(
+            r#"{{"permission":{{"requestId":"7","question":{question},"options":[{{"optionId":"no","kind":"reject_once"}},{{"optionId":"never","kind":"reject_always"}},{{"optionId":"yes","kind":"allow_once"}}]}}}}"#
+        );
+        buttons(&value::read(text.as_bytes()).unwrap())
+    };
+    let button = |id: &str, title: &str| (id.to_owned(), title.to_owned());
+    assert_eq!(
+        read(false),
+        [button("7\nyes", "Allow"), button("7\nno", "Don't Allow")]
+    );
+    assert!(read(true).is_empty());
+    assert!(buttons(&object! {}).is_empty());
+}
+
+#[test]
+fn a_thread_shows_the_pictures_of_its_folder_alone() {
+    let root = std::env::temp_dir().join(format!("lilo-pictures-{}", std::process::id()));
+    let project = root.join("project");
+    fs::create_dir_all(&project).unwrap();
+    for file in ["project/a b.PNG", "project/notes.md", "secret.png"] {
+        fs::write(root.join(file), file).unwrap();
+    }
+    std::os::unix::fs::symlink(root.join("secret.png"), project.join("link.png")).unwrap();
+    let read = |file: &str| {
+        let path = root.join(file);
+        let asked = Path::new("conversation-file").join(path.strip_prefix("/").unwrap());
+        picture(&asked, std::iter::once(project.clone()))
+    };
+    assert_eq!(
+        read("project/a b.PNG").as_deref(),
+        Some(&b"project/a b.PNG"[..])
+    );
+    for file in [
+        "project/notes.md",
+        "project/link.png",
+        "project/../secret.png",
+        "secret.png",
+        "project/gone.png",
+    ] {
+        assert_eq!(read(file), None, "{file}");
+    }
+    assert_eq!(picture(Path::new("index.png"), std::iter::empty()), None);
+    fs::remove_dir_all(root).unwrap();
 }

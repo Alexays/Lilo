@@ -116,6 +116,7 @@ impl Host {
             self.app.release(&pages)?;
             self.app.close_littles(|little| little.private == Some(id));
             profiles.retire(id);
+            self.app.follow_debuggers();
         }
         Ok(())
     }

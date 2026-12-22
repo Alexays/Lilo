@@ -63,6 +63,11 @@ pub(crate) fn ended(tab: Id) {
     }
 }
 
+/// The tabs a card names.
+pub fn active() -> Vec<Id> {
+    ACTIVE.with_borrow(|active| active.iter().map(|&(id, _)| id).collect())
+}
+
 /// Whether a card names `tab`.
 pub(crate) fn names(tab: Id) -> bool {
     ACTIVE.with_borrow(|active| active.iter().any(|(id, _)| *id == tab))

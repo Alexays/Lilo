@@ -116,6 +116,12 @@ static FIXED: &[Entry] = &[
         &[],
         crate::menus::Does::Run("openExtensions"),
     ),
+    Entry::Item(
+        "",
+        "Check for Extension Updates",
+        &[],
+        crate::menus::Does::Run("checkExtensionUpdates"),
+    ),
 ];
 
 impl Host {

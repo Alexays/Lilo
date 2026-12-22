@@ -145,7 +145,7 @@ test("markdown images parse before links", () => {
 });
 
 test("image sources: local files go through Lilo, remote ones stay links", () => {
-  const local = (path: string) => ({ type: "image", src: `lilo-chrome://ui/conversation-file/${encodeURIComponent(path)}` });
+  const local = (path: string) => ({ type: "image", src: `./conversation-file/${encodeURIComponent(path)}` });
   assert.deepEqual(imageSource("./out/a b.png", "/p/app"), local("/p/app/out/a b.png"));
   assert.deepEqual(imageSource("file:///p/app/shot.JPG", "/p/app"), local("/p/app/shot.JPG"));
   assert.deepEqual(imageSource("/p/app/logo.svg?v=2", ""), local("/p/app/logo.svg"));

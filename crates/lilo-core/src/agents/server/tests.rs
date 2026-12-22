@@ -9,11 +9,14 @@ struct Fake {
     answer: Mutex<Option<bool>>,
     asked: Condvar,
     left: Mutex<Vec<u64>>,
+    /// The program behind each handshake.
+    identities: Mutex<Vec<String>>,
     log: Option<Log>,
 }
 
 impl Desk for Fake {
     fn admit(&self, session: &Arc<Session>, greeting: &Greeting<'_>) -> bool {
+        lock(&self.identities).push(session.info().identity.clone());
         let known = lock(&self.known);
         let known = |given: &str| known.iter().any(|known| known == given);
         known(&session.info().client) || greeting.resumes.is_some_and(known)
@@ -115,7 +118,8 @@ fn code(reply: &Json) -> Option<i64> {
 fn started(folder: &Scratch, fake: Fake) -> (Arc<Fake>, Server) {
     let fake = Arc::new(fake);
     let desk: Arc<Fake> = Arc::clone(&fake);
-    let server = Server::start(&folder.0, desk).unwrap();
+    let own = std::env::current_exe().unwrap();
+    let server = Server::start(&folder.0, &own, desk).unwrap();
     (fake, server)
 }
 
@@ -128,7 +132,7 @@ fn the_socket_is_the_users_alone_and_goes_with_its_server() {
     let (fake, server) = started(&folder, Fake::default());
     assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
     assert!(
-        Server::start(&folder.0, fake).is_err(),
+        Server::start(&folder.0, Path::new(""), fake).is_err(),
         "one Lilo per folder"
     );
     drop(server);
@@ -216,4 +220,36 @@ fn a_call_ends_with_its_reply_its_stop_or_its_client() {
     let log = folder.read("Actions/client-goose.jsonl");
     assert!(log.contains(r#""code":"needs_user""#) && log.contains(r#""possibleCommit":true"#));
     assert!(log.contains(r#""host":"example.com""#));
+}
+
+#[test]
+fn only_the_proven_helper_names_its_agent() {
+    let folder = Scratch::new();
+    let named = r#"{"lilo/agent":{"identity":"team T","executable":"~/agent"}}"#;
+    let answer = |challenge: &Json, given: Option<&str>| {
+        assert_eq!(string(challenge, "method"), Some("lilo/challenge"));
+        let nonce = string(challenge.get("params").unwrap(), "nonce").unwrap();
+        let nonce = given.unwrap_or(nonce);
+        format!(r#"{{"method":"lilo/answer","params":{{"nonce":"{nonce}"}}}}"#)
+    };
+    let (fake, server) = started(&folder, Fake::default());
+    for given in [None, Some("0000")] {
+        let mut client = Client::new(&folder);
+        let challenge = client.greet("goose", named);
+        let hello = client.ask(&answer(&challenge, given));
+        assert!(hello.get("result").is_some());
+    }
+    Client::new(&folder).greet("goose", "{}");
+    assert_eq!(*lock(&fake.identities), ["team T", "", ""]);
+    drop(server);
+
+    let fake = Arc::new(Fake::default());
+    let desk: Arc<Fake> = Arc::clone(&fake);
+    let _server = Server::start(&folder.0, Path::new("/bin/sh"), desk).unwrap();
+    let hello = Client::new(&folder).greet("goose", named);
+    assert!(
+        hello.get("result").is_some(),
+        "another program is not asked"
+    );
+    assert_eq!(*lock(&fake.identities), [""]);
 }

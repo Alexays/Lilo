@@ -1,6 +1,6 @@
 //! What the user is asked before an agent comes in, takes one of their profiles or acts for them. The agent's thread
 //! waits; the question shows under the address bar.
-use super::{App, Host, Id, office::Office, on_main, post};
+use super::{App, Host, Id, office::Office, on_main, post, say};
 use lilo_core::{
     agents::{
         ToolError, display_name, permissions,
@@ -13,7 +13,10 @@ use std::{
     sync::{atomic::Ordering, mpsc},
     time::Duration,
 };
+use stitch_sdk::window::{Attention, Notifications};
 
+/// Starts the identifier of the notification of a question no window shows.
+pub(crate) const NOTIFICATION: &str = "lilo.agent.consent.";
 /// Long enough to come back to the computer: the client is told of the wait meanwhile.
 pub(super) const CONNECTION: Duration = Duration::from_mins(10);
 pub(super) const PROFILE: Duration = Duration::from_mins(2);
@@ -27,6 +30,8 @@ pub(super) struct Question {
     /// The tab of a question about a page: only the window with it asks.
     tab: Option<Id>,
     answer: mpsc::Sender<bool>,
+    /// The Dock's icon asks for the user until the question goes.
+    attention: Option<Attention>,
 }
 
 impl Question {
@@ -38,6 +43,7 @@ impl Question {
     fn close(&self) {
         let closed = object! { "event" => "permissionRequestClosed", "requestId" => &self.id };
         chrome::broadcast(value::text(&closed).as_bytes());
+        let _ = Notifications::withdraw(&format!("{NOTIFICATION}{}", self.id));
     }
 }
 
@@ -117,19 +123,30 @@ pub(super) fn ask(
         drop(info);
         (value::text(&event), session.id)
     };
+    let client = display_name(&session.info().client);
     let (answer, answered) = mpsc::channel();
-    let question = Question {
-        id: id.clone(),
-        session: number,
-        event,
-        tab,
-        answer,
-    };
+    let asked = id.clone();
     post(move |app| {
+        let mut question = Question {
+            id: asked,
+            session: number,
+            event,
+            tab,
+            answer,
+            attention: None,
+        };
         for window in app.windows() {
             if question.shows_in(&window) {
                 chrome::send(window.id, question.event.as_bytes());
             }
+        }
+        // Lock screens show notifications: this one names the agent alone.
+        if app.in_background() {
+            let id = format!("{NOTIFICATION}{}", question.id);
+            let waits = say("Waiting for your answer");
+            let _ = Notifications::post(&id, &client, &waits, true, &[]);
+        } else {
+            question.attention = app.runtime().map(|runtime| runtime.request_attention());
         }
         app.agents.questions.borrow_mut().push(question);
         app.question_changed(number);
