@@ -15,6 +15,7 @@ mod folder;
 mod history;
 mod icons;
 mod imports;
+mod intents;
 mod links;
 mod little;
 mod locks;
@@ -26,6 +27,7 @@ mod package;
 mod pages;
 mod processes;
 mod profiles;
+mod quit;
 mod saved;
 mod screen_time;
 mod scripts;
@@ -66,8 +68,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::SystemTime;
 use stitch_sdk::window::{
-    CalendarEvent, ChildId, ItemState, KeyEvent, MenuAction, MenuItem, Quit, ScriptCall,
-    ScriptValue, UsagePage, Window, WindowApp, WindowEvent,
+    CalendarEvent, ChildId, Intent, IntentValue, ItemState, KeyEvent, MenuAction, MenuItem, Quit,
+    ScriptCall, ScriptValue, UsagePage, Window, WindowApp, WindowEvent,
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
@@ -142,14 +144,17 @@ impl std::fmt::Debug for Browser {
 }
 
 impl Browser {
+    /// Opens the folder `dir`. `key` answers the one a profile's session is sealed under, and `webkit` is where a Lilo on
+    /// WebKit kept what its pages and extensions stored.
     pub fn open(
         runtime: &Rc<WindowApp>,
         context: &'static Context,
         dir: &Path,
         create: windows::Create,
         key: impl Fn(&Path) -> std::io::Result<[u8; 32]> + 'static,
+        webkit: Option<std::path::PathBuf>,
     ) -> Result<Self> {
-        let app = App::open(runtime, context, dir, create, Box::new(key))?;
+        let app = App::open(runtime, context, dir, create, Box::new(key), webkit)?;
         Ok(Self { app })
     }
     /// Fetches the content blocker's lists when they are old, from now on.
@@ -230,6 +235,10 @@ impl Browser {
     pub fn script(&self, call: &ScriptCall<'_>) -> std::result::Result<ScriptValue, String> {
         self.front().script(call)
     }
+    /// Answers an action of Shortcuts, or the Focus filter.
+    pub fn intent(&self, intent: &Intent) -> Result<IntentValue> {
+        self.app.intent(intent)
+    }
     /// Opens a link another app hands over.
     pub fn open_link(&self, url: &str) -> Result<()> {
         self.app.open_link(url)
@@ -306,7 +315,7 @@ impl Host {
             let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
             let restyles = action == "updateSpace"
                 || setting && key.is_some_and(|key| key.starts_with("terminal"));
-            let locale = setting && key == Some("locale");
+            let menus = setting && matches!(key, Some("locale" | "showDevelopMenu"));
             let lists = setting && key.is_some_and(|key| filters::CHOICES.contains(&key));
             let rules = setting && key.is_some_and(|key| filters::RULES.contains(&key));
             let agents = setting && key == Some("agentControlEnabled");
@@ -342,7 +351,7 @@ impl Host {
             if talks {
                 self.app.follow_conversations();
             }
-            if locale {
+            if menus {
                 self.app.refresh_menus().unwrap_or_else(Self::alert);
             }
             if hot_key {
@@ -401,6 +410,7 @@ impl Host {
                         self.app.profiles.sync_addons(&profile, true);
                         self.app.index_bookmarks(profile.core.profile_id());
                     }
+                    self.app.recheck_extension_updates()?;
                     self.app.show_icon();
                     self.app.follow_devices();
                     self.app.follow_meetings(false);

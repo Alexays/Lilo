@@ -11,7 +11,7 @@ use std::{fs, path::Path, rc::Rc, time::Duration};
 use stitch_sdk::{
     Context,
     json::Value,
-    window::{MousePhase, Quit, Window, WindowEvent},
+    window::{MousePhase, Quit, WindowEvent},
 };
 
 fn version() -> &'static str {
@@ -460,7 +460,14 @@ pub fn after_crash(context: &'static Context, app: &Rc<WindowApp>, dir: &Path) -
     home.settings.set("sessionCleanShutdown", Some("false"));
     drop(home);
     lilo_store::drain();
-    let b = Browser::open(app, context, root, Window::new_offscreen, |_| Ok([42; 32]))?;
+    let b = Browser::open(
+        app,
+        context,
+        root,
+        fixture::offscreen,
+        |_| Ok([42; 32]),
+        None,
+    )?;
     wait(app, "chrome did not render", || b.ready());
     super::around::set(&b, "whatsNewVersion", "0.1.0");
     b.choose("showWhatsNew");

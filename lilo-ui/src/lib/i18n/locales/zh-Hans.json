@@ -917,6 +917,7 @@
 		"useCurrentPage": "使用当前网页"
 	},
 	"tabItem": {
+		"controlledBy": "{name} 正在控制此标签页",
 		"terminal": "终端",
 		"showChanges": "显示更改：新增 {added}，移除 {removed}",
 		"terminalBusy": "正在运行命令",
@@ -2175,6 +2176,8 @@
 		"Load": "载入",
 		"Select an unpacked extension folder (must contain manifest.json)": "选取解压缩的扩展文件夹（必须包含 manifest.json）",
 		"Couldn't load extension": "无法载入扩展",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo 正在从 Chrome 应用商店重新下载此扩展；如果无法下载，下次打开时会重试。",
+		"An earlier version of Lilo changed it. Install it again to use it.": "早期版本的 Lilo 更改了此扩展。请重新安装后使用。",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "已安装 %@ 的另一个副本。请先移除它，再载入此文件夹。",
 		"manifest.json not found at %@": "在 %@ 找不到 manifest.json",
 		"Failed to parse manifest.json: %@": "无法解析 manifest.json：%@",

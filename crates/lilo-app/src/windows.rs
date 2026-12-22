@@ -16,6 +16,7 @@ use super::{
     onboarding::Launch,
     page, pages,
     profiles::{Key, Profile, Profiles},
+    quit::Keys,
     screen_time, scripts,
     setups::Watched,
     share,
@@ -38,7 +39,7 @@ use lilo_store::app;
 use std::{rc::Weak, sync::Arc, time::Duration};
 use stitch_sdk::{
     Size,
-    window::{HotKey, Quit, Rect, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{HotKey, Rect, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
@@ -79,6 +80,8 @@ pub(super) struct App {
     pub usage: Usage,
     pub hot_key: RefCell<Option<HotKey>>,
     pub keys: RefCell<Option<system::Keys>>,
+    /// The quit shortcut, while it has to be held.
+    pub hold: Cell<Keys>,
     /// The file of the icon shown, empty for the package's own.
     pub icon: RefCell<String>,
     pub status: Status,
@@ -107,6 +110,7 @@ impl App {
         dir: &Path,
         create: Create,
         key: Key,
+        webkit: Option<std::path::PathBuf>,
     ) -> Result<Rc<Self>> {
         let package = Package::open()?;
         let diagnostics = Diagnostics::new();
@@ -120,7 +124,7 @@ impl App {
             .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
         let home = AppCore::open(dir)?;
         home.move_in()?;
-        let profiles = Profiles::open(Arc::new(home), key)?;
+        let profiles = Profiles::open(Arc::new(home), key, webkit)?;
         let settings = Arc::clone(&profiles.home.settings);
         profiles.home.launched();
         settings.get("locale", words::speak);
@@ -154,6 +158,7 @@ impl App {
             usage: Usage::default(),
             hot_key: RefCell::default(),
             keys: RefCell::default(),
+            hold: Cell::default(),
             icon: RefCell::default(),
             status: Status::default(),
             devices: Watched::default(),
@@ -232,6 +237,7 @@ impl App {
             }
         });
         system::follow(runtime);
+        self.follow_intents(runtime);
         self.hear_keys(None);
         let app = Rc::downgrade(self);
         runtime.on_keys(Some(Box::new(move |event| {
@@ -496,11 +502,7 @@ impl App {
                 self.enter_background(&last);
                 return Ok(());
             }
-            if self.may_quit(Quit::User)
-                && let Some(runtime) = self.runtime.upgrade()
-            {
-                runtime.stop();
-            }
+            self.quit();
             return Ok(());
         }
         let host = windows.remove(at);
@@ -529,6 +531,7 @@ impl App {
         self.stop_agents();
         self.end_conversations();
         self.quit_updates();
+        self.addons.orders.take();
         drop(self.littles.take());
         drop(self.hot_key.take());
         self.end_status();
@@ -544,6 +547,7 @@ impl App {
             Host::alert(error);
         }
         drop(windows);
+        self.clear_on_quit().unwrap_or_else(Host::alert);
         Launch::end(&self.profiles.home);
         lilo_store::drain();
         self.wait_for_update();
@@ -614,12 +618,15 @@ impl Host {
                     self.app.leave_background();
                     self.recheck_imports();
                     self.recheck_updates();
+                    (self.app.recheck_extension_updates()).unwrap_or_else(Self::alert);
                     self.read_wallpaper().unwrap_or_else(Self::alert);
                     self.app.place_tabs();
                     if self.app.started.get() {
                         self.app.show_icon();
                     }
                     self.app.extension_keys().unwrap_or_else(Self::alert);
+                } else {
+                    self.app.end_hold();
                 }
                 self.record();
                 notify("windowFocusChanged", "focused", focused);

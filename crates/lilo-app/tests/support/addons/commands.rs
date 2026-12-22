@@ -19,6 +19,8 @@ chrome.commands.onCommand.addListener(async name => {
   if (name !== "debug") return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   await chrome.debugger.attach({ tabId: tab.id }, "1.3"); });
+chrome.action.onClicked.addListener(async () =>
+  show("allowed " + await chrome.permissions.request({ permissions: ["bookmarks"] })));
 chrome.debugger.onDetach.addListener((_, reason) => show(reason));
 chrome.omnibox.onInputStarted.addListener(() => show("started"));
 chrome.omnibox.onInputChanged.addListener((text, suggest) => {
@@ -132,7 +134,7 @@ fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     fs::create_dir(&path)?;
     fs::write(
         path.join("manifest.json"),
-        r#"{"manifest_version":3,"name":"Calls","version":"1.0","permissions":["contextMenus","tabs","debugger"],"action":{},
+        r#"{"manifest_version":3,"name":"Calls","version":"1.0","permissions":["contextMenus","tabs","debugger"],"optional_permissions":["bookmarks"],"action":{},
 "background":{"service_worker":"worker.js"},"omnibox":{"keyword":"docs"},"commands":{"run":{"description":"Run"}}}"#,
     )?;
     fs::write(path.join("worker.js"), WORKER)?;
@@ -162,6 +164,26 @@ fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     badge("run");
     let context = Context::new()?;
     let mut observer = probe::watch(&context)?;
+    for granted in [false, true] {
+        // Only a click on its button lets a worker ask.
+        send(b, "openExtensionPopup", &format!(r#"{{"id":"{id}"}}"#))?;
+        let mut request = String::new();
+        probe::wait(
+            app,
+            &mut observer,
+            "extensionPermissionRequested",
+            |event| {
+                let asked = event.get("permissions").map(ToString::to_string);
+                assert_eq!(asked.as_deref(), Some(r#"["bookmarks"]"#));
+                let named = event.get("requestId").and_then(Value::as_str);
+                named.unwrap_or_default().clone_into(&mut request);
+                true
+            },
+        );
+        let answer = format!(r#"{{"requestId":"{request}","granted":{granted}}}"#);
+        send(b, "extensionPermissionResponse", &answer)?;
+        badge(&format!("allowed {granted}"));
+    }
     let mut debuggers = |count| {
         let mut first = String::new();
         probe::wait(app, &mut observer, "extensionDebuggers", |event| {

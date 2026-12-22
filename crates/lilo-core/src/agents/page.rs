@@ -64,6 +64,8 @@ pub trait Surface: Send + Sync {
     /// None once the tab's page is gone.
     fn state(&self) -> Option<State>;
     fn go(&self, go: Go) -> Result<(), ToolError>;
+    /// The agent's mouse is at a point of the viewport, in CSS pixels.
+    fn point(&self, at: (f64, f64));
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -245,6 +247,10 @@ impl Page {
 
     pub fn state(&self) -> Result<State, ToolError> {
         self.surface.state().ok_or_else(|| ToolError::new(GONE))
+    }
+
+    pub fn point(&self, at: (f64, f64)) {
+        self.surface.point(at);
     }
 
     pub fn go(&self, go: Go) -> Result<(), ToolError> {

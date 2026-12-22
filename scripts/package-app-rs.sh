@@ -1,7 +1,7 @@
 #!/bin/bash
 # Assembles and signs the Rust Lilo.app from its programs. make app-rs-bundle builds them and runs this.
 # Usage: scripts/package-app-rs.sh <programs directory> <app to write> [nightly]
-# APP_RS_IDENTITY: the signing identity, ad hoc when empty or "-".
+# APP_RS_IDENTITY: the signing identity, ad hoc when empty or "-". CARGO_TARGET_DIR: where cargo built the programs.
 set -euo pipefail
 
 PROGRAMS="$1"
@@ -47,6 +47,9 @@ ditto lilo-ui/public/password-managers "$RESOURCES/chrome-ui/password-managers"
 # Stitch maps ICU's data from here (sdk/README.md of Stitch).
 install -m 644 "$PROGRAMS/icudtl.dat" "$RESOURCES/icudtl.dat"
 install -m 644 LICENSE THIRD-PARTY-NOTICES.md "$RESOURCES/"
+# What the system reads of the Shortcuts actions (crates/lilo-app/build.rs), the same for every architecture.
+ACTIONS="$(ls -td "$CARGO_TARGET_DIR"/*-apple-darwin/embed/build/lilo-app-*/out/Metadata.appintents | head -1)"
+ditto "$ACTIONS" "$RESOURCES/Metadata.appintents"
 for language in Lilo/Resources/*.lproj; do
     mkdir "$RESOURCES/${language##*/}"
     install -m 644 "$language/InfoPlist.strings" "$RESOURCES/${language##*/}/"

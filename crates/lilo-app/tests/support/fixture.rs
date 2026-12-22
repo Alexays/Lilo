@@ -54,6 +54,15 @@ fn settle(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A window out of sight, which takes no name to keep its frame under.
+#[allow(dead_code, reason = "the measuring example includes this file")]
+pub fn offscreen(config: &WindowConfig) -> stitch_sdk::Result<Window> {
+    Window::new_offscreen(&WindowConfig {
+        frame_name: None,
+        ..config.clone()
+    })
+}
+
 // Launching a regular app can switch desktops and suspend the page under test.
 pub fn open(
     context: &'static Context,
@@ -61,14 +70,25 @@ pub fn open(
     create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
 ) -> Result<(Rc<WindowApp>, Browser)> {
     let _ = lilo_app::ALERT.set(|text| panic!("Lilo shows an alert: {text}"));
-    settle(root(dir))?;
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
-    let browser = Browser::open(&app, context, root(dir), create, |_| Ok([42; 32]))?;
+    let browser = reopen(&app, context, root(dir), create)?;
+    Ok((app, browser))
+}
+
+/// A browser on the folder `root`, its interface shown.
+pub fn reopen(
+    app: &Rc<WindowApp>,
+    context: &'static Context,
+    root: &Path,
+    create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
+) -> Result<Browser> {
+    settle(root)?;
+    let browser = Browser::open(app, context, root, create, |_| Ok([42; 32]), None)?;
     assert!(
         app.run_until(WAIT, || browser.ready()),
         "chrome did not render"
     );
-    Ok((app, browser))
+    Ok(browser)
 }
 
 /// The redirect works once. Reloading its source instead of restoring the destination fails.

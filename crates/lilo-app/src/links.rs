@@ -1,5 +1,5 @@
 //! Links other apps hand over: the user's rules send each to a space or to a Little window.
-use super::{App, Host, Id, Rc, Result, Value, chrome, host, json, parse_id, web_url};
+use super::{App, Host, Id, Rc, Result, Value, chrome, host, json, page::opens, parse_id};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Destination {
@@ -7,11 +7,6 @@ enum Destination {
     Shown,
     Little,
     Space(Id),
-}
-
-/// What a window opens from outside: pages of the web and local files.
-pub(super) fn opens(url: &str) -> bool {
-    web_url(url) || url.starts_with("file://")
 }
 
 /// The first of `rules` (`[{match, pattern, destination}]`) that takes `url`, else `fallback`. One that names a space

@@ -42,9 +42,10 @@ use std::{
     time::Duration,
 };
 use stitch_sdk::{
-    AppResponse,
+    AppResponse, lzfse_decode,
     window::{
-        Clipboard, Dialog, FileDialogOptions, MenuItem, Notifications, Quit, Rect, Shell, WindowApp,
+        FileDialogOptions, MenuItem, NotificationButton, Notifications, Quit, Rect, Shell,
+        WindowApp,
     },
 };
 
@@ -94,9 +95,9 @@ pub(super) fn app() -> Option<Rc<App>> {
 pub(super) fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
     // Refused outside a bundle, where notifications are too.
-    let _ = Notifications::on_click(|id, button| {
+    let _ = Notifications::on_click(|id, button, reply| {
         if let Some(app) = self::app() {
-            app.open_notification(id, button);
+            app.open_notification(id, button, reply);
         }
     });
 }
@@ -114,7 +115,8 @@ fn confirm_paste(session: &Arc<Session>, text: String) {
     WindowApp::post(move || {
         let title = say("Paste text with line breaks?");
         let why = say("Each line will run as a command as soon as it is pasted.");
-        if Dialog::confirm(&title, &why, &say("Paste"), &say("Cancel")).unwrap_or(false) {
+        let asked = outside().confirm(&title, &why, &say("Paste"), &say("Cancel"));
+        if asked.unwrap_or(false) {
             session.paste(&text);
         }
     });
@@ -267,11 +269,13 @@ const fn count(value: usize) -> Value<'static> {
     number(value as i64)
 }
 
-/// Where a closed terminal's screen waits.
-fn snapshot(core: &Core, id: Id) -> PathBuf {
-    core.dir()
-        .join("Terminals")
-        .join(format_id(id) + ".snapshot")
+/// The screen `file` keeps, compressed when the app before this one wrote it.
+fn kept_screen(file: &Path) -> Option<Vec<u8>> {
+    let bytes = fs::read(file).ok()?;
+    if bytes.starts_with(b"bvx") {
+        return lzfse_decode(&bytes, 256 << 20).ok();
+    }
+    Some(bytes)
 }
 
 fn snapshots_expire(folder: &Path) {
@@ -351,7 +355,7 @@ fn notification(id: Id) -> String {
 
 impl App {
     /// A button answers from where the user is; the notification itself shows its tab.
-    fn open_notification(&self, id: &str, button: Option<&str>) {
+    fn open_notification(&self, id: &str, button: Option<&str>, reply: Option<&str>) {
         if id.starts_with(consent::NOTIFICATION) {
             return self.show_lilo();
         }
@@ -365,7 +369,8 @@ impl App {
             let session = self.terminals.get(tab);
             // Its program may have gone on by itself.
             if let Some(session) = session.filter(|s| s.screen().status.asked_at > 0) {
-                session.write(button.as_bytes().to_vec());
+                let answer = reply.map_or_else(|| button.to_owned(), |reply| format!("{reply}\r"));
+                session.write(answer.into_bytes());
             }
             return;
         }
@@ -465,6 +470,12 @@ impl App {
             .or_else(|| self.front())
     }
 
+    /// Where the screen of a terminal that does not run waits: with the app, as its tab may go to another profile.
+    fn snapshot(&self, id: Id) -> PathBuf {
+        let folder = self.profiles.home.dir().join("Terminals");
+        folder.join(format_id(id) + ".snapshot")
+    }
+
     fn private(&self, core: &Core, id: Id) -> bool {
         let space = core.with_tabs(|tabs| tabs.node(id).map(|node| node.space));
         space.is_some_and(|space| self.profiles.owns(space))
@@ -475,9 +486,10 @@ impl App {
         if let Some(session) = self.terminals.get(id) {
             return Ok(session);
         }
-        let snapshot = fs::read(snapshot(core, id))
-            .ok()
-            .filter(|_| !self.private(core, id));
+        let private = self.private(core, id);
+        let snapshot = (!private)
+            .then(|| kept_screen(&self.snapshot(id)))
+            .flatten();
         let launch = Launch {
             user: self.terminals.user.borrow().clone(),
             integration: self.package.resource("Lilo/Resources/shell-integration"),
@@ -718,20 +730,18 @@ impl App {
             self.terminal_done(id);
             let _ = Notifications::withdraw(&notification(id));
             let exited = session.screen().status.state == State::Exited;
-            for profile in self.profiles.opened() {
-                let core = &profile.core;
-                // Those of a private space leave nothing: their tab is gone from every list that is saved.
-                let private = |space: Id| self.profiles.owns(space);
-                let returns = core.with_tabs(|tabs| {
-                    tabs.node(id).is_some_and(|node| !private(node.space))
-                        || closed(tabs).any(|(_, _, tab, space, _)| tab == id && !private(space))
-                });
-                let file = snapshot(core, id);
-                if returns && !exited {
-                    Self::save(&session, &file);
-                } else {
-                    let _ = fs::remove_file(file);
-                }
+            // Those of a private space leave nothing: their tab is gone from every list that is saved.
+            let private = |space: Id| self.profiles.owns(space);
+            let returns = |tabs: &Tabs| {
+                tabs.node(id).is_some_and(|node| !private(node.space))
+                    || closed(tabs).any(|(_, _, tab, space, _)| tab == id && !private(space))
+            };
+            let mut profiles = self.profiles.opened().into_iter();
+            let file = self.snapshot(id);
+            if !exited && profiles.any(|profile| profile.core.with_tabs(returns)) {
+                Self::save(&session, &file);
+            } else {
+                let _ = fs::remove_file(file);
             }
             if !exited {
                 session.end();
@@ -761,7 +771,7 @@ impl App {
             {
                 let status = session.screen().status.clone();
                 Self::keep(&profile.core, &session, &status).unwrap_or_else(Host::alert);
-                let file = snapshot(&profile.core, id);
+                let file = self.snapshot(id);
                 Self::save(&session, &file);
                 snapshots_expire(file.parent().unwrap_or(&file));
             }
@@ -822,7 +832,18 @@ fn attention(session: &Session) {
     let choices = &prompt.choices[..prompt.choices.len().min(3)];
     let lines = choices.iter().map(|(key, label)| format!("{key}. {label}"));
     let body: Vec<String> = std::iter::once(asked).chain(lines).collect();
-    let buttons: Vec<_> = choices.iter().map(|(key, _)| (&**key, &**key)).collect();
+    let reply = say("Reply");
+    let choices = choices.iter().map(|(key, _)| NotificationButton {
+        id: key,
+        title: key,
+        reply: None,
+    });
+    let mut buttons: Vec<_> = choices.collect();
+    buttons.push(NotificationButton {
+        id: "reply",
+        title: &reply,
+        reply: Some(""),
+    });
     let _ = Notifications::post(
         &notification(session.id),
         &heading,
@@ -861,7 +882,7 @@ impl Host {
                 Ok(session) => Served::Terminal(session),
                 Err(error) => {
                     let why = say("Close the tab and try again.");
-                    let _ = Dialog::alert(
+                    let _ = outside().alert(
                         &say("The terminal could not start."),
                         &format!("{why}\n{error}"),
                     );
@@ -1171,7 +1192,7 @@ impl Host {
                     ("gitBranch", text(Field::GitBranch)),
                     ("folder", string(&folder)),
                     ("closedAt", number(at)),
-                    ("hasScreen", Value::Bool(snapshot(&core, id).exists())),
+                    ("hasScreen", Value::Bool(self.app.snapshot(id).exists())),
                     ("spaceName", string(&name.unwrap_or_default())),
                 ]));
             }
@@ -1231,7 +1252,7 @@ impl Host {
     }
 
     fn import_theme(&self) -> Result<()> {
-        let chosen = Dialog::open_file(&FileDialogOptions {
+        let chosen = outside().open_file(&FileDialogOptions {
             can_choose_files: true,
             ..FileDialogOptions::default()
         })?;
@@ -1243,7 +1264,7 @@ impl Host {
             let why = say(
                 "Lilo reads iTerm2 color presets, VS Code color themes and Ghostty theme files.",
             );
-            Dialog::alert(&say("This file is not a theme Lilo can read."), &why)?;
+            outside().alert(&say("This file is not a theme Lilo can read."), &why)?;
             return Ok(());
         };
         theme::add(&self.app.profiles.home.settings, theme);
@@ -1260,7 +1281,7 @@ impl Host {
                 let url = text("url");
                 if let Some(path) = url.strip_prefix("file://") {
                     // Shown and never opened: a program must not run by a click on what another printed.
-                    Shell::reveal(&session::decoded(path))?;
+                    outside().reveal(&session::decoded(path))?;
                 } else if url.starts_with("mailto:") {
                     Shell::open_external(url)?;
                 } else {
@@ -1268,7 +1289,7 @@ impl Host {
                     self.run("peekURL", &payload)?;
                 }
             }
-            "copyAll" => Clipboard::write(&tabs::plain(&session.text()))?,
+            "copyAll" => outside().copy(&tabs::plain(&session.text()))?,
             "menu" => {
                 let point = |key| ask.get(key).and_then(Value::as_f64).unwrap_or_default();
                 let at = WindowApp::flip(Rect::new(point("x"), point("y"), 0., 0.))?;
@@ -1277,11 +1298,11 @@ impl Host {
                 let (x, y) = (at.x - frame.x, height - (at.y - frame.y));
                 let (copied, all) = (text("text"), ask.get("all").is_some_and(Value::truthy));
                 let items = context_menu(all || !copied.is_empty());
-                match self.window.popup_menu(&items, x, y)?.as_deref() {
-                    Some("copy") if all => Clipboard::write(&tabs::plain(&session.text()))?,
-                    Some("copy") => Clipboard::write(&tabs::plain(copied))?,
+                match outside().popup_menu(&self.window, &items, x, y)?.as_deref() {
+                    Some("copy") if all => outside().copy(&tabs::plain(&session.text()))?,
+                    Some("copy") => outside().copy(&tabs::plain(copied))?,
                     Some("paste") => {
-                        let items = Clipboard::read(true)?;
+                        let items = outside().paste()?;
                         let plain = items.iter().find(|(kind, ..)| kind == "text/plain");
                         let pasted = plain.map(|(_, bytes, _)| String::from_utf8_lossy(bytes));
                         session.insert(&pasted.unwrap_or_default());
@@ -1303,6 +1324,7 @@ impl super::Browser {
     pub fn terminals_in(&self, shell: &Path, home: &Path) {
         let (shell, home) = (shell.to_owned(), home.to_owned());
         self.app.terminals.user.replace(User { shell, home });
+        self.app.terminals.completions.take();
     }
 
     /// The text of the terminal in a tab.

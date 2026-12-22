@@ -1,24 +1,27 @@
 //! One run of the app on the folder, in a process of its own.
+use super::fixture::{NOTES, NOTES_KEY, NOTES_PACKAGE};
 use crate::{Result, json, probe};
 use lilo_app::Browser;
 use lilo_core::{
     chrome,
     handler::{Core, app::AppCore, tabs::format_id},
+    outside::{self, Outside},
 };
 use lilo_store::app::App;
 use std::{
-    collections::BTreeMap,
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, BufRead, BufReader, Write},
     net::TcpListener,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::{Arc, mpsc},
     time::Duration,
 };
 use stitch_sdk::{
-    Context,
+    Context, ViewHandle,
     json::Value,
     window::{ActivationPolicy, Window, WindowApp},
 };
@@ -55,6 +58,67 @@ fn id(name: &'static str, id: &str) -> Value<'static> {
     Value::Object(vec![(name.into(), Value::String(id.to_owned().into()))])
 }
 
+/// The system, but for the store: the server at this address, which has the check's own key.
+struct Store(String);
+
+impl Outside for Store {
+    fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
+        Cow::Owned(format!("{}{url}", self.0))
+    }
+    fn store_key(&self) -> String {
+        NOTES_KEY.into()
+    }
+}
+
+/// The store of the check, which has one extension.
+fn store() -> Result<String> {
+    let server = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("http://{}/", server.local_addr()?);
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let lines = BufReader::new(&stream).lines().map_while(io::Result::ok);
+            let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let found = head
+                .first()
+                .is_some_and(|line| line.contains(NOTES) && line.contains("response=redirect"));
+            let (status, body) = if found {
+                ("200 OK", NOTES_PACKAGE)
+            } else {
+                ("404 Not Found", &b""[..])
+            };
+            let length = body.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(body);
+        }
+    });
+    Ok(address)
+}
+
+/// Where the check puts what WebKit keeps for the profiles of `root`.
+pub fn webkit(root: &Path) -> PathBuf {
+    root.with_file_name("home/Library/WebKit/fr.arouillard.lilo")
+}
+
+/// Every cookie the session of `view` holds, as JSON.
+fn cookies(app: &WindowApp, view: ViewHandle) -> Result<String> {
+    let (send, answer) = mpsc::channel();
+    let inspector = view.open_inspector(move |message| {
+        let _ = send.send(message.to_owned());
+    })?;
+    inspector.send(r#"{"id":7001,"method":"Storage.getCookies"}"#)?;
+    let mut found = None;
+    app.run_until(Duration::from_secs(20), || {
+        found = answer
+            .try_iter()
+            .find(|m: &String| m.contains(r#""id":7001"#));
+        found.is_some()
+    });
+    found.ok_or_else(|| "the session does not tell its cookies".into())
+}
+
 /// Takes over all of a folder of Lilo 0.21.0, as the launch and the first window on each profile do.
 pub fn take_over(root: &Path) -> Result<()> {
     let home = Arc::new(AppCore::open(root)?);
@@ -68,10 +132,11 @@ pub fn take_over(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Opens the folder, goes through every space, and quits; with `use_it`, works in it until it is killed.
-/// With `stall`, it quits while a page with a history loads again. `report` gets lines of a word and a value, for the
+/// Opens the folder, goes through every space, and quits. `cut` and `offline`, which finds no store, then wait to be killed, `kill` works in the folder
+/// until it is, and `recover` quits while a page with a history loads again. `report` gets lines of a word and a value, for the
 /// check alone.
-pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> {
+pub fn run(root: &Path, report: &Path, step: &str) -> Result<()> {
+    let (use_it, stall) = (step == "kill", step == "recover");
     let mut report = fs::File::create(report)?;
     let place = report.try_clone()?;
     // A panic's message could quote the folder: only its place is kept.
@@ -86,9 +151,22 @@ pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> 
         let count = if deep { &DEEP } else { &ALERTS };
         count.fetch_add(1, Ordering::Relaxed);
     });
+    let store = if step == "offline" {
+        "http://127.0.0.1:9/".into()
+    } else {
+        store()?
+    };
+    outside::replace(Rc::new(Store(store)));
     let context: &Context = Box::leak(Box::new(Context::new()?));
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
-    let b = Browser::open(&app, context, root, Window::new_offscreen, |_| Ok([42; 32]))?;
+    let b = Browser::open(
+        &app,
+        context,
+        root,
+        Window::new_offscreen,
+        |_| Ok([42; 32]),
+        Some(webkit(root)),
+    )?;
     if !app.run_until(Duration::from_mins(1), || b.ready()) {
         return Err("the interface did not start".into());
     }
@@ -98,7 +176,8 @@ pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> 
     let windows: Vec<_> = index.windows().map(|(number, _)| number).collect();
     drop(index);
     let mut shown = 0;
-    let mut visit = |space| -> Result<()> {
+    let mut told = BTreeSet::new();
+    let mut visit = |space, profile| -> Result<()> {
         b.command("switchSpace", &id("id", &format_id(space)))?;
         // A page that cannot load is left after a moment.
         app.run_until(Duration::from_millis(1500), || {
@@ -109,13 +188,49 @@ pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> 
         if let Some(tab) = b.active() {
             writeln!(report, "shown {}", format_id(tab))?;
         }
+        if let Some(view) = b.view().filter(|_| !told.contains(&profile)) {
+            let list = cookies(&app, view)?;
+            writeln!(report, "cookies {} {list}", format_id(profile))?;
+            told.insert(profile);
+        }
         Ok(())
     };
-    for &(space, _) in &spaces {
-        visit(space)?;
+    for &(space, profile) in &spaces {
+        visit(space, profile)?;
         shown += 1;
     }
     writeln!(report, "spaces {shown}")?;
+    // A profile with no page in its spaces answers through one of the check's.
+    for &(space, profile) in &spaces {
+        if !told.contains(&profile) {
+            let origin = serve()?;
+            writeln!(report, "origin {origin}")?;
+            b.command("switchSpace", &id("id", &format_id(space)))?;
+            let ask = format!(r#"{{"url":"{origin}"}}"#);
+            b.command("createTab", &json::parse(&ask)?)?;
+            app.run_until(Duration::from_secs(10), || b.view().is_some());
+            let list = cookies(&app, b.view().ok_or("no page for a profile")?)?;
+            writeln!(report, "cookies {} {list}", format_id(profile))?;
+            told.insert(profile);
+        }
+    }
+    if step == "cut" {
+        // The extensions came again from the store, and took what they had stored.
+        let kept = |entry: fs::DirEntry| {
+            let data = entry.path().join("Stitch/extensions").join(NOTES);
+            data.join("storage-local.v2.json").exists()
+        };
+        let profiles = root.join("Profiles");
+        let all = || fs::read_dir(&profiles).is_ok_and(|all| all.flatten().all(kept));
+        if !app.run_until(Duration::from_secs(20), all) {
+            return Err("an extension did not come back".into());
+        }
+    }
+    if matches!(step, "cut" | "offline") {
+        writeln!(report, "waits 1")?;
+        app.run_until(Duration::from_mins(1), || false);
+        return Err("nothing killed the step".into());
+    }
 
     if use_it {
         let origin = serve()?;

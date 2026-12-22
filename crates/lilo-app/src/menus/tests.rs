@@ -124,6 +124,7 @@ fn the_system_s_own_actions_have_their_keys() {
         (MenuAction::SelectAll, Some(("a", META))),
         (MenuAction::ShowSpelling, Some((":", META))),
         (MenuAction::CheckSpelling, Some((";", META))),
+        (MenuAction::ShowSubstitutions, None),
         (MenuAction::UpperCase, None),
         (MenuAction::LowerCase, None),
         (MenuAction::Capitalize, None),
@@ -181,5 +182,95 @@ fn the_help_menu_records_a_performance_session() {
         }
     });
     assert_eq!(title.as_deref(), Some("Record Performance Session"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_hidden_develop_menu_keeps_its_shortcuts() {
+    let (dir, shortcuts) = open("develop");
+    let shown = |on: &str| {
+        shortcuts.settings.set("showDevelopMenu", Some(on));
+        let bar = bar(&shortcuts);
+        let title = say("Develop");
+        let listed = bar
+            .iter()
+            .any(|item| matches!(item, MenuItem::Submenu { title: named, .. } if *named == title));
+        let mut keys = Vec::new();
+        walk(&bar, &mut |item| {
+            if let MenuItem::Item {
+                action: MenuAction::Command(command),
+                shortcut: Some(_),
+                hidden,
+                ..
+            } = item
+                && ["showInspector", "viewPageSource"].contains(&command.as_str())
+            {
+                keys.push((command.clone(), *hidden));
+            }
+        });
+        keys.sort_unstable();
+        (listed, keys)
+    };
+    let keys =
+        |hidden| ["showInspector", "viewPageSource"].map(|command| (command.to_owned(), hidden));
+    assert_eq!(shown("true"), (true, keys(false).to_vec()));
+    assert_eq!(shown("false"), (false, keys(true).to_vec()));
+    assert_eq!(shown("true"), (true, keys(false).to_vec()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_terminals_have_their_items_and_keys() {
+    crate::words::speak(Some("en"));
+    let (dir, shortcuts) = open("terminals");
+    let mut items = Vec::new();
+    walk(&bar(&shortcuts), &mut |item| {
+        if let MenuItem::Item {
+            title,
+            action: MenuAction::Command(command),
+            shortcut,
+            ..
+        } = item
+        {
+            let keys = shortcut.as_ref().map(|s| (s.key.clone(), s.modifiers));
+            items.push((title.clone(), command.clone(), keys));
+        }
+    });
+    let listed = actions();
+    for (id, title, command, key, modifiers) in [
+        (
+            "terminal.newTab",
+            "New Terminal Tab",
+            "newTerminal",
+            "`",
+            CONTROL,
+        ),
+        (
+            "terminal.newBeside",
+            "New Terminal Beside",
+            "newTerminalBeside",
+            "d",
+            META,
+        ),
+        (
+            "terminal.newBelow",
+            "New Terminal Below",
+            "newTerminalBelow",
+            "d",
+            META | SHIFT,
+        ),
+        (
+            "terminal.nextWaiting",
+            "Show Next Waiting Terminal",
+            "showNextWaitingTerminal",
+            "j",
+            META | CONTROL,
+        ),
+    ] {
+        assert!(listed.iter().any(|action| action.id == id), "{id}");
+        let keys = Some((key.to_owned(), modifiers));
+        let expected = (title.to_owned(), command.to_owned(), keys);
+        assert!(items.contains(&expected), "{expected:?}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

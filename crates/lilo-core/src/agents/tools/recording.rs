@@ -1,6 +1,5 @@
 //! What a tab shows after each action, saved as an animated GIF.
 use super::{Answer, Content, ToolError, Work, computer::unbase64};
-use crate::agents::page::Page;
 use std::{
     collections::HashMap,
     fs,
@@ -8,7 +7,7 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
-use stitch_sdk::{json::Value, window::GifWriter};
+use stitch_sdk::{decode_image, window::GifWriter};
 
 /// A recording that never stops keeps its latest frames.
 const FRAMES: usize = 300;
@@ -97,20 +96,21 @@ impl Recordings {
 /// Writes `frames` to `file` and tells how many: those of another size than the first are left out.
 fn save(work: &Work<'_>, frames: &[String], file: &Path) -> Result<usize, ToolError> {
     let failed = |_| ToolError::new(format!("Could not write {}", file.display()));
-    let page = work.desk.blank()?;
-    let mut made: Option<(GifWriter, [u16; 2])> = None;
+    let mut made: Option<(GifWriter, [u32; 2])> = None;
     let mut written = 0;
     for frame in frames {
         work.call.check()?;
-        let (size, pixels) = pixels(&page, frame)?;
+        let unread = || ToolError::new("A frame could not be read");
+        let (width, height, pixels) = decode_image(&unbase64(frame)).ok_or_else(unread)?;
         let (gif, first) = if let Some(made) = &mut made {
             made
         } else {
             fs::create_dir_all(file.parent().unwrap_or(file)).map_err(failed)?;
-            let gif = GifWriter::create(file, size[0], size[1]).map_err(failed)?;
-            made.insert((gif, size))
+            let side = |side| u16::try_from(side).map_err(|_| unread());
+            let gif = GifWriter::create(file, side(width)?, side(height)?).map_err(failed)?;
+            made.insert((gif, [width, height]))
         };
-        if *first == size {
+        if *first == [width, height] {
             gif.frame(&pixels, SHOWN).map_err(failed)?;
             written += 1;
         }
@@ -119,31 +119,4 @@ fn save(work: &Work<'_>, frames: &[String], file: &Path) -> Result<usize, ToolEr
         gif.finish().map_err(failed)?;
     }
     Ok(written)
-}
-
-/// The size and RGBA pixels of a PNG, as a blank page decodes it.
-fn pixels(page: &Page, png: &str) -> Result<([u16; 2], Vec<u8>), ToolError> {
-    // Runs of a multiple of three bytes join without padding between them.
-    const DECODE: &str = "(async () => {
-      const image = new Image()
-      image.src = 'data:image/png;base64,PNG'
-      await image.decode()
-      const canvas = document.createElement('canvas')
-      const [width, height] = [canvas.width = image.naturalWidth, canvas.height = image.naturalHeight]
-      const context = canvas.getContext('2d')
-      context.drawImage(image, 0, 0)
-      const { data } = context.getImageData(0, 0, width, height)
-      const parts = []
-      for (let at = 0; at < data.length; at += 24576) parts.push(btoa(String.fromCharCode(...data.subarray(at, at + 24576))))
-      return [width, height, parts.join('')]
-    })()";
-    let read = page.evaluate(&DECODE.replace("PNG", png), Duration::from_secs(10))?;
-    let item = |at: usize| read.as_array()?.get(at);
-    let side = |at: usize| u16::try_from(item(at)?.as_i64()?).ok();
-    let sides = side(0).zip(side(1));
-    let data = item(2).and_then(Value::as_str);
-    let (sides, data) = sides
-        .zip(data)
-        .ok_or_else(|| ToolError::new("A frame could not be read"))?;
-    Ok((sides.into(), unbase64(data)))
 }

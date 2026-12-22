@@ -695,8 +695,16 @@ pub fn sync_extensions(profile: u64, wanted_json: &[u8]) {
             .collect();
 
         for id in to_remove {
+            // Loaded over the version that runs, the new one is told of an update and keeps its alarms and session.
+            let updates = |old: &LoadedExtension| {
+                let same = |w: &WantedExtension| {
+                    w.path == old.path && w.flags.incognito == old.flags.incognito
+                };
+                old.stitch_id == id && wanted.get(&id).is_some_and(same)
+            };
             if let Some(removed) = state.extensions.remove(&id)
                 && !removed.stitch_id.is_empty()
+                && !updates(&removed)
             {
                 actions.push(Action::Remove {
                     stitch_id: removed.stitch_id,
@@ -833,6 +841,8 @@ pub fn handle_done(profile: u64, tag: u64, stitch_id: &str, failed: bool) -> boo
         if failed {
             state.extensions.remove(&lilo_id);
             drop(profiles);
+            // The version it was to replace still runs.
+            let _ = ProfileHandle::from_raw(profile).remove_extension(&lilo_id);
             return true;
         }
         if let Some(loaded) = state.extensions.get_mut(&lilo_id) {
@@ -1643,7 +1653,8 @@ fn handle_webstore_call(profile: u64, reply_raw: u64, method: &str, args: &[Valu
                     let _ = answer_reply(reply_raw, true, "\"already_installed\"");
                     return Vec::new();
                 }
-                if state.webstore_pending.contains_key(id) {
+                // One agreed to whose page left before it asked for the package starts over.
+                if state.webstore_pending.get(id).is_some_and(|p| !p.approved) {
                     drop(profiles);
                     let _ = answer_reply(reply_raw, true, "\"install_in_progress\"");
                     return Vec::new();
@@ -2571,6 +2582,13 @@ mod tests {
         assert!(!begin_again.is_empty());
         assert!(webstore_confirm(profile, id, 0, true));
         assert!(has_webstore_approval(profile, id));
+        // The page left before it asked for the package: another one asks anew.
+        let store = "chrome-webstore";
+        let begin = "webstorePrivate.beginInstallWithManifest3";
+        let anew = handle_event(profile, None, false, 0, store, begin, &begin_args, -1);
+        assert!(!anew.is_empty());
+        assert!(!has_webstore_approval(profile, id));
+        assert!(webstore_confirm(profile, id, 0, true));
         let complete = handle_event(
             profile,
             None,

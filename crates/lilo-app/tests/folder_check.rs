@@ -24,7 +24,10 @@ use std::{
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
-use stitch_sdk::{json, window::Secrets};
+use stitch_sdk::{
+    json::{self, Value},
+    window::Secrets,
+};
 
 const WAIT: Duration = Duration::from_secs(12);
 const RUN: Duration = Duration::from_mins(5);
@@ -38,7 +41,7 @@ fn main() -> Result<()> {
         if step == "take" {
             return steps::take_over(&root);
         }
-        return steps::run(&root, &report, step == "kill", step == "recover");
+        return steps::run(&root, &report, &step.to_string_lossy());
     }
     // Without them no page loads, and what a page would lose goes unseen.
     if !path("LILO_HELPERS").is_some_and(|dir| dir.join("stitch-helper").is_file()) {
@@ -57,7 +60,38 @@ fn main() -> Result<()> {
                 "a folder of 0.21.0: open it first, the check counts lilo-core's stores".into(),
             );
         }
-        let before = Census::take(&copy, &copy.with_file_name("census"))?;
+        // They are sealed under a key of the Keychain, which the run is kept from. WebKit's own stand in for them.
+        let sealed = files(&copy)
+            .into_iter()
+            .filter(|file| fs::remove_file(file).is_ok())
+            .count();
+        writeln!(
+            io::stdout(),
+            "{sealed} profiles have sign-ins in Stitch already, which Lilo opens with its key and this check cannot"
+        )?;
+        let (mut areas, mut items, since) = (0, 0, Instant::now());
+        for store in fs::read_dir(steps::webkit(&copy).join("WebsiteDataStore"))
+            .into_iter()
+            .flatten()
+        {
+            lilo_store::import::webkit::local_storage(&store?.path(), |area| {
+                areas += 1;
+                items += area.items.len();
+            });
+        }
+        writeln!(
+            io::stdout(),
+            "localStorage of WebKit: {areas} areas, {items} items read in {} ms",
+            since.elapsed().as_millis()
+        )?;
+        let mut before = Census::take(&copy, &copy.with_file_name("census"))?;
+        before.webkit_cookies(&steps::webkit(&copy));
+        before.webkit_extensions(&steps::webkit(&copy))?;
+        let still = storage_of_still_extensions(&copy, &before)?;
+        writeln!(
+            io::stdout(),
+            "extension storage: all {still} items the same while no extension runs code"
+        )?;
         return check(&copy, &before, true);
     }
     if let Some(made) = path("LILO_FOLDER_MAKE") {
@@ -77,14 +111,18 @@ fn both(run: &Path, root: &Path) -> Result<()> {
     let scratch = run.join("census");
     let now = fixture::now()?;
     fixture::create(root, now, false)?;
-    let before = Census::take(root, &scratch)?;
+    let mut before = Census::take(root, &scratch)?;
+    before.webkit_cookies(&steps::webkit(root));
+    before.webkit_extensions(&steps::webkit(root))?;
     reasons::catches(&before)?;
     writeln!(out, "a folder of this Lilo")?;
     check(root, &before, false)?;
 
     fs::remove_dir_all(root)?;
     fixture::create(root, now, true)?;
-    let before = Census::take(root, &scratch)?;
+    let mut before = Census::take(root, &scratch)?;
+    before.webkit_cookies(&steps::webkit(root));
+    before.webkit_extensions(&steps::webkit(root))?;
     released::release(root, now)?;
     writeln!(out, "\na folder of Lilo 0.21.0")?;
     let kills = interrupted(run, root, &before)?;
@@ -92,6 +130,30 @@ fn both(run: &Path, root: &Path) -> Result<()> {
         out,
         "taken over whole after a kill at each of {kills} moments"
     )?;
+    // The copies 0.21.0 changed stay, with all that is known of them, until the store can be reached.
+    step(root, "offline", &run.join("report"), false)?;
+    for profile in fs::read_dir(root.join("Profiles"))? {
+        let copy = profile?.path().join("Extensions").join(fixture::NOTES);
+        if !copy.join("_lilo").exists() {
+            return Err("an extension went while the store was out of reach".into());
+        }
+    }
+    if Census::take(root, &scratch)?.rows("extensions") != before.rows("extensions") {
+        return Err("the record of an extension changed while the store was out of reach".into());
+    }
+    // Killed with the cookies brought in but not on disk yet: the open that follows has to bring them all again.
+    step(root, "cut", &run.join("report"), false)?;
+    if !files(root).is_empty() {
+        return Err("the kill came after the cookies were on disk".into());
+    }
+    // An extension's storage is on disk at once. Without its file, the launch is one killed just before that.
+    for profile in fs::read_dir(root.join("Profiles"))? {
+        let kept = profile?
+            .path()
+            .join("Stitch/extensions")
+            .join(fixture::NOTES);
+        fs::remove_file(kept.join("storage-local.v2.json"))?;
+    }
     check(root, &before, false)
 }
 
@@ -107,6 +169,43 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Opens a throwaway copy whose extensions have no code left, so that only Lilo and the engine can change what they
+/// stored. Returns how many items they have.
+fn storage_of_still_extensions(root: &Path, before: &Census) -> Result<usize> {
+    // The records of the extensions name the folder, so the copy takes its place.
+    let kept = root.with_file_name("kept");
+    fs::rename(root, &kept)?;
+    copy(&kept, root)?;
+    for profile in fs::read_dir(root.join("Profiles"))? {
+        let folder = profile?.path().join("Extensions");
+        for extension in fs::read_dir(folder).into_iter().flatten() {
+            let file = extension?.path().join("manifest.json");
+            let text = fs::read(&file)?;
+            let Value::Object(mut fields) = json::parse(&text)? else {
+                return Err("a manifest is no object".into());
+            };
+            let named = ["manifest_version", "name", "version", "key", "permissions"];
+            fields.retain(|(name, _)| named.contains(&&**name) || name == "default_locale");
+            fs::write(&file, Value::Object(fields).to_string())?;
+        }
+    }
+    step(root, "open", &root.with_file_name("report"), true)?;
+    let after = Census::take(root, &root.with_file_name("census"))?;
+    let (had, has) = (
+        before.rows("extension storage"),
+        after.rows("extension storage"),
+    );
+    let same = had.iter().filter(|(key, row)| has.get(*key) == Some(row));
+    let same = same.count();
+    if same != had.len() || has.len() != had.len() {
+        let (had, has) = (had.len(), has.len());
+        return Err(format!("extension storage: {had} items, {has} after, {same} the same").into());
+    }
+    fs::remove_dir_all(root)?;
+    fs::rename(&kept, root)?;
+    Ok(same)
 }
 
 /// Kills the take-over of a fresh copy a little later each time, until one ends by itself. The next must complete each,
@@ -137,7 +236,16 @@ fn interrupted(run: &Path, released: &Path, before: &Census) -> Result<usize> {
         if !released::taken(released)? {
             return Err("the take-over left databases".into());
         }
-        let after = Census::take(released, &run.join("census"))?;
+        let mut after = Census::take(released, &run.join("census"))?;
+        // This step opens no session.
+        for kind in [
+            "cookies",
+            "extension files",
+            "extension storage",
+            "extension data",
+        ] {
+            after.0.insert(kind, before.rows(kind).clone());
+        }
         let found = reasons::compare(before, &after, &Done::default());
         if let Some((what, _)) = found.first_key_value() {
             let count = found.len();
@@ -167,6 +275,11 @@ fn isolated(real: &Path, copy: &Path) -> Result<()> {
         (
             fs::read_dir(real).is_err_and(|e| e.kind() == refused),
             "the real folder",
+        ),
+        (
+            env::var_os("LILO_FOLDER_WEBKIT")
+                .is_some_and(|dir| fs::read_dir(dir).is_err_and(|e| e.kind() == refused)),
+            "WebKit's stores",
         ),
         (remote.is_err_and(|e| e.kind() == refused), "the network"),
         (
@@ -248,11 +361,17 @@ fn sum(report: &Path, name: &str) -> usize {
 fn step(root: &Path, step: &str, report: &Path, quiet: bool) -> Result<()> {
     let mut child = start(root, step, report, quiet)?;
     let since = Instant::now();
+    let killed = matches!(step, "kill" | "cut" | "offline");
     let failed = loop {
         if let Some(status) = child.try_wait()? {
-            break !status.success() || step == "kill";
+            break !status.success() || killed;
         }
-        if step == "kill" && !lines(report, "kept").is_empty() {
+        let until = match step {
+            "kill" => "kept",
+            "cut" | "offline" => "waits",
+            _ => "",
+        };
+        if killed && !lines(report, until).is_empty() {
             std::thread::sleep(Duration::from_millis(250));
             child.kill()?;
             child.wait()?;
@@ -273,18 +392,19 @@ fn step(root: &Path, step: &str, report: &Path, quiet: bool) -> Result<()> {
     Ok(())
 }
 
-fn cookies(root: &Path) -> Vec<u64> {
+/// The files Stitch keeps the cookies of each profile in.
+fn files(root: &Path) -> Vec<PathBuf> {
     let profiles = fs::read_dir(root.join("Profiles")).into_iter().flatten();
-    let size = |entry: fs::DirEntry| fs::metadata(entry.path().join("Stitch/cookies")).ok();
-    let sizes = profiles.flatten().filter_map(size);
-    sizes.map(|file| file.len()).collect()
+    let files = profiles
+        .flatten()
+        .map(|entry| entry.path().join("Stitch/cookies"));
+    files.filter(|file| file.exists()).collect()
 }
 
 fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
     let mut out = io::stdout();
     let (scratch, report) = (root.with_file_name("census"), root.with_file_name("report"));
     let salt = RandomState::new();
-    let signed_in = cookies(root);
     let mut done = Done::default();
     let mut taken = Vec::new();
     let mut unexplained = 0;
@@ -293,7 +413,11 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
         step(root, name, &report, quiet)?;
         done.origins.extend(lines(&report, "origin"));
         done.shown.extend(lines(&report, "shown"));
-        let after = Census::take(root, &scratch)?;
+        let mut after = Census::take(root, &scratch)?;
+        for told in lines(&report, "cookies") {
+            let (profile, answer) = told.split_once(' ').ok_or("no cookies told")?;
+            after.told_cookies(profile, answer)?;
+        }
         for kept in lines(&report, "kept") {
             if !after.rows("tabs").contains_key(&kept) {
                 unexplained += 1;
@@ -301,7 +425,8 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
             }
         }
         for tab in lines(&report, "stack") {
-            if !after.rows("tab histories").contains_key(&tab) {
+            let kept = after.rows("tab histories").get(&tab);
+            if kept.is_none_or(|history| history["restores"] != "yes") {
                 unexplained += 1;
                 told.push(format!(
                     "{name}: quitting during a load lost the tab's history"
@@ -319,6 +444,8 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
             ));
         }
         for ((kind, what, why), count) in reasons::compare(before, &after, &done) {
+            // The made-up extension only reads.
+            let why = why.filter(|_| quiet || kind != "extension storage");
             unexplained += usize::from(why.is_none()) * count;
             let why = why.unwrap_or("UNEXPLAINED");
             told.push(format!("{name}: {kind}, {count} {what}: {why}"));
@@ -342,10 +469,15 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
     for line in told {
         writeln!(out, "{line}")?;
     }
+    let restorable = |census: &Census| {
+        let rows = census.rows("tab histories").values();
+        rows.filter(|row| row["restores"] == "yes").count()
+    };
     writeln!(
         out,
-        "apart, not carried over: the cookie files, {signed_in:?} bytes before, {:?} after",
-        cookies(root)
+        "tab histories that can be restored: {} before, {:?} after",
+        restorable(before),
+        taken.iter().map(restorable).collect::<Vec<_>>()
     )?;
     let screens = fs::read_dir(root.join("Terminals")).into_iter().flatten();
     writeln!(

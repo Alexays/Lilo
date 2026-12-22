@@ -917,6 +917,7 @@
 		"useCurrentPage": "Użyj bieżącej strony"
 	},
 	"tabItem": {
+		"controlledBy": "{name} steruje tą kartą",
 		"terminal": "Terminal",
 		"showChanges": "Pokaż zmiany: dodano {added}, usunięto {removed}",
 		"terminalBusy": "Wykonuje polecenie",
@@ -2175,6 +2176,8 @@
 		"Load": "Wczytaj",
 		"Select an unpacked extension folder (must contain manifest.json)": "Wybierz folder rozpakowanego rozszerzenia (musi zawierać manifest.json)",
 		"Couldn't load extension": "Nie udało się wczytać rozszerzenia",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo pobiera je ponownie z Chrome Web Store, a w razie niepowodzenia spróbuje znowu przy następnym otwarciu.",
+		"An earlier version of Lilo changed it. Install it again to use it.": "Wcześniejsza wersja Lilo je zmieniła. Zainstaluj je ponownie, aby go używać.",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "Inna kopia %@ jest już zainstalowana. Usuń ją, aby wczytać ten folder.",
 		"manifest.json not found at %@": "Nie znaleziono manifest.json w %@",
 		"Failed to parse manifest.json: %@": "Nie udało się odczytać manifest.json: %@",

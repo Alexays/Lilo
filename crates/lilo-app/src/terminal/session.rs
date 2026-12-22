@@ -596,7 +596,7 @@ impl Session {
         }
     }
 
-    /// The command that runs, by its line or its program; None at the shell's prompt.
+    /// The command that runs, by its line or its program, empty when neither is known; None at the shell's prompt.
     pub fn running(&self) -> Option<String> {
         let status = self.screen().status.clone();
         if status.state == State::Exited {
@@ -605,8 +605,12 @@ impl Session {
         // The system knows of what no shell tells: a nested one, or one without its integration.
         let program = self.pty.foreground();
         let program = program.filter(|program| !program.shell);
-        let command = Some(status.command).filter(|c| status.state == State::Busy && !c.is_empty());
-        program.map(|program| command.unwrap_or(program.name))
+        // The shell tells of its own loops and reads, which the system does not.
+        if status.state == State::Busy && !status.command.is_empty() {
+            return Some(status.command);
+        }
+        let name = program.map(|program| program.name);
+        name.or_else(|| (status.state == State::Busy).then(String::new))
     }
 
     /// How long the command at work has printed nothing; None when none works. One that holds a conversation waits for the

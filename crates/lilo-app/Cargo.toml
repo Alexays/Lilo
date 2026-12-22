@@ -11,6 +11,9 @@ lilo-store = { path = "../lilo-store" }
 lilo-terminal = { path = "../lilo-terminal" }
 stitch-sdk = { workspace = true, features = ["window"] }
 
+[build-dependencies]
+stitch-swift.workspace = true
+
 [lints]
 workspace = true
 

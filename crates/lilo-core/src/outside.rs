@@ -7,10 +7,10 @@ use std::{
     rc::Rc,
 };
 use stitch_sdk::{
-    Result,
+    Result, ViewHandle,
     window::{
-        Clipboard, Dialog, FileDialogOptions, MenuItem, Rect, SearchIndex, SearchItem, Secrets,
-        ShareItem, Shell, Window,
+        Clipboard, Dialog, DrawnCursor, FileDialogOptions, MenuItem, Rect, SearchIndex, SearchItem,
+        Secrets, ShareItem, Shell, Window,
     },
 };
 
@@ -60,6 +60,9 @@ pub trait Outside {
     fn share_url(&self, window: &Window, url: String, from: Rect) -> Result<()> {
         window.share(&[ShareItem::Url(url)], from)
     }
+    fn draw_cursor(&self, view: &ViewHandle, cursor: Option<&DrawnCursor<'_>>) -> Result<()> {
+        Window::draw_cursor(view, cursor)
+    }
     fn print_pdf(&self, window: &Window, pdf: &[u8]) -> Result<()> {
         window.print_pdf(pdf)
     }
@@ -72,6 +75,16 @@ pub trait Outside {
     /// Where a request of Lilo's own to `url` goes.
     fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
         Cow::Borrowed(url)
+    }
+    fn paste(&self) -> Result<Vec<(String, Vec<u8>, String)>> {
+        Clipboard::read(true)
+    }
+    fn alert(&self, title: &str, text: &str) -> Result<()> {
+        Dialog::alert(title, text)
+    }
+    /// The key of a developer, as a manifest has it, whose packages count as signed by the extension store.
+    fn store_key(&self) -> String {
+        String::new()
     }
     /// Moves the window with the pointer, whose button must be down.
     fn start_drag(&self, window: &Window) -> Result<()> {

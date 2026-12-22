@@ -249,8 +249,7 @@ impl Host {
     fn save_as(&self, view: ViewHandle, page: bool) -> Result<()> {
         let state = view.state()?;
         if !page && web_url(state.url()) {
-            self.session(self.private_space())?.download(state.url())?;
-            return Ok(());
+            return Ok(self.core().save_url(self.private_space(), state.url())?);
         }
         let name = Some(state.title()).filter(|title| !title.is_empty());
         let name = name.map(str::to_owned).or_else(|| host(state.url()));

@@ -917,6 +917,7 @@
 		"useCurrentPage": "Використати поточну сторінку"
 	},
 	"tabItem": {
+		"controlledBy": "{name} керує цією вкладкою",
 		"terminal": "Термінал",
 		"showChanges": "Показати зміни: додано {added}, видалено {removed}",
 		"terminalBusy": "Виконує команду",
@@ -2175,6 +2176,8 @@
 		"Load": "Завантажити",
 		"Select an unpacked extension folder (must contain manifest.json)": "Виберіть папку розпакованого розширення (має містити manifest.json)",
 		"Couldn't load extension": "Не вдалося завантажити розширення",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo знову завантажує його з Веб-магазину Chrome і, якщо не вдасться, спробує ще раз під час наступного відкриття.",
+		"An earlier version of Lilo changed it. Install it again to use it.": "Попередня версія Lilo змінила його. Установіть його знову, щоб користуватися.",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "Інша копія %@ уже встановлена. Видаліть її, щоб завантажити цю папку.",
 		"manifest.json not found at %@": "manifest.json не знайдено в %@",
 		"Failed to parse manifest.json: %@": "Не вдалося прочитати manifest.json: %@",

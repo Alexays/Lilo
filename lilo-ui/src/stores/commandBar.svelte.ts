@@ -790,14 +790,16 @@ export function initCommandBarStore(): void {
 		computeResults({ pinSelection: true });
 	});
 	onSidebarApplied(handleSidebarApplied);
-	on("openCommandBar", (data) =>
+	on("openCommandBar", (data) => {
+		// In place on a blank tab, it already is what is asked for, and still leaves with that tab.
+		if (_docked && !data?.newTab && !data?.prefill) return refocusCommandBar();
 		openCommandBar(
 			data?.newTab ? "" : data?.prefill,
 			data?.newTab ?? false,
 			data?.selectAll ?? false,
 			data?.createOnSubmit ?? false,
-		),
-	);
+		);
+	});
 	on("closeCommandBarAfterNavigation", closeCommandBarAfterNavigation);
 	on("toggleCommandBar", (data) => {
 		if (_open) refocusCommandBar();

@@ -166,10 +166,12 @@ A popup opens in two steps: the engine first grants the tab to the extension, th
 Keys of extension commands are hidden items of the menu bar. An action of Lilo keeps its keys.
 Missing, for lack of an API in stitch-sdk: the count of blocked requests.
 Which tabs an extension debugs is what debugger.attach and debugger.detach said, less the sessions where the engine no longer runs it.
-Installs from the store are not written: Stitch has what they need (fetch, unpack_extension), as addons/updates.rs shows.
-addons/updates.rs looks for updates when the user asks, never by itself (the Swift app also does every five hours): a thread asks the store and unpacks, the app's thread puts the folder in place. The version before waits in `.<id>.update-bak` until the new one runs, and comes back if it does not. An update that adds permissions is only listed until the user asks for it. An extension in use is reloaded at once, without runtime.onUpdateAvailable, and two profiles with the same extension download it twice. Never run against the real store.
+addons/store.rs installs from the store, whoever asks: a button of the interface (address bar, popover, onboarding), the store's own page or an import. A thread downloads and unpacks through updates.rs, the app's thread puts the folder in place, and a new extension that does not run goes. Asked twice, it comes once. The question comes before the download on the store's page, which sends the manifest, and after it elsewhere. It has no icon.
+The store's page gets its calls from the engine on the store's own address alone, which a test cannot serve through stitch-sdk: tests/support/store.rs hands them to Lilo with Browser::store_page, so the page's button itself is only proven by Stitch.
+A package must carry the store's signature. outside().store_key, empty but in a test, names one more developer key to trust.
+addons/updates.rs looks for updates when the user asks, at launch and when a window comes to the front, by itself at most once per five hours and without a timer. Only the opened profiles are looked at, and a look that failed waits as long. A thread asks the store and unpacks, the app's thread puts the folder in place. The version before waits in `.<id>.update-bak` until the new one runs, and comes back if it does not. An update that adds permissions is only listed until the user asks for it. The new version is loaded over the one that runs, so the extension hears of an update and keeps its alarms. An extension in use is reloaded at once, without runtime.onUpdateAvailable, and two profiles with the same extension download it twice. Never run against the real store.
 Extensions add nothing to page context menus. An icon given as pixels is not drawn.
-Written but not run: the journey in tests/support/addons, the only test of tab placement and of calls through the engine. Not checked on screen: every dialog, menu and popup of extensions, and a real folder of the Swift app.
+tests/support/addons is the only test of tab placement and of calls through the engine. Not checked on screen: every dialog, menu and popup of extensions, and a real folder of the Swift app.
 
 ## History commands
 
@@ -964,7 +966,7 @@ terminal/awake.rs holds the machine awake while a command prints or has been sil
 Secure input is on while the shown terminal has the keys and its program reads a line without showing it. Output is told to VoiceOver once per line, after the cursor leaves it, from an aria-live region of its own: a redraw says nothing. The hidden field always holds a space, or the menu bar's Select All would not reach the page.
 Limits: the automatic theme takes the space's base color, not what the time, the page or the wallpaper adds to it, which only the interface knows. A crash loses the screens. Diffs over 12 MB are not shown. A notification has a button for each of a menu's first three choices; Stitch has none that takes text. Keeping awake with the lid closed needs a helper with more rights: the interface leaves its settings out. The question before quitting is not asked at logout or shutdown, which it would hold. It counts the commands and the downloads. The list of fonts is read on the main thread, only for the settings, not measured.
 Stitch lacks: a folder's changes.
-Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening, and has not run yet.
+Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening with a shell that tells nothing. tests/support/terminals.rs runs zsh with Lilo's integration: exit codes, which waiting terminal comes next, completions, themes, the page's context menu, closed terminals. `login` sets HOME back to the user's own, so its shell is a script that sets the test's again.
 
 ## Agents and conversations
 
@@ -977,7 +979,10 @@ A page is read and driven over its own DevTools protocol (agents/pages.rs, ViewH
 An agent gets a space of its own in a profile of its own. One of the user's profiles, or a private space for isolated tabs, is asked for. No tool lists or reaches the user's private spaces.
 clients.rs edits the agents' configuration files: only the entry named after this Lilo, and never in a file it cannot parse. Tests run in a home folder of their own (Browser::import_from).
 An approval binds to the agent's name and program: the team that signed it, else its path. `lilo-mcp` names the program at the other end of its standard input (`Shell::peer`), and Lilo believes it once the process on the socket is this Lilo's own `lilo-mcp`, before and after a random challenge (`lilo/challenge`, answered by `lilo/answer`): the agent never sees either.
-Limits: the kernel only names the other end of a socket. Agents built on Node or Bun start their servers over one; one that uses pipes, or connects to Lilo itself, asks at each connection, and its access to a profile lasts for the session. A script is known by its interpreter. The agent itself answers no challenge. A recording's PNG frames are decoded by a blank page at its export, since Stitch gives no decoder. No cursor is drawn in the page. `lilo-mcp` does not start Lilo. The package does not hold it yet: the Makefile's app-rs-bundle and scripts/package-app-rs.sh have to list it beside Stitch's helpers.
+Limits: the kernel only names the other end of a socket. Agents built on Node or Bun start their servers over one; one that uses pipes, or connects to Lilo itself, asks at each connection, and its access to a profile lasts for the session. A script is known by its interpreter. The agent itself answers no challenge. `lilo-mcp` does not start Lilo. The package does not hold it yet: the Makefile's app-rs-bundle and scripts/package-app-rs.sh have to list it beside Stitch's helpers.
+
+The mouse of an agent shows as an arrow that a mascot trails (agents/cursor.png, tinted by Stitch): `Work::mouse` tells each point to the page's `Surface`, pages.rs keeps the last one and draws it with `Window::draw_cursor` when the tab is on screen. Stitch drops it as the tab leaves the screen, so mounting the panes draws it again. It goes once the agent leaves the tab. The Swift app's name tag, ripple and moods are not drawn: they need a cursor of several colors, or a view over the page. tests/support/cursor.rs drives a page from Lilo's socket with a stand-in for the system (`Outside::draw_cursor`), and has not run. The cursor was not looked at on screen.
+The edge and the badge of a driven page are the interface's (PageSurface.svelte), from `drivers` in agentActivity: the name of the agent by driven tab. The Swift app sends none and draws its own. They take room beside the page, 2 points around and 22 above, so the page is laid out again once as an agent takes or leaves the tab on screen. The badge cannot float over the page: Stitch copies a page that anything covers into the interface's frame, which costs a copy for each frame. The handle of a split pane and the ring of a shared tab do cover it: the arrow is then drawn over the copy, above what covers it. Nothing moves, so Reduce Motion changes nothing. lilo-ui/e2e/drivenPage.spec.ts measures the room.
 
 With "Stay open for agents" on, closing the last window hides it and leaves the Dock: status.rs then shows an item in the menu bar. The same item tells what keeps the machine awake: a command, a conversation's turn until it waits on the user, or another agent within 5 minutes of its last call (App::agents_at_work). It stays 1.5 s longer than its reason. It is gone the rest of the time. The journey does not enter this state, which would put the test in the Dock as it leaves.
 
@@ -991,6 +996,8 @@ A sign-in on a terminal runs on a session no tab shows, wide enough for a link, 
 Changes opens over a conversation on what it changed since its first prompt, untracked files included.
 Limits: Changes kept in a tab lose the comparison with the first prompt. A file opens by its extension, any other is shown in the Finder.
 Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe, and a PNG decoder.
+Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. tests/support/control.rs is an agent on the socket: refused, let in, asked before it deletes, logged, revoked. It connects without `lilo-mcp`, so it has no name Lilo can check. tests/support/talk.rs types in the Ask bar, then has a conversation in a repository: its card, questions, options, files, undo, sign-ins and changes.
+Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe.
 Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. It has not run.
 
 ## Screen shares
@@ -1011,7 +1018,7 @@ A hang reaches every window's interface once, with the page's host: there is no 
 The report of a hang carries the origin only. The WebKit and macOS versions stay empty in the form.
 A tab in a locked folder never loads: view_for refuses it and the window shows the lock. Locking again moves the windows to another tab and ends the pages.
 Moving a pane swaps it with the one it touches on that side, from the layout's ratios.
-Opened files are tabs on file: addresses, left out of the history. The panel does not filter types: Stitch's has no filter.
+Opened files are tabs on file: addresses, left out of the history but reopened as any closed tab. The panel does not filter types: Stitch's has no filter.
 tools.rs holds the tools on the shown page, tools/ one file each. Stitch answers off the event that asked: tools::back returns to the window if it is still open.
 A capture is copied at once and kept in memory until its card or the editor lets go. It travels to the interface as a PNG data URL, and an edited one comes back the same way, so messages of the editor may reach 256 MiB, the others 1 MiB. A crop is flattened by the interface. A preview is a JPEG as wide as its hover card. A captured area or full page leaves out cross-site frames.
 The reader runs the Swift app's scripts in the page's isolated world. A page without an article does nothing.
@@ -1021,8 +1028,8 @@ Responsive Design Mode clips a device larger than the room, it does not scale it
 A page's window opens as a tab beside its opener, one asked for with a size as a Little window. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
 The desktop picture is read again when the window takes the focus: nothing tells that it changes.
 Translate Page runs translate.js in the page once asked, and never before: it hands over 64 texts at a time, then waits for those the page adds. A second choice, or a refused language download, gives the page its own text back. A page already in the user's language does nothing. The system's translator is not tested, since it can ask for a download.
-tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture and copies no address, since that replaces the clipboard, and asks no search engine. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
-Not checked on screen: the open panel, a real hang, the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
+tests/support/tools.rs covers the reader, the device, the source, page windows and previews. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. The system's own surfaces (print, share and color panels, Quick Look) are not checked.
+Not checked on screen: the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
 
 ## What tests replace
 
@@ -1040,7 +1047,18 @@ Deleting the shown space shows the first of the list, then deletes. A tab or fol
 A whole space moves with its tree, archive, activation order and saved histories. The target is on disk, then app.log names the new owner, then the source drops its copy: a crash leaves a copy the next move replaces, never a lost space. Recently closed tabs stay behind and are forgotten, as in the Swift app.
 Deleting a profile moves its spaces to the chosen one, hands over the default role, erases its state keys and renames its folder to .deleted-<id> before erasing it on another thread. The next launch finishes an erasure cut short. Its downloads in progress are cancelled first.
 The command bar searches the shown profile only.
-Databases from before lilo-core (global.db, lilo.db, ArchivedTabs.json) are not moved in by lilo-app: open such a folder with the Swift app first.
+The folder of a Lilo from before lilo-core (global.db, lilo.db, ArchivedTabs.json, up to 0.21.0) is taken over by legacy.rs, the code the Swift app calls: the app's part before any window, a profile's part when the profile first opens. Each new store is written whole, synced and renamed, the old files are only read, and a store already there ignores a second import, so a launch killed at any moment is finished by the next one. A failure stops the launch with an alert, since a store opened empty would never import. A damaged database is set aside as .unreadable.
+The back and forward pages of a tab saved while WebKit was the engine are a keyed archive, in both kinds of folder. States::read turns one into Stitch's format when its tab opens, with addresses and titles, up to 50 pages. Scroll places and form contents are dropped. Stitch leaves out a history that stands on another address than its tab.
+That Lilo keeps its cookies in WebKit's own folder, ~/Library/WebKit/<bundle id>/WebsiteDataStore/<profile>, where the folder's name gives the bundle id as it gives the cookie key. A profile's session takes them as it is made, before any page, while Stitch/cookies does not exist: Stitch replaces that file whole and synced, 30 seconds after the first change, at the end and on a clear, so a launch killed before does it again, one after never does, and a clear stays a clear. The source is only read, and one missing or damaged brings none. WebKit writes no session cookie to it. A cookie kept apart under an extension's page is refused by Stitch.
+Cookies.binarycookies: bits 0x18 of the flags are SameSite (0 None, 0x08 Lax, 0x10 not said, 0x18 Strict), and a property list after the strings holds StoragePartition, a bare domain or an origin.
+The storage of its extensions is in WebExtensions/<profile>/<extension>/LocalStorage.db (and SyncStorage.db), SQLite with JSON values. An extension takes it as it is about to load, so a disabled one when it is enabled, while Stitch/extensions/<extension> has no file for the area: Stitch writes that file at once and whole, so a launch killed before does it again. Removing an extension leaves the file, so its old items do not come back.
+0.21.0 changed every copy of an extension for WebKit (_lilo in its folder), manifest included, and kept no original of what it dropped (entries of web_accessible_resources and externally_connectable, paths of hosts), so a copy cannot be restored. updates.rs downloads each again from the Chrome Web Store, the only place 0.21.0 installed from, on a thread, once per opening of the profile: offline, the next launch tries again. Until then its row stays, off, and says so. The clean copy takes the same folder, with the record, access, pins and settings untouched, loads as one resumed (no onInstalled), and then takes its storage. A newer version that asks for more is listed as an update to accept. An extension the user loaded from a folder ran from a clone, so its own folder is clean. A changed copy with no store behind it keeps its row, which asks to install it again.
+Its localStorage is SQLite too (Origins/*/*/LocalStorage, UTF-16 values, the page's origin then the frame's in the file origin beside). import/webkit.rs reads it, and all of it goes to Stitch in one call before any page (94 areas took 0.4 s to read, once). The state store holds "<profile> webkitLocalStorage" from the first open until Stitch has it on its disk: a launch that finds the mark brings it again, and a key the profile has by then stays. Stitch takes no area of an extension's page.
+Limit: its IndexedDB stays behind, a site's and an extension's. The databases are SQLite, but their keys and values are WebKit's own serialization, which nothing here decodes.
+The screens of its closed terminals (Terminals/<id>.snapshot) are LZFSE, which stitch-sdk does not decode. They are kept and not shown.
+tests/folder_check.rs proves that nothing is lost, on two made-up folders, this format's and 0.21.0's: count and digest per kind before, after an open, a clean reopen, a kill -9 during use and the launch after it, and a takeover killed at every millisecond. Any difference without a reason in tests/folder/reasons.rs fails it.
+On a real folder: `LILO_HELPERS=<Stitch's programs> scripts/check-folder.sh <folder_check binary> <Lilo folder> <where to work>`. It reads the folder, works on a private copy it deletes, prints counts and digests only, and runs under check-folder.sb, which denies the app the real folder, WebKit's stores, the Keychain, the calendar, the search index, the sound devices, writing the user's defaults and any network but loopback; Stitch's programs run in their own sandboxes. WebKit's cookies are copied and counted too, in place of the ones Stitch holds, which only the Keychain's key opens. The extensions' storage is first compared item by item on a throwaway copy whose extensions have no code, since they change it as they run. It refuses a folder that still holds databases.
+Not counted by the check: the time of each visit, HTTP and code caches, the icon of a site in neither the tabs nor the history, filter lists.
 Sign-ins carry over both ways: lilo-app opens the profile's Stitch session (Profiles/<id>/Stitch) under the key the Swift app keeps in the Keychain. The folder's name (Lilo, Lilo-Nightly, Lilo-Debug) picks the key. Any other folder gets its own. Session cookies stay too, unless Lilo is set to open with an empty window. A session whose key is missing or refused stops lilo-app before the engine opens the folder.
 macOS may ask before giving a differently signed build the Swift app's key. Not checked with the real item.
 The cookie file has one format since Stitch 3109ac6831. Site storage does not: this engine rewrites localStorage, IndexedDB and service worker files as version 2, and Cache API files as version 3, which an older engine takes for damaged. Before going back to a Lilo whose engine predates them, keep a copy of the folder.
@@ -1055,7 +1073,15 @@ History page: lilo-store/src/history.rs (day rows, their visits, filters, deleti
 Profiles and New Space: profilesModel.test.ts, profiles.spec.ts, spaceEditorModel.test.ts, spaceEditor.spec.ts, lilo-core/src/handler/app.rs (name, icon, color), lilo-core/tests/space_editor.rs (kept), tests/support/events.rs.
 Command palette: commandBarRanking.test.ts, commandBarSearch.test.ts, commandBar.spec.ts, lilo-core/src/handler/search.rs.
 Localization: translate.test.ts (same keys and placeholders), nativeStrings.test.ts, localization.spec.ts (the system's language and the choice kept).
-Import, proven but for its unproven claims: lilo-store/src/import, lilo-core/src/handler/browsers.rs, tests/support/onboarding.rs. Onboarding: onboarding.rs, onboarding.spec.ts, tests/support/onboarding.rs.
+Import: lilo-store/src/import, lilo-core/src/handler/browsers.rs, tests/support/onboarding.rs, tests/support/store.rs (extensions). Onboarding: onboarding.rs, onboarding.spec.ts, tests/support/onboarding.rs. Password managers: onboardingPasswords.spec.ts (the buttons), tests/support/store.rs (their command, with an extension made for the test: the managers' own packages were never installed).
+Extensions: tests/support/store.rs (installs, refusals, updates), tests/support/addons (menus, commands, an optional permission refused then granted), extensionsCluster.spec.ts (the popover: pins, manage, add, the permission request).
+Terminals, agents and conversations: tests/support/terminals.rs, control.rs, talk.rs.
+
+What Lilo asks of the desktop goes through lilo_core::outside, whose place tests/support/outside.rs takes: it answers questions and menus as told and notes the rest. The clipboard, the panels, the context menus as macOS draws them, and the Finder are never reached. Notifications are refused outside a bundle.
+
+What acts on a page: tests/support/captures.rs, files.rs, guard.rs (history menus, metrics, Process Manager, blocker, suggestions, certificates), hang.rs (30 s, Stitch's limit, so it starts first and is awaited last) and devtools.rs, which needs `make devtools-frontend`. Reader and media: tools.rs and events.rs.
+lilo_core::outside is the one way to the clipboard, the panels, Finder, Quick Look, drags, sharing, printing, the certificate sheet, the color picker and the address of Lilo's own requests. tests/support/desk.rs stands in for it and keeps what each call was given, so those last calls themselves are not run.
+A visible capture right after a full page one can come back at the full height: Stitch's override of the page's size ends a little after its answer. captures.rs waits for it.
 
 ## Import and onboarding
 
@@ -1063,7 +1089,7 @@ lilo_store::import::scan lists the installed browsers of a home folder and what 
 A page the space already has is skipped, and spaces and profiles are found by name, so importing twice adds nothing. The first browser profile chosen goes to the window's space, each other one to a Lilo profile named after it.
 The steps run on the main loop, one kind at a time with a turn between two: the window does not answer while a big History is read. Stitch has no way back to the main loop from another thread. The duration was not measured on a real profile. Closing Lilo stops the import after the step under way, and a later one completes it.
 Chromium's cookies are AES-128-CBC under a key made from a password in the Keychain, read only when a profile has an encrypted one. macOS asks the user first, and that question holds the main loop. The item's names (imports.rs, cookie_password) follow Chromium's convention: none was tried on a real browser. The test opens values OpenSSL made under an invented password.
-Not imported nor offered: extensions, which wait for the Web Store installs. A browser is found by its app's name in ~/Applications and /Applications, so Beta and Nightly builds are not. Browser icons are empty, the interface draws its own.
+Extensions are offered from Chromium browsers, those of the store that are Manifest V3. They come last, one after the other from the store, with the pins, without a question each: the user chose them in the list. Their welcome pages open behind the import. A browser is found by its app's name in ~/Applications and /Applications, so Beta and Nightly builds are not. Browser icons are empty, the interface draws its own.
 Safari and the browsers macOS protects are offered locked. They are looked at again when the window takes the focus, for as long as the offer is open.
 A folder without a space gets the onboarding, one with spaces never does. onboarding.rs keeps the step, the last version whose news were shown and whether the last run ended, in settings.log. The Swift app keeps the last two in its user defaults, so a folder moved from it shows the news of its version once. The refresh rate choice is always offered.
 diagnostics.rs times the launch from App::open, not from the start of the process, and keeps the interface's errors in memory. A broken page's report names its host, never its path.
@@ -1101,16 +1127,10 @@ Not checked on screen: all of it. Spotlight and Screen Time stop at Stitch's edg
 
 ### Shortcuts and Focus
 
-Design only: Stitch has no way yet to answer the system's intents. A named request with text arguments and a text answer is enough.
-
-    /// Runs on the main loop. The caller waits for the reply; dropping it answers nothing.
-    WindowApp::on_request(FnMut(Request))
-    struct Request { name: String, args: Vec<(String, String)>, reply: Reply }
-    Reply::ok(self, text: &str) / Reply::fail(self, message: &str)
-
-- Stitch maps an intent of the bundle's extension to a Request. Elsewhere the same call can come from D-Bus or a command line, so lilo-app does not change.
-- lilo-app: one match. `open {url}` is App::open_link. `space {id}` is App::window_on. `spaces` answers the regular spaces as JSON, for the picker of Shortcuts. `tab` answers the active tab of the front window. A private space is never listed and answers nothing.
-- The Focus filter is an intent whose request is `space {id}`, sent when a Focus starts.
+crates/lilo-app/intents.json names the actions, their one list (the spaces) and the Focus filter, with the Swift app's titles, parameters and phrases. build.rs hands it to `stitch_swift::intents`, which writes the Swift types the system wants and links them. scripts/package-app-rs.sh copies the description it makes, `Metadata.appintents`, into the bundle before signing. Without Xcode the build goes on without actions, and the packaging stops.
+intents.rs answers them, `App::intent`, by the id of the file. A new action is an entry there and an arm here. A private space is never listed, and its tabs are never told. The Focus filter leaves the space as the Focus ends, as in the Swift app, and does not bring Lilo forward.
+The system knows an action, the list and the filter by their Swift type and its module: `type` and `module` hold the Swift app's names, for the shortcuts and Focus set up with it. Never rename one. That such a shortcut still runs has to be checked on a real one.
+tests/support/intents.rs starts from the request, and packaged.mjs looks for the actions in the package. Not run. Shortcuts, Siri, Spotlight and a real Focus were not tried.
 
 ## Private spaces
 
@@ -1131,19 +1151,28 @@ A hosted link uses the profile's download folder or Stitch's save dialog. Automa
 A stalled local response checks that cancellation interrupts the row and removes the partial file before the server closes. The compacted log lost its last update (0 instead of 42 bytes after reopen). Apply changes before encoding. Map session transfer IDs to durable row IDs and ignore late progress.
 A row says what its file is. After a crash, a transfer left in flight is complete when its file has the announced length, else interrupted with the bytes on disk, or missing. A failed or cancelled transfer has no file, since Stitch removes it. A file found gone when it is opened marks its row, and so does a new download that takes its path. Only a row that still has its file can delete it.
 Transfers stop before their Stitch profile does: when a private space or a profile is deleted they are cancelled. On quit, those the server can give the rest of stay on disk, paused, and the others are cancelled.
-A row keeps in its resume data what the server names the body with (a strong ETag or Last-Modified). Retry and Resume are one operation, resume_download: it lets a paused transfer go on, continues the file of an earlier run, or starts over on the same row when nothing names the body. A blob's bytes came from its page, so it offers none. Rows of the Swift app (another source) always start over, their resume data being WebKit's. Lists::retried lets a transfer started over in without a gesture.
+A row keeps in its resume data what the server names the body with (a strong ETag or Last-Modified). Retry and Resume are one operation, resume_download: it lets a paused transfer go on, continues the file of an earlier run, or starts over on the same row when nothing names the body. A blob's bytes came from its page, so it offers none. Rows of the Swift app (another source) always start over, their resume data being WebKit's. Every transfer Lilo starts for the user (a retry, Save Page As, a link opened to disk) is in Lists::asked, which lets it in without a gesture of the page.
 A download a form started is asked again with a plain request, since the row does not know. Unlike the Swift app, one the network cuts is not resumed by itself. A paused row whose data the Swift app reads back fails to decode there.
 Programs ask before they open. Show Downloads Folder opens the chosen folder, else the last download's, since without a chosen one each save asks where.
-Not checked on screen: the save dialog, the Downloads screen, the row menu, Quick Look, Finder, dragging a file out, and the question before a program.
+Not checked on screen: the save dialog, the Downloads screen, Quick Look, Finder and dragging a file out.
 
 ## Browsing data
 
 Clear Browsing Data erases the history, then asks the engine for the rest and answers its dialog once that is on the drive. Every path answers, with the first failure if there is one. Cookies also take what the network learned of the sites, site data takes everything the engine keeps, and site permissions when the range is all time. Only the regular profile of the window is cleared.
-Sizes give the history and the storage of sites. Cookies come as a count and the cache on disk names no site, so both are left out rather than shown short. The setting that clears site data on quit does nothing yet.
+Sizes give the history and the storage of sites. Cookies come as a count and the cache on disk names no site, so both are left out rather than shown short. On quit, the setting that clears site data opens every profile that was not and waits 5 seconds at most. What was not erased by then, or by a crash, goes at the profile's next open: Stitch lists its unfinished clears on disk. A crash itself clears nothing, as in the Swift app.
 allowPopups keeps the site's answer and clears the tab's mark.
 A certificate exception holds for the session and that leaf, never for a site that requires HTTPS (HSTS). The certificate sheet shows for a page that failed on its certificate, and for a loaded one while a connection to its server is open.
 A site known only by its files in the HTTP cache on disk is not in the list of website data.
-Not checked on screen: the dialog, the certificate sheet, an exception on a real page.
+Stitch lets no one past a version 1 certificate (no extensions, as `openssl req -x509` makes on macOS): the exception is taken, then the page fails without a certificate error.
+Not checked on screen: the dialog, the certificate sheet.
+
+## Settings
+
+parity.rs lists the keys the interface writes and fails on one that nothing reads. A key it cannot name, from an expression it does not know, fails too.
+Hold to quit: the first press starts a timer of one second, which quits if the hold is still the same one. Another key, a modifier let go or a window that loses the focus ends it. Stitch tells of keys pressed and of modifiers, not of a letter let go: with the command key still down, letting go of Q alone quits. It needs a `KeyEvent::Up(Shortcut)`.
+The Swift app's autoplay setting "all" also stops silent media. Stitch only knows whether sound may start, so here it does what "audio" does.
+A default of "block" for the camera and microphone, the location or the notifications refuses a site without an answer, without a prompt.
+Not checked on screen: the hold with real keys. Its rules and its prompt have their tests.
 
 ## Folder locks
 
@@ -1161,7 +1190,7 @@ Reading the lists happens on the main thread at the opening of each session: abo
 Going past a blocked page loads it once without the lists.
 The lists of the Swift app are in its HTTP cache and are fetched again once. Low Data Mode is not respected.
 The count of blocked requests goes to the window that selects the tab, as it changes and when another tab is selected.
-Not checked on screen: the status in Settings, an ad blocked on a real page.
+Not checked on screen: the status in Settings.
 
 ## Site permissions
 

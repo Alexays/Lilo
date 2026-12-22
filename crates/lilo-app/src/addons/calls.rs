@@ -115,7 +115,7 @@ fn answer_tab(tab: Id, reply: u64) {
 }
 
 impl App {
-    fn serve(&self, profile: &Rc<Profile>, private: Option<Id>, raw: u64, call: &Call) {
+    pub(super) fn serve(&self, profile: &Rc<Profile>, private: Option<Id>, raw: u64, call: &Call) {
         let directive = json::parse(&call.directive).unwrap_or(Value::Null);
         let text = |key| directive.get(key).and_then(Value::as_str);
         let id = text("extensionId").or_else(|| text("id"));
@@ -153,16 +153,22 @@ impl App {
                 self.enable_addon(profile, &caller.id, on);
                 Ok(Some(NULL.into()))
             }
-            // The store waits for the package next, which the engine's SDK cannot fetch or open.
+            // The page asks for the package once the user agreed.
             "webstoreBeginInstall" => {
-                extensions::webstore_confirm(raw, &caller.id, call.reply, false);
-                let error = say("Failed to download extension: %@");
-                acknowledge(
-                    &caller.id,
-                    "install",
-                    Some(&error.replace("%@", &caller.id)),
-                );
+                let asked = |key| manifest::strings(directive.get(key));
+                let (permissions, hosts) = (asked("permissions"), asked("hostPermissions"));
+                let name = text("name").unwrap_or_default();
+                let agreed = manifest::confirm_install(name, &permissions, &hosts);
+                let agreed = agreed.unwrap_or(false);
+                extensions::webstore_confirm(raw, &caller.id, call.reply, agreed);
                 return;
+            }
+            "webstoreCompleteInstall" => {
+                let reply = call.reply;
+                let done = move |error: Option<&str>| {
+                    answer_reply(reply, error.is_none(), error.unwrap_or(NULL));
+                };
+                return self.install_from_store(profile, &caller.id, false, Box::new(done));
             }
             _ => Err(format!("{} is not available", call.method)),
         };
@@ -374,10 +380,7 @@ impl Caller<'_> {
                 addon.map_or_else(String::new, |addon| addon.name().to_owned())
             };
             let (remove, cancel) = (say("Remove"), say("Cancel"));
-            if !outside()
-                .confirm(&name, "", &remove, &cancel)
-                .map_err(failed)?
-            {
+            if !(outside().confirm(&name, "", &remove, &cancel)).map_err(failed)? {
                 return Err("User canceled uninstall".into());
             }
         }
@@ -553,7 +556,9 @@ impl Caller<'_> {
     fn create_tab(&self, details: &Value<'_>, reply: u64) -> Answer {
         let window = self.window().ok_or("No window is open")?;
         let url = details.get("url").and_then(Value::as_str);
-        let active = details.get("active") != Some(&Value::Bool(false));
+        // The welcome pages of the extensions an import brings wait behind it.
+        let active = details.get("active") != Some(&Value::Bool(false))
+            && self.app.imports.covers.get() != Some(window.id);
         let id = self.open(&window, url.unwrap_or("about:blank"), active)?;
         if details.get("pinned") == Some(&Value::Bool(true)) {
             window.saved_tab("pinTab", Some(id), "").map_err(failed)?;

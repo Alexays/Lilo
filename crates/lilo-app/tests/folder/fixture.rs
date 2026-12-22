@@ -1,4 +1,5 @@
 //! A made-up folder laid out as the Swift app leaves it. Its pages are on a closed port of this machine.
+use super::released::webkit_history;
 use crate::Result;
 use lilo_core::handler::tabs::format_id;
 use lilo_store::{
@@ -7,7 +8,9 @@ use lilo_store::{
     downloads::{Download, Downloads},
     favicons::{self, Favicons, Put},
     history::History,
+    plist::REFERENCE_DATE,
     settings::Settings,
+    sqlite::Db,
     tabs::{Field, Folder, Id, Insert, Layout, Section, SpaceProps, Tab, Tabs},
     zoom::Zoom,
 };
@@ -15,7 +18,10 @@ use std::{fs, path::Path, time::SystemTime};
 
 const HOST: &str = "http://127.0.0.1:9";
 const HOUR: i64 = 3_600_000;
-const NOTES: &str = "nmlkjihgfedcbaponmlkjihgfedcbapo";
+/// The id Chrome makes of the key its package is signed with, one made for it.
+pub const NOTES: &str = "kciohkgbmmggjafnbkceijmgpkpgjhpi";
+pub const NOTES_PACKAGE: &[u8] = include_bytes!("notes.crx");
+pub const NOTES_KEY: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqU4PSVExS0u5cgEE4D2Z6lykskGDoyA4gLADWTcQuyJwwbNw/ih6+seNfYDz7OwoSS8CURLioY/5AojfgtWrTR7T89XLteHASNzQhJTh6YqdBR5hccneGMCMCJPPnXPDAKJIjswp/pa1KDzDvrFNnE3coSZRmOcOWysEl1zpOmm3avr8cDo0A3bu5QWf/X+FUf8ntmbgeViNYgQ8t+5AP4EKuKzY7sFto7NM3xEnfrota8cjhZB8GBC1qSpx++S5beSDU0Tyk3Tbu1SFU5KaCFfemcVPsDaWJngHRiWMMBityY1zCyMx5kvXRQlauQXCHvi/cBEVwoYPkbJOYLaQJwIDAQAB";
 
 fn tab(name: &str, home: bool) -> Tab {
     let mut tab = Tab::default();
@@ -88,7 +94,20 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64, released: bool) -> Re
         tabs.finish(now)?;
         let states = dir.join("states").join(format_id(space.id));
         fs::create_dir_all(&states)?;
-        fs::write(states.join(format_id(at(1))), b"a made-up history")?;
+        let page = |name: &str| [format!("{HOST}/{name}"), name.to_owned()];
+        // Three pages as WebKit saved them, standing on the second.
+        let saved = webkit_history(1, &[page("before"), page("mail"), page("after")]);
+        fs::write(states.join(format_id(at(1))), saved)?;
+        if !released {
+            // Two pages as Stitch saves them, standing on the last.
+            let mut stack = vec![1];
+            stack.extend([1_u32, 2].map(u32::to_le_bytes).concat());
+            for text in [page("before"), page("calendar")].iter().flatten() {
+                stack.extend(u32::try_from(text.len())?.to_le_bytes());
+                stack.extend(text.as_bytes());
+            }
+            fs::write(states.join(format_id(at(2))), stack)?;
+        }
     }
     if !released {
         let id = spaces[0].id * 1000 + 9;
@@ -99,6 +118,10 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64, released: bool) -> Re
         let data = dir.join("Stitch/extensions").join(NOTES);
         fs::create_dir_all(&data)?;
         fs::write(data.join("storage-local.json"), r#"{"note":"kept"}"#)?;
+        // Of an extension that is gone.
+        let gone = data.with_file_name("abcdefghijklmnopabcdefghijklmnop");
+        fs::create_dir_all(&gone)?;
+        fs::write(gone.join("alarms.json"), r#"{"alarm":1}"#)?;
         // One database of a site, which only its folder's name shows.
         fs::create_dir_all(dir.join("Stitch/indexed-db/00112233445566778899aabbccddeeff"))?;
     }
@@ -160,6 +183,33 @@ pub fn now() -> Result<i64> {
 }
 
 /// With `released`, less what Lilo 0.21.0 did not keep in its folder: the tabs closed, and what WebKit held.
+/// Cookies WebKit wrote for made-up sites, good for a year, but for one that ends with the session and one expired.
+fn webkit_cookies(now: i64) -> Result<Vec<u8>> {
+    let mut file = include_bytes!("webkit.binarycookies").to_vec();
+    let word = |file: &[u8], at: usize| -> Result<usize> {
+        Ok(u32::from_le_bytes(file[at..at + 4].try_into()?) as usize)
+    };
+    let pages = u32::from_be_bytes(file[4..8].try_into()?) as usize;
+    let mut page = 8 + 4 * pages;
+    #[expect(clippy::cast_precision_loss, reason = "a date in ms")]
+    let next_year = now as f64 / 1000. - REFERENCE_DATE + 365. * 86400.;
+    for index in 0..pages {
+        for record in 0..word(&file, page + 4)? {
+            let at = page + word(&file, page + 8 + 4 * record)?;
+            let name = at + word(&file, at + 20)?;
+            let expires = match &file[name..name + 6] {
+                b"j_plai" => 0.,
+                b"j_none" => 1.,
+                _ => next_year,
+            };
+            file[at + 40..at + 48].copy_from_slice(&expires.to_le_bytes());
+        }
+        let size = 8 + 4 * index;
+        page += u32::from_be_bytes(file[size..size + 4].try_into()?) as usize;
+    }
+    Ok(file)
+}
+
 pub fn create(root: &Path, now: i64, released: bool) -> Result<()> {
     fs::create_dir_all(root)?;
     let profiles: [(Id, &str); 2] = [(0xA1, "Personal"), (0xB2, "Work")];
@@ -217,12 +267,33 @@ pub fn create(root: &Path, now: i64, released: bool) -> Result<()> {
             r##"{{"name":"{name}","isDefault":{default},"color":"#92a8ff","createdAt":1,"modifiedAt":1}}"##
         );
         state.set(&format!("profile {id}"), Some(&value));
+        let webkit = super::steps::webkit(root);
+        let store = webkit
+            .join("WebsiteDataStore")
+            .join(id.to_ascii_lowercase());
+        fs::create_dir_all(store.join("Cookies"))?;
+        // The other profile's is damaged, which must not stop Lilo.
+        let saved = if default {
+            webkit_cookies(now)?
+        } else {
+            b"cook".to_vec()
+        };
+        fs::write(store.join("Cookies/Cookies.binarycookies"), saved)?;
+        let stored = webkit.join("WebExtensions").join(&id).join(NOTES);
+        fs::create_dir_all(&stored)?;
+        let _ = fs::remove_file(stored.join("LocalStorage.db"));
+        Db::open(&stored.join("LocalStorage.db"), true)?.exec(
+            r#"CREATE TABLE extension_storage (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+               INSERT INTO extension_storage VALUES ('note', '"from WebKit"'), ('list', '[1,{"é":null}]');"#,
+        )?;
         let dir = root.join("Profiles").join(&id);
         let notes = dir.join("Extensions").join(NOTES);
-        fs::create_dir_all(&notes)?;
-        let manifest = r#"{"manifest_version":3,"name":"Notes","version":"1.0","permissions":["storage"],"background":{"service_worker":"worker.js"}}"#;
-        fs::write(notes.join("manifest.json"), manifest)?;
-        fs::write(notes.join("worker.js"), "chrome.storage.local.get(null)")?;
+        fs::create_dir_all(dir.join("Extensions"))?;
+        let _ = fs::remove_dir_all(&notes);
+        let package = dir.join("notes.crx");
+        fs::write(&package, NOTES_PACKAGE)?;
+        stitch_sdk::unpack_extension(&package, &notes)?;
+        fs::remove_file(package)?;
         let record = format!(
             r#"{{"name":"Notes","version":"1.0","path":"{}","enabled":true,"installDate":7}}"#,
             notes.display()

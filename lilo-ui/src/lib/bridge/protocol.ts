@@ -1272,6 +1272,8 @@ export interface BridgeEventPayloadMap {
 	meetingChanged: { meeting: BridgeMeeting | null };
 	agentActivity: {
 		clients: BridgeAgentClient[];
+		/** The agent each driven tab belongs to, by tab id, from a host that leaves its page's frame to the interface. */
+		drivers?: Record<string, string>;
 		/** One Agents space per profile agents work in. */
 		agentsSpaceIds: string[];
 		/** The agents' throwaway profile, empty before the first agent. */
@@ -1353,6 +1355,8 @@ export interface BridgeEventPayloadMap {
 	extensionMenuAction: { id: string; action: "details" | "remove" | "togglePin" };
 	hoveredLinkChanged: { href: string };
 	commandKeyChanged: { down: boolean };
+	// What to show while the quit shortcut is held, null once it is let go.
+	quitHeld: { label: string | null };
 	// The recent tabs switcher opened on `selected`, moved by one row, and closed: on the selection when `commit`.
 	tabSwitcherOpened: { tabs: BridgeRecentTab[]; selected: number };
 	tabSwitcherMoved: { by: number };

@@ -1,6 +1,7 @@
 //! What an extension's folder says of it, and the review that asks before it is installed.
 use super::{Path, Result, Value, json, list, object, string};
 use crate::words::say;
+use lilo_core::outside::outside;
 use lilo_store::import::base64;
 use stitch_sdk::window::{ALT, CONTROL, META, SHIFT, Shortcut};
 
@@ -314,20 +315,26 @@ impl Manifest {
             });
         Value::Array(rows.collect())
     }
+}
 
-    /// What it will be able to do, as the install dialog says it.
-    pub fn review(&self) -> String {
-        let warnings = warnings(&self.permissions, &self.hosts);
-        if warnings.is_empty() {
-            return say("This extension requests no special permissions.");
-        }
-        let mut text = say("This extension will be able to:");
-        for warning in warnings {
-            text.push_str("\n- ");
-            text.push_str(&warning);
-        }
-        text
+/// Asks the user whether to install an extension, with what it will be able to do.
+pub(super) fn confirm_install(
+    name: &str,
+    permissions: &[String],
+    hosts: &[String],
+) -> Result<bool> {
+    let warnings = warnings(permissions, hosts);
+    let mut text = say(if warnings.is_empty() {
+        "This extension requests no special permissions."
+    } else {
+        "This extension will be able to:"
+    });
+    for warning in warnings {
+        text.push_str("\n- ");
+        text.push_str(&warning);
     }
+    let title = say("Install %@?").replace("%@", name);
+    Ok(outside().confirm(&title, &text, &say("Install"), &say("Cancel"))?)
 }
 
 pub(super) fn warnings(permissions: &[String], hosts: &[String]) -> Vec<String> {

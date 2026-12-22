@@ -917,6 +917,7 @@
 		"useCurrentPage": "현재 페이지 사용"
 	},
 	"tabItem": {
+		"controlledBy": "{name}에서 이 탭을 제어 중",
 		"terminal": "터미널",
 		"showChanges": "변경사항 보기: {added}개 추가, {removed}개 삭제",
 		"terminalBusy": "명령 실행 중",
@@ -2175,6 +2176,8 @@
 		"Load": "로드",
 		"Select an unpacked extension folder (must contain manifest.json)": "압축 해제된 확장 프로그램 폴더 선택(manifest.json 포함 필수)",
 		"Couldn't load extension": "확장 프로그램을 로드할 수 없음",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo가 Chrome 웹 스토어에서 다시 다운로드하고 있습니다. 실패하면 다음에 Lilo를 열 때 다시 시도합니다.",
+		"An earlier version of Lilo changed it. Install it again to use it.": "이전 버전의 Lilo가 이 확장 프로그램을 변경했습니다. 사용하려면 다시 설치하세요.",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "%@의 다른 사본이 이미 설치되어 있습니다. 이 폴더를 로드하려면 해당 사본을 제거하십시오.",
 		"manifest.json not found at %@": "%@에서 manifest.json을 찾을 수 없음",
 		"Failed to parse manifest.json: %@": "manifest.json을 분석할 수 없음: %@",

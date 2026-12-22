@@ -917,6 +917,7 @@
 		"useCurrentPage": "Aktuelle Seite verwenden"
 	},
 	"tabItem": {
+		"controlledBy": "{name} steuert diesen Tab",
 		"terminal": "Terminal",
 		"showChanges": "Änderungen anzeigen: {added} hinzugefügt, {removed} entfernt",
 		"terminalBusy": "Befehl wird ausgeführt",
@@ -2175,6 +2176,8 @@
 		"Load": "Laden",
 		"Select an unpacked extension folder (must contain manifest.json)": "Ordner einer entpackten Erweiterung auswählen (muss manifest.json enthalten)",
 		"Couldn't load extension": "Erweiterung konnte nicht geladen werden",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo lädt sie erneut aus dem Chrome Web Store und versucht es beim nächsten Öffnen noch einmal, falls das nicht gelingt.",
+		"An earlier version of Lilo changed it. Install it again to use it.": "Eine frühere Version von Lilo hat sie verändert. Installiere sie erneut, um sie zu verwenden.",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "Eine andere Kopie von %@ ist bereits installiert. Entferne sie, um diesen Ordner zu laden.",
 		"manifest.json not found at %@": "manifest.json nicht gefunden unter %@",
 		"Failed to parse manifest.json: %@": "manifest.json konnte nicht gelesen werden: %@",

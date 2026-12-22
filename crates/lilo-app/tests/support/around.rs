@@ -45,6 +45,10 @@ fn later(done: Done, answer: bool) -> stitch_sdk::Result<()> {
 }
 
 impl Outside for Around {
+    fn alert(&self, title: &str, _: &str) -> stitch_sdk::Result<()> {
+        self.note("alert", title);
+        Ok(())
+    }
     fn copy(&self, items: &[(String, Vec<u8>, String)]) -> stitch_sdk::Result<()> {
         for (_, bytes, _) in items {
             self.note("copy", String::from_utf8_lossy(bytes));
