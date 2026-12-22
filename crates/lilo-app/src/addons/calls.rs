@@ -552,7 +552,9 @@ impl Caller<'_> {
     fn create_tab(&self, details: &Value<'_>, reply: u64) -> Answer {
         let window = self.window().ok_or("No window is open")?;
         let url = details.get("url").and_then(Value::as_str);
-        let active = details.get("active") != Some(&Value::Bool(false));
+        // The welcome pages of the extensions an import brings wait behind it.
+        let active = details.get("active") != Some(&Value::Bool(false))
+            && self.app.imports.covers.get() != Some(window.id);
         let id = self.open(&window, url.unwrap_or("about:blank"), active)?;
         if details.get("pinned") == Some(&Value::Bool(true)) {
             window.saved_tab("pinTab", Some(id), "").map_err(failed)?;

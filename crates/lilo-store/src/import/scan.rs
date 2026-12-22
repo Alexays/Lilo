@@ -47,8 +47,10 @@ pub struct Profile {
     pub id: String,
     pub name: String,
     pub dir: PathBuf,
-    /// `bookmarks`, `tabs`, `history` or `cookies`.
+    /// `bookmarks`, `tabs`, `history` or `cookies`, and `extensions` from who fills them in.
     pub kinds: Vec<&'static str>,
+    /// Its extensions, by id and name, which `scan` leaves to who can read a manifest.
+    pub extensions: Vec<(String, String)>,
 }
 
 fn denied(path: &Path) -> bool {
@@ -97,6 +99,7 @@ pub fn scan(home: &Path, apps: &[&Path]) -> Vec<Source> {
             name: "Safari".into(),
             dir: safari,
             kinds,
+            extensions: Vec::new(),
         };
         offer("safari", "Safari", "safari", locked, vec![profile]);
     }
@@ -181,10 +184,24 @@ fn chromium(root: &Path, arc: bool) -> Vec<Profile> {
                 name,
                 dir,
                 kinds,
+                extensions: Vec::new(),
             });
         }
     }
     profiles
+}
+
+/// The ids of the extensions a Chromium profile shows in its toolbar, in their order there.
+pub fn pinned(profile: &Path) -> Vec<String> {
+    let preferences = std::fs::read(profile.join("Preferences")).unwrap_or_default();
+    let preferences = json::parse(&preferences).unwrap_or(Value::Null);
+    let pinned = preferences
+        .get("extensions")
+        .and_then(|e| e.get("pinned_extensions"));
+    let pinned = pinned.and_then(Value::as_array).unwrap_or_default().iter();
+    pinned
+        .filter_map(|id| id.as_str().map(str::to_owned))
+        .collect()
 }
 
 fn firefox(root: &Path) -> Vec<Profile> {
@@ -226,6 +243,7 @@ fn firefox(root: &Path) -> Vec<Profile> {
                 id: id.into_owned(),
                 dir,
                 kinds,
+                extensions: Vec::new(),
             });
         }
     }
@@ -312,6 +330,16 @@ mod tests {
             ]
         );
         assert!(sources.iter().all(|source| !source.locked));
+        let chrome = &sources[0].profiles;
+        write(
+            &chrome[0].dir,
+            &[(
+                "Preferences",
+                r#"{"extensions":{"pinned_extensions":["b","a"]}}"#,
+            )],
+        );
+        assert_eq!(pinned(&chrome[0].dir), ["b", "a"]);
+        assert!(pinned(&chrome[1].dir).is_empty());
         assert_eq!(scan(&home.join("nobody"), &[&apps]), []);
         assert_eq!(
             safari_cookies(home),

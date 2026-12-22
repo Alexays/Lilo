@@ -28,6 +28,7 @@ use stitch_sdk::{
     ViewHandle,
     json::{self, Value},
 };
+pub(super) use store::kept_in;
 
 /// Lines the diagnostics keep.
 const LOGGED: usize = 200;
