@@ -304,6 +304,11 @@ impl App {
 
     /// Shows in every window what a change made in one of them left behind, and drops what it no longer has.
     pub fn settle(&self) -> Result<()> {
+        self.release(&[])
+    }
+
+    /// Settles, and ends the pages of tabs that are gone: before placing the rest, as a page may be another profile's.
+    pub fn release(&self, tabs: &[Id]) -> Result<()> {
         let mut result = Ok(());
         for window in self.windows() {
             if window.panes.stale(&window) {
@@ -311,13 +316,6 @@ impl App {
                 result = result.and(shown);
             }
         }
-        self.place_tabs();
-        result
-    }
-
-    /// Ends the pages of tabs that are gone.
-    pub fn release(&self, tabs: &[Id]) -> Result<()> {
-        let mut result = self.settle();
         for window in self.windows() {
             if window.glanced.get().is_some_and(|id| tabs.contains(&id)) {
                 let ended = window.end_glance();
@@ -325,6 +323,7 @@ impl App {
             }
         }
         tabs.iter().copied().for_each(page::detach);
+        self.place_tabs();
         result
     }
 
