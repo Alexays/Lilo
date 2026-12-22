@@ -248,7 +248,8 @@ impl Host {
             let setting = action == "setSetting";
             let payload = msg.get("payload");
             let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
-            let restyles = setting && key.is_some_and(|key| key.starts_with("terminal"));
+            let restyles = action == "updateSpace"
+                || setting && key.is_some_and(|key| key.starts_with("terminal"));
             let locale = setting && key == Some("locale");
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
@@ -263,7 +264,8 @@ impl Host {
                 }
             }
             if restyles {
-                self.app.terminals.restyle();
+                self.app.restyle_terminals();
+                self.app.keep_awake().unwrap_or_else(Self::alert);
                 self.refresh_changes();
             }
             if rests {

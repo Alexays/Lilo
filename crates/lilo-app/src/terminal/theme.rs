@@ -1,5 +1,6 @@
 //! Terminal colors: Lilo's own, the presets, and those of Ghostty, VS Code and iTerm2.
 #![expect(clippy::unreadable_literal, reason = "colors are read as six digits")]
+use super::tint;
 use lilo_store::settings::Settings;
 use lilo_terminal::Rgb;
 use std::{
@@ -35,6 +36,8 @@ pub struct Colors {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub dark: bool,
+    /// The color of the space it is in, when it has one.
+    pub tint: Option<Rgb>,
     pub colors: Colors,
     pub font: String,
     pub size: i64,
@@ -45,7 +48,7 @@ pub struct Look {
 }
 
 impl Look {
-    pub fn read(settings: &Settings, home: &Path, dark: bool) -> Self {
+    pub fn read(settings: &Settings, home: &Path, dark: bool, tint: Option<Rgb>) -> Self {
         let number = |key, usual| {
             let value = settings.get(key, |value| value?.parse().ok());
             value.unwrap_or(usual)
@@ -53,7 +56,8 @@ impl Look {
         let megabytes = number("terminalScrollbackMB", 10).clamp(1, 1000);
         Self {
             dark,
-            colors: chosen(settings, home, dark).colors(dark),
+            tint,
+            colors: chosen(settings, home, dark).colors(dark, tint),
             font: font(settings, home, dark),
             size: number("terminalFontSize", SIZE).clamp(8, 32),
             option: settings.get("terminalOptionAsMeta", |v| v.unwrap_or_default().to_owned()),
@@ -67,7 +71,7 @@ pub const SIZE: i64 = 13;
 
 const ACCENT: Rgb = hex(0x0058_65f2);
 
-const fn hex(value: u32) -> Rgb {
+pub(super) const fn hex(value: u32) -> Rgb {
     let [_, r, g, b] = value.to_be_bytes();
     Rgb { r, g, b }
 }
@@ -77,12 +81,12 @@ pub fn css(color: Rgb) -> String {
 }
 
 /// `#rrggbb`, with or without its sign.
-fn color(text: &str) -> Option<Rgb> {
+pub fn color(text: &str) -> Option<Rgb> {
     let digits = text.strip_prefix('#').unwrap_or(text);
     (digits.len() == 6).then(|| u32::from_str_radix(digits, 16).ok().map(hex))?
 }
 
-fn channels(color: Rgb) -> [f64; 3] {
+pub(super) fn channels(color: Rgb) -> [f64; 3] {
     [color.r, color.g, color.b].map(f64::from)
 }
 
@@ -91,18 +95,18 @@ fn channels(color: Rgb) -> [f64; 3] {
     clippy::cast_sign_loss,
     reason = "clamped to a byte"
 )]
-const fn byte(value: f64) -> u8 {
+pub(super) const fn byte(value: f64) -> u8 {
     value.round().clamp(0., 255.) as u8
 }
 
-fn mix(color: Rgb, other: Rgb, amount: f64) -> Rgb {
+pub(super) fn mix(color: Rgb, other: Rgb, amount: f64) -> Rgb {
     let (from, to) = (channels(color), channels(other));
     let [r, g, b] = [0, 1, 2].map(|i| byte(from[i].mul_add(1. - amount, to[i] * amount)));
     Rgb { r, g, b }
 }
 
 /// How well `text` reads on `background`, by APCA.
-fn contrast(text: Rgb, background: Rgb) -> f64 {
+pub(super) fn contrast(text: Rgb, background: Rgb) -> f64 {
     let luminance = |color| {
         let [r, g, b] = channels(color).map(|c| (c / 255.).powf(2.4));
         let y = 0.072_175_f64.mul_add(b, 0.212_672_9_f64.mul_add(r, 0.715_152_2 * g));
@@ -126,7 +130,7 @@ fn contrast(text: Rgb, background: Rgb) -> f64 {
 }
 
 /// Moves a color toward black or white until it reads on `background`; its hue stays.
-fn readable(color: Rgb, target: f64, background: Rgb) -> Rgb {
+pub(super) fn readable(color: Rgb, target: f64, background: Rgb) -> Rgb {
     let (black, white) = (hex(0), hex(0x00ff_ffff));
     let dark = contrast(black, background) >= contrast(white, background);
     let towards = if dark { black } else { white };
@@ -269,9 +273,9 @@ impl Theme {
         set.then_some(self)
     }
 
-    pub fn colors(&self, dark: bool) -> Colors {
-        let surface = hex(if dark { 0x001c_1c1e } else { 0x00ff_ffff });
-        let background = self.background.unwrap_or(surface);
+    /// What the theme leaves out follows the space's color.
+    pub fn colors(&self, dark: bool, tint: Option<Rgb>) -> Colors {
+        let background = self.background.unwrap_or_else(|| tint::surface(tint, dark));
         let (light, black) = (hex(0x00f8_f9fd), hex(0x001d_1d1f));
         let dark = contrast(light, background) >= contrast(black, background);
         let palette = if self.palette.len() == 16 {
@@ -664,9 +668,21 @@ pub fn add(settings: &Settings, theme: Theme) {
     settings.set("terminalTheme", Some(&id));
 }
 
-/// `terminalOptions`, whose fonts are the user's Ghostty's alone: the system's have no list to read.
-pub fn options(settings: &Settings, home: &Path, dark: bool) -> String {
-    let mut out = br#"{"event":"terminalOptions","fonts":[],"ghosttyFont":"#.to_vec();
+/// `terminalOptions`: `fonts` are the families there are to choose from.
+pub fn options(
+    settings: &Settings,
+    home: &Path,
+    (dark, tint): (bool, Option<Rgb>),
+    fonts: &[String],
+) -> String {
+    let mut out = br#"{"event":"terminalOptions","fonts":["#.to_vec();
+    for (at, font) in fonts.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        json::string(&mut out, font);
+    }
+    out.extend_from_slice(br#"],"ghosttyFont":"#);
     let font = ghostty(home, dark).font;
     json::string(&mut out, font.as_deref().unwrap_or_default());
     out.extend_from_slice(br#","themes":["#);
@@ -675,7 +691,7 @@ pub fn options(settings: &Settings, home: &Path, dark: bool) -> String {
         json::string(&mut out, &theme.id);
         out.extend_from_slice(br#","name":"#);
         json::string(&mut out, &theme.name);
-        let colors = theme.colors(dark);
+        let colors = theme.colors(dark, tint);
         let mut rest = String::new();
         let _ = write!(
             rest,
@@ -707,7 +723,7 @@ mod tests {
     #[test]
     fn lilo_s_own_palette_reads_on_every_background() {
         for dark in [true, false] {
-            let colors = Theme::named("auto", "Lilo").colors(dark);
+            let colors = Theme::named("auto", "Lilo").colors(dark, None);
             for (at, &color) in colors.palette.iter().enumerate() {
                 if !matches!(at, 0 | 7 | 8 | 15) {
                     assert!(contrast(color, colors.background) >= 60., "{at} {color:?}");
@@ -784,8 +800,11 @@ mod tests {
         assert_eq!(custom(&settings).len(), 1);
         let theme = chosen(&settings, &dir, true);
         assert_eq!((&*theme.id, theme.palette.len()), ("custom:2", 16));
-        let options = options(&settings, &dir, true);
+        let fonts = ["Example Mono".to_owned(), "Other \"Mono\"".to_owned()];
+        let options = options(&settings, &dir, (true, None), &fonts);
         let options = json::parse(&options).unwrap();
+        let listed = options.get("fonts").and_then(Value::as_array).unwrap();
+        assert_eq!(listed[1].as_str(), Some(&*fonts[1]));
         let themes = options.get("themes").and_then(Value::as_array).unwrap();
         assert!(themes.len() >= PRESETS.len() + 2);
         assert_eq!(

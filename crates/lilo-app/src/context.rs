@@ -274,6 +274,10 @@ impl Host {
             menu.add("Never Sleep", on("toggleNeverSleep"))
                 .checked(tab.flag(Field::NeverSleep));
         }
+        if let Some(known) = self.until_done(Some(id)) {
+            let command = message("keepAwakeUntilDone", &[("tabId", &key)]);
+            menu.add("Keep Awake Until Done", command).checked(known);
+        }
         menu.add("Copy URL", with_ids("copyLinks", &[id], ""))
             .enabled(url.is_some());
         menu.add("Duplicate Tab", on("duplicateTab"))

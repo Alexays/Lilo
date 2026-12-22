@@ -1,4 +1,4 @@
-//! The app: the open windows, the profiles they share, and which of them has a tab on screen.
+//! The app: the open windows, the profiles they and which of them has a tab on screen.
 use super::{
     Cell, ChildId, Context, Host, Id, Package, Path, Rc, RefCell, Result, ScriptedPage, Surface,
     Value, Window, WindowApp, addons, chrome,
@@ -11,6 +11,7 @@ use super::{
     onboarding::Launch,
     page, pages,
     profiles::{Key, Profile, Profiles},
+    share,
     shortcuts::Shortcuts,
     surfaces, tabs,
     terminal::{self, Terminals},
@@ -192,6 +193,11 @@ impl App {
                 }
             });
             opened.unwrap_or_else(Host::alert);
+        });
+        let weak = Rc::downgrade(self);
+        runtime.on_should_terminate(move || {
+            weak.upgrade()
+                .is_none_or(|app| app.closed.get() || app.may_quit())
         });
         let weak = Rc::downgrade(self);
         runtime.on_terminate(move || {
@@ -386,8 +392,8 @@ impl App {
         self.place_tabs();
         self.tell_activity();
         self.settle_devtools();
-        self.end_terminals();
-        result
+        let ended = self.end_terminals();
+        result.and(ended)
     }
 
     /// Closing the last window quits, which keeps it for the next launch.
@@ -401,7 +407,9 @@ impl App {
         };
         if windows.len() == 1 {
             drop(windows);
-            if let Some(runtime) = self.runtime.upgrade() {
+            if self.may_quit()
+                && let Some(runtime) = self.runtime.upgrade()
+            {
                 runtime.stop();
             }
             return Ok(());

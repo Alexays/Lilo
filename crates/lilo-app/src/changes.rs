@@ -13,6 +13,7 @@ use lilo_store::{
     settings::Settings,
     tabs::{Field, MAX_PANES, Section, Tab},
 };
+use lilo_terminal::Rgb;
 use std::{
     fmt::Write as _,
     path::{Path, PathBuf},
@@ -66,6 +67,8 @@ pub struct Changes {
     /// The commit of the last diff, whose files the page can ask for.
     target: Mutex<String>,
     words: String,
+    /// The color of its space.
+    tint: Option<Rgb>,
     /// Whether it opens over a terminal, with what closes it or keeps it.
     over: bool,
 }
@@ -88,13 +91,20 @@ fn parameter(query: &str, key: &str) -> Option<String> {
 }
 
 impl Changes {
-    pub fn new(id: Id, root: PathBuf, settings: &Arc<Settings>, over: bool) -> Arc<Self> {
+    pub fn new(
+        id: Id,
+        root: PathBuf,
+        settings: &Arc<Settings>,
+        tint: Option<Rgb>,
+        over: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
             id,
             settings: Arc::clone(settings),
             root: Mutex::new(root),
             target: Mutex::default(),
             words: words::catalog(WORDS),
+            tint,
             over,
         })
     }
@@ -110,7 +120,7 @@ impl Changes {
     fn style(&self) -> String {
         let mut out = String::new();
         for dark in [true, false] {
-            let look = Look::read(&self.settings, &home(), dark);
+            let look = Look::read(&self.settings, &home(), dark, self.tint);
             let colors = &look.colors;
             let family = look.font.replace(['"', '\\', '<', '\n'], "");
             let _ = write!(
@@ -276,6 +286,7 @@ impl Host {
             id,
             root,
             &self.app.profiles.home.settings,
+            self.app.tint(tab),
             true,
         ));
         let state = self.view_context(None)?.1;
@@ -359,7 +370,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let settings = Arc::new(Settings::open(&dir, "settings").unwrap().0);
         words::speak(Some("en"));
-        let changes = Changes::new(1, root.clone(), &settings, false);
+        let changes = Changes::new(1, root.clone(), &settings, None, false);
         let page = String::from_utf8(changes.answer("", "", &Value::Null).body).unwrap();
         assert!(page.contains(r#""Before":"Before""#) && page.contains(r#""one":"%@ file""#));
         assert!(page.contains("--green:#"));

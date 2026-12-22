@@ -9,6 +9,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
 }
 #content { position: relative; overflow: hidden; contain: strict; }
 #cell { position: absolute; visibility: hidden; }
+#said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); contain: strict; }
 #rows, #bars { position: absolute; inset: 8px 0 auto; }
 .row { position: absolute; inset: 0 8px auto; height: var(--h); line-height: var(--h); }
 ::selection { background: var(--selection); }
@@ -42,7 +43,8 @@ a { text-decoration: underline dotted; text-underline-offset: 2px; }
 @keyframes blink-again { 50% { opacity: 0; } }
 
 #keys { position: absolute; left: 8px; width: 1px; height: var(--h); padding: 0; border: 0; outline: none; resize: none; overflow: hidden; opacity: 0; font: inherit; line-height: var(--h); white-space: pre; caret-color: transparent; }
-#keys.composing { width: 50%; opacity: 1; color: var(--fg); background: var(--bg); text-decoration: underline; caret-color: var(--cursor); }
+/* Its first space stays out of sight. */
+#keys.composing { width: 50%; margin-left: calc(-1 * var(--w)); clip-path: inset(0 0 0 var(--w)); opacity: 1; color: var(--fg); background: var(--bg); text-decoration: underline; caret-color: var(--cursor); }
 
 .bar { position: absolute; left: 0; width: 8px; padding: 0; border: 0; background: none; cursor: pointer; }
 .bar::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 2px; border-radius: 1px; background: var(--fg); opacity: 0.15; }

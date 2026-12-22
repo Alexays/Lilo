@@ -377,6 +377,7 @@ pub(super) static BAR: &[Entry] = &[
                 Run("duplicateActiveTab"),
             ),
             Item("tab.mute", "Mute Tab", &["⇧⌘m"], Run("toggleMute")),
+            Item("", "Keep Awake Until Done", &[], Run("keepAwakeUntilDone")),
             Item("tab.pin", "Pin Tab", &[], Run("togglePinActiveTab")),
             Item(
                 "tab.bookmark",
