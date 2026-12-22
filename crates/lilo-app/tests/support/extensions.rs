@@ -224,6 +224,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path, around: &Around) -> Re
         assert_eq!(asked, ["Helper||Remove|Cancel"]);
         if sure {
             heard.wait("it is still there", || b.extension_row(&id).is_none());
+            assert!(b.extension_view().is_none(), "its popup outlives it");
         } else {
             title("User canceled uninstall");
         }
