@@ -1,5 +1,5 @@
 //! The app's icon: the one chosen in the settings, dressed for the season. The package holds each at full size in
-//! AppIcons/ and at 128 pixels in the interface's app-icons/ (scripts/package-app-rs.sh).
+//! AppIcons/ and at 128 pixels in the interface's app-icons/ (scripts/package-app.sh).
 use super::{App, Host, chrome};
 use lilo_store::history::local_date;
 use std::fmt::Write as _;

@@ -14,7 +14,7 @@ const server = createServer((_, response) => {
 await once(server, "listening");
 try {
 	for (let pair = 0; pair < 3; pair++) {
-		const output = execFileSync("make", ["app-rs", "LILO_MEASURE=selection"], {
+		const output = execFileSync("make", ["run", "LILO_MEASURE=selection"], {
 			encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
 		});
 		const result = output.split("\n").find(line => line.startsWith("selection "));

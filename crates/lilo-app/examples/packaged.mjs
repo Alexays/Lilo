@@ -1,4 +1,4 @@
-// Checks a packaged Lilo on a throwaway folder, home and keychain: make app-rs-check. First the packaged example in a
+// Checks a packaged Lilo on a throwaway folder, home and keychain: make app-check. First the packaged example in a
 // copy of the package, out of sight, then the package's own program, whose window shows for a few seconds.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";

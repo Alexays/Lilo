@@ -71,15 +71,14 @@ fi
 
 echo "Sampling Lilo pid $LILO_PID for ${DURATION}s, label '$LABEL'" >&2
 
-# powermetrics groups by the fr.arouillard.lilo coalition; top misses short-lived processes such as git, and sees
-# LiloPowerHelper (a launchd daemon outside Lilo's tree) only when it runs at start.
+# powermetrics groups by the fr.arouillard.lilo coalition; top misses short-lived processes such as git.
 if $IS_ROOT && ! $FORCE_TOP; then
     BACKEND=powermetrics
     /usr/bin/powermetrics --samplers tasks,cpu_power --show-process-coalition --show-process-energy \
         -i 1000 -n "$DURATION" -f plist -o "$BASE.powermetrics.plist" >/dev/null 2>&1
 else
     BACKEND=top
-    # The pid set is fixed now: processes started later (new WebContent, git) are not sampled.
+    # The pid set is fixed now: processes started later (a new site, git) are not sampled.
     ps -A -o pid=,ppid=,comm= > "$BASE.ps.txt"
     PIDS="$(python3 - "$LILO_PID" "$BASE.ps.txt" <<'PY'
 import sys, os
@@ -93,9 +92,6 @@ keep, frontier = {lilo}, {lilo}
 while frontier:
     frontier = {p for p, pp, _ in rows if pp in frontier and p not in keep}
     keep |= frontier
-keep |= {p for p, _, c in rows if c.startswith("com.apple.WebKit.") or c == "LiloPowerHelper"}
-if not any(c == "LiloPowerHelper" for _, _, c in rows):
-    print("LiloPowerHelper is not running (launchd starts it on demand and it exits when idle): not sampled", file=sys.stderr)
 print(" ".join(f"-pid {p}" for p in sorted(keep)))
 PY
 )"
@@ -110,21 +106,18 @@ ESLOGGER_PID=""
 python3 - "$BACKEND" "$BASE" "$LILO_PID" "$DURATION" "$COUNT_GIT" > "$SUMMARY" <<'PY'
 import sys, os, json, plistlib, collections
 backend, base, lilo, duration, count_git = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "true"
-HELPER = "lilopowerhelper"
+HELPERS = {"stitch-helper": "web", "stitch-gpu": "gpu", "stitch-media": "media", "stitch-rtc": "rtc"}
 SHELLS = {"zsh", "bash", "fish", "sh", "login", "nu", "tmux"}
 
 def role(name, pid):
     n = os.path.basename(name).lower()
     if pid == lilo or n == "lilo": return "app"
-    if "webcontent" in n: return "webcontent"
-    if "networking" in n: return "networking"
-    if "webkit.gpu" in n: return "gpu"
-    if n == HELPER: return "powerhelper"
+    if n in HELPERS: return HELPERS[n]
     if n == "git": return "git"
     if n.lstrip("-") in SHELLS: return "shells"
     return "children"
 
-ROLES = ["app", "webcontent", "networking", "gpu", "powerhelper", "shells", "git", "children"]
+ROLES = ["app", "web", "gpu", "media", "rtc", "shells", "git", "children"]
 metrics = ["cpu_pct", "idle_wakeups_s", "intr_wakeups_s", "energy_impact_s"]
 sums = {r: collections.defaultdict(float) for r in ROLES}
 peak = collections.defaultdict(float)
@@ -155,14 +148,12 @@ if backend == "powermetrics":
                     task_keys |= t.keys()
                 if c.get("name") == "fr.arouillard.lilo" or any(t.get("pid") == lilo for t in ctasks):
                     tasks += ctasks
-                else:
-                    tasks += [t for t in ctasks if t.get("name", "").lower() == HELPER]
         else:
             layouts.add("tasks")
             for t in s.get("tasks") or []:
                 task_keys |= t.keys()
             tasks = [t for t in s.get("tasks") or []
-                     if t.get("pid") == lilo or "WebKit" in t.get("name", "") or t.get("name", "").lower() == HELPER]
+                     if t.get("pid") == lilo or t.get("name", "") in HELPERS]
         per = {r: collections.defaultdict(float) for r in ROLES}
         for t in tasks:
             pid = t.get("pid", -1)
@@ -189,9 +180,7 @@ if backend == "powermetrics":
     print(f"powermetrics: {nsamples} samples, layout {'+'.join(sorted(layouts))}, sample keys {sorted(sample_keys)}", file=sys.stderr)
     print(f"powermetrics: task keys found {[k for k in wanted if k in task_keys]}, missing {[k for k in wanted if k not in task_keys]}", file=sys.stderr)
     if not any(seen.values()):
-        sys.exit(f"powermetrics: no Lilo task found (pid {lilo}, coalition fr.arouillard.lilo, {HELPER}) in {path}")
-    if not seen["powerhelper"]:
-        print("powermetrics: LiloPowerHelper never ran during the sample", file=sys.stderr)
+        sys.exit(f"powermetrics: no Lilo task found (pid {lilo}, coalition fr.arouillard.lilo) in {path}")
 else:
     comm = {}
     for line in open(base + ".ps.txt"):
@@ -246,7 +235,7 @@ for r in ROLES:
 for m in metrics:
     if m in total:
         print(f"total.{m}\t{total[m]:.2f}")
-own = sum(sums[r]["cpu_pct"] for r in ("app", "webcontent", "networking", "gpu", "powerhelper")) / n
+own = sum(sums[r]["cpu_pct"] for r in ("app", *HELPERS.values())) / n
 print(f"lilo_own.cpu_pct\t{own:.2f}")
 if power:
     print(f"system.combined_power_mw\t{sum(power) / len(power):.0f}")

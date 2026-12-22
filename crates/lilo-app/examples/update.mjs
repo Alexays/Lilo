@@ -1,4 +1,4 @@
-// Updates an ad hoc app of the update example from build 1 to 2 in a temporary folder: make app-rs-update-test.
+// Updates an ad hoc app of the update example from build 1 to 2 in a temporary folder: make update-test.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";

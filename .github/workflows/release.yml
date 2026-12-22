@@ -1,8 +1,8 @@
-# Release workflow: builds, signs, notarizes, and uploads a DMG of the Rust Lilo to GitHub Releases.
+# Release workflow: builds, signs, notarizes, and uploads a DMG of Lilo to GitHub Releases.
 # Maintainer-only: it runs on v* tags of Alexays/Lilo, never in forks, and needs these secrets:
 #   APPLE_CERT              - base64-encoded .p12 Developer ID certificate
 #   APPLE_CERT_PASSWORD     - password for the .p12
-#   APPLE_NOTARY_TEAM_ID    - Apple Developer team ID (also used as DEVELOPMENT_TEAM)
+#   APPLE_NOTARY_TEAM_ID    - Apple Developer team ID
 #   APPLE_NOTARY_APPLE_ID   - Apple ID for notarytool
 #   APPLE_NOTARY_PASSWORD   - app-specific password for notarytool
 #   SPARKLE_ED_PRIVATE_KEY  - Sparkle EdDSA private key (generate_keys -x) that signs the appcast
@@ -82,7 +82,7 @@ jobs:
 
       # Ad hoc: the signed package below reuses these programs.
       - name: Build
-        run: make app-rs-bundle STITCH_ARCHS='aarch64 x86_64'
+        run: make app STITCH_ARCHS='aarch64 x86_64'
 
       - name: Import certificate
         env:
@@ -103,12 +103,12 @@ jobs:
 
       # Signed with Developer ID, hardened runtime and a secure timestamp; the DMG's notarization covers it.
       - name: Sign and create DMG
-        run: make app-rs-dmg STITCH_ARCHS='aarch64 x86_64' APP_RS_IDENTITY='Developer ID Application'
+        run: make dmg STITCH_ARCHS='aarch64 x86_64' LILO_SIGN_IDENTITY='Developer ID Application'
 
       - name: Check the app is at the tag's version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          app=build/app-rs/Lilo.app
+          app=build/app/Lilo.app
           bundled=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
           [ "$bundled" = "$version" ] \
             || { echo "::error::Lilo.app is at $bundled, not $version."; exit 1; }
@@ -122,20 +122,20 @@ jobs:
           LILO_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
           LILO_NOTARY_APP_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
         run: |
-          codesign --sign "Developer ID Application" --timestamp build/app-rs/Lilo.dmg
-          xcrun notarytool submit build/app-rs/Lilo.dmg --wait \
+          codesign --sign "Developer ID Application" --timestamp build/app/Lilo.dmg
+          xcrun notarytool submit build/app/Lilo.dmg --wait \
             --apple-id "$LILO_NOTARY_APPLE_ID" \
             --team-id "$LILO_TEAM_ID" \
             --password "$LILO_NOTARY_APP_PASSWORD"
-          xcrun stapler staple build/app-rs/Lilo.dmg
+          xcrun stapler staple build/app/Lilo.dmg
 
       # Gatekeeper's verdict on what users download: the stapled DMG and the app inside it.
       - name: Verify DMG
         run: |
-          xcrun stapler validate build/app-rs/Lilo.dmg
-          spctl -a -vvv -t open --context context:primary-signature build/app-rs/Lilo.dmg
+          xcrun stapler validate build/app/Lilo.dmg
+          spctl -a -vvv -t open --context context:primary-signature build/app/Lilo.dmg
           mount="$RUNNER_TEMP/lilo-dmg"
-          diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$mount" build/app-rs/Lilo.dmg
+          diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$mount" build/app/Lilo.dmg
           spctl -a -vvv "$mount/Lilo.app"
           diskutil eject "$mount"
 
@@ -146,20 +146,20 @@ jobs:
         run: |
           trap 'rm -f "$RUNNER_TEMP/sparkle.key"' EXIT
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
-          make app-rs-appcast SPARKLE_KEY_FILE="$RUNNER_TEMP/sparkle.key"
+          make appcast SPARKLE_KEY_FILE="$RUNNER_TEMP/sparkle.key"
 
       # The programs before they lose their symbols, which crash reports are read with.
       - name: Keep the symbols
-        run: ditto -c -k --keepParent build/app-rs/programs build/app-rs/Lilo-symbols.zip
+        run: ditto -c -k --keepParent build/app/programs build/app/Lilo-symbols.zip
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           draft: true
           files: |
-            build/app-rs/Lilo.dmg
-            build/app-rs/appcast/appcast.xml
-            build/app-rs/Lilo-symbols.zip
+            build/app/Lilo.dmg
+            build/app/appcast/appcast.xml
+            build/app/Lilo-symbols.zip
           # The version's notes, as make release-version wrote them for this tag.
           body_path: .changes/${{ github.ref_name }}.md
 

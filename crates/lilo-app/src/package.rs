@@ -1,4 +1,4 @@
-//! The files shipped with Lilo, and what its package says of the build (scripts/package-app-rs.sh).
+//! The files shipped with Lilo, and what its package says of the build (scripts/package-app.sh).
 use super::{Result, json};
 use lilo_core::update::Installed;
 use std::{

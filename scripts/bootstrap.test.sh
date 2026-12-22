@@ -8,9 +8,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/lilo-bootstrap.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 
-mkdir -p "$T/root/scripts" "$T/bin" "$T/root/lilo-ui" "$T/root/site" "$T/root/docs-site" "$T/root/release-media" "$T/root/Lilo/Extensions/bridge-src"
+mkdir -p "$T/root/scripts" "$T/bin" "$T/root/lilo-ui" "$T/root/site" "$T/root/docs-site" "$T/root/release-media"
 cp "$ROOT/scripts/bootstrap.sh" "$T/root/scripts/"
-for pkg in lilo-ui:22.8 site:22.23.4 docs-site:22.23.4 Lilo/Extensions/bridge-src:22.6; do
+for pkg in lilo-ui:22.8 site:22.23.4 docs-site:22.23.4; do
     printf '{"engines": {"node": ">=%s"}}\n' "${pkg#*:}" > "$T/root/${pkg%%:*}/package.json"
 done
 echo '{}' > "$T/root/release-media/package.json"
@@ -19,8 +19,7 @@ stub() { printf '#!/bin/sh\n%s\n' "$2" > "$T/bin/$1"; chmod +x "$T/bin/$1"; }
 stub sw_vers 'echo "${STUB_MACOS:-26.6}"'
 stub xcodebuild 'echo "${STUB_XCODE:-Xcode 27.2}"'
 stub xcode-select 'echo /Applications/Xcode.app'
-stub xcrun '[ "${STUB_METAL:-1}" = 1 ]'
-stub DevToolsSecurity 'echo "Developer mode is currently ${STUB_DEV:-enabled}."'
+stub cargo 'echo cargo 1.90.0'
 stub node 'echo "${STUB_NODE:-v24.0.0}"'
 stub curl '[ "${STUB_CURL:-1}" = 1 ]'
 stub zig 'echo 0.16.0'
@@ -51,18 +50,11 @@ expect_makes 2
 [ "$(sed -n 1p "$STUB_LOG")" = "-s --no-print-directory deps" ] || fail "dependencies are not installed first"
 contains "Ready. Next:"
 
-# Checks run before any install: a broken Metal toolchain installs nothing and needs a person.
-run 3 STUB_METAL=0 -- "deps" "build" "sites"
-expect_makes 0
-contains "Nothing was installed"
-contains "MetalToolchain"
-
-run 3 STUB_DEV=disabled -- "deps" "build" "sites"
-expect_makes 0
-contains "sudo DevToolsSecurity -enable"
-
+# Checks run before any install: a wrong Xcode installs nothing and needs a person.
 run 3 STUB_XCODE=Xcode\ 26.0 -- "deps" "build" "sites"
 expect_makes 0
+contains "Nothing was installed"
+contains "Xcode 27 selected"
 
 run 3 STUB_MACOS=15.1 -- "deps" "build" "sites"
 expect_makes 0
@@ -74,13 +66,20 @@ contains "free some disk space"
 # A missing tool is exit 2; a person's action outranks it.
 run 2 STUB_NODE=v20.0.0 -- "deps" "build" "sites"
 expect_makes 0
-run 3 STUB_NODE=v20.0.0 STUB_METAL=0 -- "deps" "build" "sites"
+run 3 STUB_NODE=v20.0.0 STUB_MACOS=15.1 -- "deps" "build" "sites"
 
-# The Node.js floor is the highest engines field of all the packages, the bridge included.
-printf '{"engines": {"node": ">=99.1"}}\n' > "$T/root/Lilo/Extensions/bridge-src/package.json"
+# The Node.js floor is the highest engines field of all the packages.
+printf '{"engines": {"node": ">=99.1"}}\n' > "$T/root/docs-site/package.json"
 run 2 -- "deps" "build" "sites"
 contains "Node.js 99.1 or later"
-printf '{"engines": {"node": ">=22.6"}}\n' > "$T/root/Lilo/Extensions/bridge-src/package.json"
+printf '{"engines": {"node": ">=22.23.4"}}\n' > "$T/root/docs-site/package.json"
+
+# Rust is required, and installs without an account.
+rm "$T/bin/cargo"
+run 2 -- "deps" "build" "sites"
+expect_makes 0
+contains "https://rustup.rs"
+stub cargo 'echo cargo 1.90.0'
 
 # Zig is required only when libghostty-vt cannot be downloaded or VT_FROM_SOURCE asks for it.
 run 0 STUB_CURL=0 -- "deps" "build" "sites"
@@ -102,13 +101,13 @@ run 0 -- "deps" "build" "sites"
 expect_makes 2
 
 # --json keeps stdout to one object, status per check, and make's own output off it.
-run 3 STUB_METAL=0 -- --json "deps" "build" "sites"
+run 3 STUB_MACOS=15.1 -- --json "deps" "build" "sites"
 python3 -I - "$T/out" <<'PY' || fail "JSON for a broken environment"
 import json, sys
 d = json.load(open(sys.argv[1]))
 assert d["ready"] is False and d["exit"] == 3 and d["installed"] is False
 status = {c["id"]: c["status"] for c in d["checks"]}
-assert status["metal"] == "human" and status["node"] == "ok", status
+assert status["macos"] == "human" and status["node"] == "ok", status
 PY
 run 0 -- --json --with-sites "deps" "build" "sites"
 python3 -I - "$T/out" <<'PY' || fail "JSON for a ready environment"

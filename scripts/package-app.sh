@@ -1,12 +1,12 @@
 #!/bin/bash
-# Assembles and signs the Rust Lilo.app from its programs. make app-rs-bundle builds them and runs this.
-# Usage: scripts/package-app-rs.sh <programs directory> <app to write> [nightly]
-# APP_RS_IDENTITY: the signing identity, ad hoc when empty or "-".
+# Assembles and signs Lilo.app from its programs. make app builds them and runs this.
+# Usage: scripts/package-app.sh <programs directory> <app to write> [nightly]
+# LILO_SIGN_IDENTITY: the signing identity, ad hoc when empty or "-".
 set -euo pipefail
 
 PROGRAMS="$1"
 APP="$2"
-IDENTITY="${APP_RS_IDENTITY:--}"
+IDENTITY="${LILO_SIGN_IDENTITY:--}"
 cd "$(dirname "$0")/.."
 
 SOURCE="crates/lilo-app/resources"
@@ -16,7 +16,7 @@ DATA="Library/Application Support/Lilo"
 ICON="$SOURCE/AppIcon.icon"
 ICON_NAME="AppIcon"
 if [ "${3:-}" = nightly ]; then
-    # Apart from the Swift Nightly too, whose data this engine would convert for good.
+    # Apart from Lilo Nightly 0.21 and before, whose data this engine would convert for good.
     NAME="Lilo Rust Nightly"
     ID="fr.arouillard.lilo.rust-nightly"
     DATA="Library/Application Support/Lilo-Rust-Nightly"
@@ -39,7 +39,9 @@ strip "$APP/Contents/MacOS/"*
 for folder in build/chrome-ui Vendor/devtools-frontend "$SOURCE/shell-integration"; do
     ditto "$folder" "$RESOURCES/${folder##*/}"
 done
-ditto lilo-ui/public/password-managers "$RESOURCES/chrome-ui/password-managers"
+# The setups' icons and the release's media (make release-media-stage).
+ditto lilo-ui/public "$RESOURCES/chrome-ui"
+/bin/rm -f "$RESOURCES/chrome-ui/release-media/.gitkeep"
 # Stitch maps ICU's data from here (sdk/README.md of Stitch).
 install -m 644 "$PROGRAMS/icudtl.dat" "$RESOURCES/icudtl.dat"
 install -m 644 LICENSE THIRD-PARTY-NOTICES.md "$SOURCE/Lilo.sdef" "$RESOURCES/"
@@ -78,7 +80,7 @@ else
 fi
 printf '{"build":%s,"data":"%s"%s}\n' "$BUILD" "$DATA" "$UPDATES" > "$RESOURCES/package.json"
 if grep -n '\$(' "$PLIST"; then
-    echo "package-app-rs: Info.plist holds a setting this script does not fill." >&2
+    echo "package-app: Info.plist holds a setting this script does not fill." >&2
     exit 1
 fi
 

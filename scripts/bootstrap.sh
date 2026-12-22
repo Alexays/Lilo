@@ -1,11 +1,11 @@
 #!/bin/bash
 # make bootstrap: checks everything building Lilo needs, and only then installs anything.
 # Usage: bootstrap.sh [--with-sites] [--json] <deps-targets> <build-targets> [<site-targets>]
-#   deps-targets   make targets installing the npm dependencies of the interface and the bridge
-#   build-targets  make targets building the rest (libghostty-vt, bundles, SwiftLint, XcodeGen)
+#   deps-targets   make targets installing the npm dependencies of the interface
+#   build-targets  make targets building the rest (libghostty-vt, DevTools, the interface)
 #   site-targets   make targets installing the website, docs and Changie tools, run with --with-sites
 # Exit codes: 0 ready; 1 a make step failed; 2 a tool is missing and installs without an account
-# (Node.js, Zig); 3 a person must act (sudo, an Apple ID download, a system update, free disk);
+# (Node.js, Rust, Zig); 3 a person must act (sudo, an Apple ID download, a system update, free disk);
 # 64 usage. 3 wins over 2. Nothing is installed unless every check passed.
 # Environment: LILO_BOOTSTRAP_DISK_GB (free space needed, default 5), VT_URL, VT_STAMP,
 # GHOSTTY_SHA, VT_FROM_SOURCE (set by the Makefile), LILO_UNAME (tests).
@@ -72,32 +72,20 @@ if [ "$os" = Darwin ]; then
     xcode=$(xcodebuild -version 2>/dev/null | head -1)
     if [[ $xcode == "Xcode 27"* ]]; then
         check xcode ok "$xcode ($(xcode-select -p))"
-        # Xcode 26 and later download the Metal compiler separately; the terminal's shaders need it.
-        if xcrun metal --version >/dev/null 2>&1; then
-            check metal ok "Metal toolchain"
-        else
-            check metal human "the Metal toolchain is not installed" \
-                "xcodebuild -downloadComponent MetalToolchain (an Apple ID download of a few GB, about 10 minutes)"
-        fi
     else
         check xcode human "Xcode 27 selected (found: ${xcode:-none at $(xcode-select -p 2>/dev/null || echo '?')})" \
             "install it from https://developer.apple.com/xcode/, open it once, then: sudo xcode-select -s /Applications/Xcode.app"
     fi
 
-    # Without it, xcodebuild fails to launch the test host with "INTERNAL ERROR: childPID > 0" once its cached
-    # authorization expires: tens of minutes into make validate.
-    if command -v DevToolsSecurity >/dev/null 2>&1; then
-        if DevToolsSecurity -status 2>&1 | grep -qi 'enabled'; then
-            check devtools ok "Developer mode (DevToolsSecurity)"
-        else
-            check devtools human "Developer mode is disabled: the Swift tests cannot launch their host" "sudo DevToolsSecurity -enable"
-        fi
+    if command -v cargo >/dev/null 2>&1; then
+        check rust ok "Rust ($(command -v cargo))"
+    else
+        check rust missing "Rust" "install rustup from https://rustup.rs: it reads the version from rust-toolchain.toml"
     fi
 fi
 
-# The highest engines field of the five packages, not .nvmrc's major: make validate checks the sites too.
-wanted_node=$(sed -n 's/.*"node": *">=\([0-9.]*\)".*/\1/p' lilo-ui/package.json Lilo/Extensions/bridge-src/package.json \
-    site/package.json docs-site/package.json release-media/package.json 2>/dev/null | sort -V | tail -1)
+# The highest engines field of the packages, not .nvmrc's major: make validate checks the sites too.
+wanted_node=$(sed -n 's/.*"node": *">=\([0-9.]*\)".*/\1/p' lilo-ui/package.json site/package.json docs-site/package.json release-media/package.json 2>/dev/null | sort -V | tail -1)
 node_version=$(node -v 2>/dev/null)
 if [ -n "$node_version" ] && [ "$(printf '%s\n' "$wanted_node" "${node_version#v}" | sort -V | head -1)" = "$wanted_node" ]; then
     check node ok "Node.js $node_version"
@@ -112,7 +100,7 @@ if [ "${free_gb:-0}" -ge "$need_gb" ] 2>/dev/null; then
     check disk ok "${free_gb} GB free (needs $need_gb: about 2.3 GB per worktree, then the build)"
 else
     check disk human "${free_gb:-unknown} GB free, $need_gb needed (about 2.3 GB per worktree, then the build)" \
-        "free some disk space, for example old worktrees and Xcode DerivedData"
+        "free some disk space, for example old worktrees and their target folders in ~/Library/Caches/lilo"
 fi
 
 # libghostty-vt is downloaded prebuilt; only when that is impossible does the build need Zig.
@@ -132,7 +120,7 @@ if [ "$os" = Darwin ] && [ "$(cat "${VT_STAMP:-Vendor/.ghostty-vt-sha}" 2>/dev/n
 fi
 
 if [ "$os" != Darwin ]; then
-    say "  --  $os: the macOS app cannot be built here, so the Xcode, Metal and Zig checks are skipped"
+    say "  --  $os: the macOS app cannot be built here, so the Xcode, Rust and Zig checks are skipped"
 fi
 
 if [ "$worst" -ne 0 ]; then
@@ -167,8 +155,8 @@ if [ "$os" != Darwin ]; then
         cat <<'EOF'
 
 The JavaScript lane is ready on Linux. CI runs these there:
-  make ui-lint ui-test ext-bridge-test site-check site-test docs-check docs-test release-status release-test perf-summary-test
-The app, the Swift tests and everything else need macOS (AppKit, WebKit, Xcode).
+  make ui-lint ui-test site-check site-test docs-check docs-test release-status release-test perf-summary-test
+The app and everything else need macOS (AppKit, Xcode).
 EOF
     fi
     exit 0
@@ -184,8 +172,9 @@ fi
 echo
 cat <<'EOF'
 Ready. Next:
-  make app          Debug build in build/debug/export/Lilo.app
-  make ui-preview   the interface in your browser, with hot reload and no Xcode
+  make run          Lilo from the sources
+  make app          Lilo.app in build/app
+  make ui-preview   the interface in your browser, with hot reload and no app build
   make validate     the checks to pass before opening a pull request
 EOF
 if [ "$with_sites" != 1 ]; then
