@@ -19,10 +19,12 @@ use std::path::Path;
 use std::ptr;
 use std::sync::{Mutex, PoisonError};
 
+use stitch_embed::rust::{HostEvent, ReplyHandle};
 use stitch_embed::{
-    STITCH_DECISION_ALLOW, STITCH_DECISION_DENY, STITCH_EXTENSION_COOKIES_ALLOW,
-    STITCH_EXTENSION_COOKIES_BLOCK, STITCH_EXTENSION_FILE_ACCESS, STITCH_EXTENSION_INCOGNITO,
-    STITCH_EXTENSION_RESUME, STITCH_EXTENSION_SAFETY_DISABLED, STITCH_EXTENSION_SAFETY_ENHANCED,
+    STITCH_DECISION_ALLOW, STITCH_DECISION_DENY, STITCH_EVENT_DONE, STITCH_EVENT_EXTENSION_CALL,
+    STITCH_EVENT_EXTENSION_NOTICE, STITCH_EXTENSION_COOKIES_ALLOW, STITCH_EXTENSION_COOKIES_BLOCK,
+    STITCH_EXTENSION_FILE_ACCESS, STITCH_EXTENSION_INCOGNITO, STITCH_EXTENSION_RESUME,
+    STITCH_EXTENSION_SAFETY_DISABLED, STITCH_EXTENSION_SAFETY_ENHANCED,
     STITCH_EXTENSION_SAFETY_STANDARD, STITCH_EXTENSION_TAB_INDEX_SHIFT,
     STITCH_EXTENSION_USER_SCRIPTS, STITCH_VIEW_DEVTOOLS, STITCH_VISIBILITY_HIDDEN, StitchAnswer,
     StitchDelegate, StitchExtensionTab, StitchProfile, StitchReply, StitchStatus,
@@ -30,6 +32,15 @@ use stitch_embed::{
 };
 use stitch_sdk::json::{self, Value};
 use stitch_sdk::{ExtensionAccess, ExtensionLoadOptions, ProfileHandle, ViewHandle};
+
+/// What a placed tab is to `chrome.tabs`.
+pub use stitch_embed::{
+    STITCH_EXTENSION_TAB_ACTIVE as TAB_ACTIVE, STITCH_EXTENSION_TAB_AUDIBLE as TAB_AUDIBLE,
+    STITCH_EXTENSION_TAB_FOCUSED_WINDOW as TAB_FOCUSED_WINDOW,
+    STITCH_EXTENSION_TAB_HIGHLIGHTED as TAB_HIGHLIGHTED,
+    STITCH_EXTENSION_TAB_INCOGNITO as TAB_INCOGNITO, STITCH_EXTENSION_TAB_MUTED as TAB_MUTED,
+    STITCH_EXTENSION_TAB_PINNED as TAB_PINNED,
+};
 
 use crate::handler::Core;
 
@@ -230,13 +241,13 @@ struct ExtensionSidePanel {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct PlacedTab {
-    window: i32,
-    index: i32,
-    opener: i32,
-    group: i32,
-    split_view: i32,
-    flags: u32,
+pub struct PlacedTab {
+    pub window: i32,
+    pub index: i32,
+    pub opener: i32,
+    pub group: i32,
+    pub split_view: i32,
+    pub flags: u32,
 }
 
 impl PlacedTab {
@@ -639,6 +650,8 @@ pub fn sync_extensions(profile: u64, wanted_json: &[u8]) {
             stitch_id: String,
         },
         Load {
+            /// Access the engine holds from the load on, known when the extension's own id is.
+            access: Option<(String, SiteAccessConfig)>,
             path: String,
             raw_flags: u32,
             tag: u64,
@@ -733,6 +746,9 @@ pub fn sync_extensions(profile: u64, wanted_json: &[u8]) {
             let raw_flags = compute_load_flags(want.flags, want.resume, is_private);
             let (devtools_page, side_panel_default_path) = read_manifest_extras(&want.path);
             state.pending_loads.insert(tag, id.clone());
+            let kept = want.resume && want.access == SiteAccessConfig::All;
+            let access =
+                (valid_extension_id(&id) && !kept).then(|| (id.clone(), want.access.clone()));
             state.extensions.insert(
                 id,
                 LoadedExtension {
@@ -746,6 +762,7 @@ pub fn sync_extensions(profile: u64, wanted_json: &[u8]) {
                 },
             );
             actions.push(Action::Load {
+                access,
                 path: want.path,
                 raw_flags,
                 tag,
@@ -760,10 +777,14 @@ pub fn sync_extensions(profile: u64, wanted_json: &[u8]) {
                 let _ = handle.remove_extension(&stitch_id);
             }
             Action::Load {
+                access,
                 path,
                 raw_flags,
                 tag,
             } => {
+                if let Some((id, access)) = access {
+                    apply_access(profile, &id, &access);
+                }
                 let status = stitch_embed::rust::profile_load_extension(
                     profile,
                     Path::new(&path),
@@ -869,6 +890,81 @@ pub fn handle_done(profile: u64, tag: u64, stitch_id: &str, failed: bool) -> boo
         }
     }
     true
+}
+
+/// The engine's id of `lilo_id`: empty while it loads, none when nothing was submitted or its load failed.
+pub fn stitch_id(profile: u64, lilo_id: &str) -> Option<String> {
+    let profiles = PROFILES.lock().unwrap_or_else(PoisonError::into_inner);
+    let state = profiles.as_ref()?.get(&profile)?;
+    let id = state.extensions.get(lilo_id)?.stitch_id.clone();
+    drop(profiles);
+    Some(id)
+}
+
+/// What a profile's event asks of the app, once the stores answered what they hold.
+#[derive(Debug)]
+pub enum Asked {
+    /// The load of the extension `id` ended.
+    Loaded {
+        id: String,
+        error: Option<String>,
+    },
+    Call(Call),
+}
+
+/// An extension's call, or a notice of what it changed, which takes no answer.
+#[derive(Debug)]
+pub struct Call {
+    pub notice: bool,
+    /// What `answer_reply` takes.
+    pub reply: u64,
+    /// See `handle_event`.
+    pub directive: Vec<u8>,
+    pub method: String,
+    pub args: String,
+    pub tab: i32,
+}
+
+/// Hears an event of `profile`; none when nothing is left to do.
+pub fn receive(profile: u64, core: Option<&Core>, event: HostEvent) -> Option<Asked> {
+    if event.kind == STITCH_EVENT_DONE {
+        let id = {
+            let profiles = PROFILES.lock().unwrap_or_else(PoisonError::into_inner);
+            let state = profiles.as_ref()?.get(&profile)?;
+            let id = state.pending_loads.get(&event.id)?.clone();
+            drop(profiles);
+            id
+        };
+        let failed = event.error_domain != 0 || event.name.is_empty();
+        handle_done(profile, event.id, &event.name, failed);
+        return Some(Asked::Loaded {
+            id,
+            error: failed.then_some(event.error_message),
+        });
+    }
+    let notice = event.kind == STITCH_EVENT_EXTENSION_NOTICE;
+    if !notice && event.kind != STITCH_EVENT_EXTENSION_CALL {
+        return None;
+    }
+    let reply = event.reply.map_or(0, ReplyHandle::take_raw);
+    let directive = handle_event(
+        profile,
+        core,
+        notice,
+        reply,
+        &event.name,
+        &event.method,
+        &event.text,
+        event.tab,
+    );
+    (!directive.is_empty()).then_some(Asked::Call(Call {
+        notice,
+        reply,
+        directive,
+        method: event.method,
+        args: event.text,
+        tab: event.tab,
+    }))
 }
 
 /// Sends a targeted host extension event (`action.onClicked`, `contextMenus.onClicked`, etc.)
@@ -1238,6 +1334,12 @@ pub fn place_tabs(profile: u64, placements_json: &[u8], mute_reply_raw: u64) -> 
         ));
     }
 
+    place(profile, incoming, mute_reply_raw)
+}
+
+/// Tells the engine where the loaded tabs of `profile` are, those that changed alone. A change of the muted flag
+/// silences the page, on behalf of the extension whose call `mute_reply_raw` is.
+pub fn place(profile: u64, incoming: Vec<(u64, PlacedTab)>, mute_reply_raw: u64) -> bool {
     let batch = compute_placement_batch(profile, &incoming, mute_reply_raw != 0);
     if batch.is_empty() {
         return true;

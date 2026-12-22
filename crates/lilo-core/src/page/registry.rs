@@ -3,7 +3,11 @@ use lilo_store::tabs::{Field, Id};
 use std::{cell::RefCell, collections::HashMap};
 use stitch_sdk::{Navigate, PageState, ViewHandle};
 
+type Waiting = Vec<(Id, Box<dyn FnOnce(Option<u32>)>)>;
+
 thread_local! {
+    /// Who waits for the engine to number a page.
+    static WAITING: RefCell<Waiting> = RefCell::default();
     static PAGES: RefCell<HashMap<Id, (Hosted, Live)>> = RefCell::default();
 }
 
@@ -73,6 +77,26 @@ pub fn load(tab: Id, url: &str) -> stitch_sdk::Result<[(Field, Option<&str>); 2]
 
 pub fn detach(tab: Id) {
     PAGES.with_borrow_mut(|pages| pages.remove(&tab));
+    numbered(tab, None);
+}
+
+/// Gives `then` the number extensions know `tab` by, once its page has one; none when it ends first.
+pub fn number(tab: Id, then: impl FnOnce(Option<u32>) + 'static) {
+    let view = view(tab);
+    let known = view.and_then(|view| view.state().ok()?.extension_tab_id());
+    if view.is_none() || known.is_some() {
+        then(known);
+    } else {
+        WAITING.with_borrow_mut(|waiting| waiting.push((tab, Box::new(then))));
+    }
+}
+
+pub(super) fn numbered(tab: Id, number: Option<u32>) {
+    let ready: Waiting =
+        WAITING.with_borrow_mut(|waiting| waiting.extract_if(.., |(id, _)| *id == tab).collect());
+    for (_, then) in ready {
+        then(number);
+    }
 }
 
 /// Takes out the pages whose tab `owns` picks.
@@ -82,5 +106,6 @@ pub(crate) fn drain(owns: impl Fn(Id) -> bool) -> Vec<(Id, (Hosted, Live))> {
 
 /// Every page ends before the engine does.
 pub fn clear() {
+    WAITING.take();
     drop(PAGES.take());
 }
