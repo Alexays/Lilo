@@ -2175,6 +2175,8 @@
 		"Load": "読み込む",
 		"Select an unpacked extension folder (must contain manifest.json)": "パッケージ化されていない機能拡張のフォルダを選択してください（manifest.json が必要です）",
 		"Couldn't load extension": "機能拡張を読み込めませんでした",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo が Chrome ウェブストアから再度ダウンロードしています。できない場合は、次回 Lilo を開いたときに再試行します。",
+		"An earlier version of Lilo changed it. Install it again to use it.": "以前のバージョンの Lilo によって変更されています。使用するには再度インストールしてください。",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "%@ の別のコピーがすでにインストールされています。このフォルダを読み込むには、そのコピーを削除してください。",
 		"manifest.json not found at %@": "%@ に manifest.json が見つかりません",
 		"Failed to parse manifest.json: %@": "manifest.json を解析できませんでした: %@",

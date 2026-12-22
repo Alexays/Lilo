@@ -2175,6 +2175,8 @@
 		"Load": "Charger",
 		"Select an unpacked extension folder (must contain manifest.json)": "Sélectionnez un dossier d'extension décompressée (doit contenir manifest.json)",
 		"Couldn't load extension": "Impossible de charger l'extension",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo la télécharge à nouveau depuis le Chrome Web Store, et réessaiera à sa prochaine ouverture en cas d'échec.",
+		"An earlier version of Lilo changed it. Install it again to use it.": "Une version précédente de Lilo l'a modifiée. Installez-la à nouveau pour l'utiliser.",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "Une autre copie de %@ est déjà installée. Supprimez-la pour charger ce dossier.",
 		"manifest.json not found at %@": "manifest.json introuvable dans %@",
 		"Failed to parse manifest.json: %@": "Impossible de lire manifest.json : %@",

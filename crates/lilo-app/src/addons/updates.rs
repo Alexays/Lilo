@@ -38,6 +38,8 @@ struct Copy {
     /// The version whose new permissions the user refused.
     declined: Option<String>,
     store: PathBuf,
+    /// See `Addon::prepared`.
+    prepared: bool,
 }
 
 /// Whether the dotted version `a` comes after `b`; a part that is not there counts as 0.
@@ -69,6 +71,9 @@ fn check_url(copies: &[Copy]) -> String {
 }
 
 fn package_url(id: &str) -> String {
+    if let Some(store) = crate::STORE.get() {
+        return format!("{store}{id}");
+    }
     // Without a platform the service answers nothing.
     format!(
         "{SERVICE}?response=redirect&os=mac&arch=x86-64&nacl_arch=x86-64&prod=chromecrx&prodchannel=stable\
@@ -114,7 +119,7 @@ fn unpack(session: ProfileHandle, id: &str, staged: &Path) -> bool {
         .map_err(|error| error.to_string())
         .and_then(|()| unpack_extension(&crx, staged));
     let _ = fs::remove_file(&crx);
-    unpacked.is_ok_and(|new| new.from_store && new.id == id)
+    unpacked.is_ok_and(|new| (new.from_store || crate::STORE.get().is_some()) && new.id == id)
 }
 
 /// Asks the store about `copies`, then tells the app what to do with each.
@@ -172,6 +177,14 @@ impl Addon {
         manifest.map_or_else(|| self.text("version"), |manifest| &manifest.version)
     }
 
+    /// Whether the store gave Lilo the copy: never a folder of the user, nor one another service serves.
+    pub(super) fn is_store_copy(&self, store: &Path) -> bool {
+        self.id.len() == 32
+            && self.id.bytes().all(|b| matches!(b, b'a'..=b'p'))
+            && self.path().starts_with(store)
+            && (self.manifest.as_ref()).is_none_or(|manifest| manifest.from_store)
+    }
+
     /// What `new` could do that this version cannot, as the install dialog says it.
     fn added(&self, new: &Manifest) -> Vec<String> {
         let mut permissions = strings(self.access.get("optionalPermissions"));
@@ -189,22 +202,25 @@ impl Addon {
         let hosts = if every {
             Vec::new()
         } else {
-            added(&new.hosts, &hosts)
+            // Chrome reads no path in a permission, and a Lilo on WebKit wrote each as `/*`.
+            let site = |host: &str| {
+                let at = host.find("://").map_or(0, |at| at + 3);
+                let end = host[at..].find('/').map_or(host.len(), |end| at + end);
+                host[..end].to_owned()
+            };
+            let known: Vec<_> = hosts.iter().map(|host| site(host)).collect();
+            let hosts = new.hosts.iter().filter(|host| !known.contains(&site(host)));
+            hosts.cloned().collect()
         };
         warnings(&permissions, &hosts)
     }
 }
 
 impl Catalog {
-    /// The extensions the store updates: never a folder of the user, nor one another service serves.
+    /// The extensions the store updates.
     fn copies(&self) -> impl Iterator<Item = Copy> {
-        let mine = self.items.iter().filter(|item| {
-            let store = |id: &str| id.len() == 32 && id.bytes().all(|b| matches!(b, b'a'..=b'p'));
-            let manifest = item.manifest.as_ref();
-            store(&item.id)
-                && item.path().starts_with(&self.store)
-                && manifest.is_none_or(|manifest| manifest.from_store)
-        });
+        let mine = self.items.iter();
+        let mine = mine.filter(|item| item.is_store_copy(&self.store));
         let owner = self.owner_id;
         mine.map(move |item| {
             let declined = item.access.get("declinedUpdateVersion");
@@ -214,8 +230,27 @@ impl Catalog {
                 version: item.version().to_owned(),
                 declined: declined.and_then(Value::as_str).map(str::to_owned),
                 store: self.store.clone(),
+                prepared: item.prepared,
             }
         })
+    }
+
+    /// Gets a clean copy of the extensions a Lilo on WebKit changed. One it cannot get waits for the next launch.
+    pub(super) fn reinstall(&self, session: ProfileHandle) {
+        let copies: Vec<_> = self.copies().filter(|copy| copy.prepared).collect();
+        if copies.is_empty() {
+            return;
+        }
+        thread::spawn(move || {
+            for Copy {
+                owner, id, store, ..
+            } in copies
+            {
+                let staged = store.join(format!(".clean-{id}"));
+                let unpacked = unpack(session, &id, &staged);
+                back(move |app| app.end_update(owner, &id, &staged, unpacked, false));
+            }
+        });
     }
 
     /// The state of the updates as the interface takes it.
@@ -232,15 +267,20 @@ impl Catalog {
     }
 
     /// Where the version an update replaces waits until the new one runs.
-    fn replaced(&self, id: &str) -> PathBuf {
+    pub(super) fn replaced(&self, id: &str) -> PathBuf {
         self.store.join(format!(".{id}.update-bak"))
     }
 
     /// Puts the folder `staged` in place of an extension's.
     fn replace(&mut self, id: &str, staged: &Path) -> Result<()> {
         let replaced = self.replaced(id);
-        let path = self.get(id).ok_or("The extension is gone")?.path();
-        let path = path.to_owned();
+        let addon = self.get(id).ok_or("The extension is gone")?;
+        let path = addon.path().to_owned();
+        let action = if addon.prepared {
+            "reinstall"
+        } else {
+            "update"
+        };
         let _ = fs::remove_dir_all(&replaced);
         fs::rename(&path, &replaced)?;
         if let Err(error) = fs::rename(staged, &path) {
@@ -250,7 +290,7 @@ impl Catalog {
         self.read_again(id);
         self.edit(id, |addon| {
             put(&mut addon.access, "declinedUpdateVersion", None);
-            addon.pending = addon.enabled().then_some("update");
+            addon.pending = addon.enabled().then_some(action);
         });
         Ok(())
     }
@@ -291,7 +331,8 @@ impl App {
         let session = self.front().ok_or("No window")?.session(None)?;
         let mut copies = Vec::new();
         for profile in self.profiles.opened() {
-            copies.extend(profile.addons.borrow().copies());
+            let catalog = profile.addons.borrow();
+            copies.extend(catalog.copies().filter(|copy| !copy.prepared));
         }
         self.addons.look.replace(Look {
             checking: true,
@@ -334,12 +375,15 @@ impl App {
     fn end_update(&self, owner: Id, id: &str, staged: &Path, unpacked: bool, asked: bool) {
         let mut opened = self.profiles.opened().into_iter();
         let profile = opened.find(|profile| profile.core.profile_id() == owner);
+        let known = profile
+            .as_ref()
+            .and_then(|p| Some(p.addons.borrow().get(id)?.prepared));
         let placed = match &profile {
             Some(profile) if unpacked => self.place_update(profile, id, staged, asked),
             _ => Err("Extension update failed".into()),
         };
         let _ = fs::remove_dir_all(staged);
-        if !asked {
+        if !asked && known != Some(true) {
             let mut look = self.addons.look.borrow_mut();
             look.updated += i32::from(matches!(placed, Ok(true)));
             look.failed += i32::from(placed.is_err());
@@ -375,10 +419,15 @@ impl App {
         let new = Manifest::read(staged)?;
         let mut catalog = profile.addons.borrow_mut();
         let addon = catalog.get_mut(id).ok_or("The extension is gone")?;
-        if !newer(&new.version, addon.version()) {
+        if !addon.prepared && !newer(&new.version, addon.version()) {
             return Err("The store has no newer version".into());
         }
-        let added = addon.added(&new);
+        // The same version asks for nothing new, whatever Lilo made of its manifest.
+        let added = if new.version == addon.version() {
+            Vec::new()
+        } else {
+            addon.added(&new)
+        };
         if !added.is_empty() && !asked {
             addon.available = new.version;
             return Ok(false);
@@ -440,6 +489,7 @@ mod tests {
             version: "1.2".into(),
             declined: None,
             store: PathBuf::new(),
+            prepared: false,
         };
         let asked = check_url(&[copy]);
         assert!(
@@ -502,6 +552,48 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_changed_for_webkit_stays_off_with_its_row_until_a_clean_one_takes_its_place() {
+        crate::words::speak(Some("en"));
+        let (store, catalog) = catalog("prepared");
+        for item in &catalog.items {
+            fs::create_dir(item.path().join("_lilo")).unwrap();
+        }
+        let mut catalog = Catalog::open(&catalog.home, tests::PROFILE);
+        assert_eq!(catalog.wanted(false, true), b"[]");
+        let rows = catalog.rows(None, 0, -1);
+        let why = |at: usize| rows[at].1.get("error").and_then(Value::as_str).unwrap();
+        assert!(
+            why(0).starts_with("Lilo is downloading it again"),
+            "{}",
+            why(0)
+        );
+        assert!(
+            why(1).ends_with("Install it again to use it."),
+            "{}",
+            why(1)
+        );
+        let copies: Vec<_> = catalog
+            .copies()
+            .map(|copy| (copy.id, copy.prepared))
+            .collect();
+        assert_eq!(copies, [(ID.to_owned(), true)]);
+
+        let staged = unpacked(&store, "1.0", "");
+        catalog.replace(ID, &staged).unwrap();
+        let addon = catalog.get(ID).unwrap();
+        assert_eq!((addon.prepared, addon.pending), (false, Some("reinstall")));
+        let wanted = String::from_utf8(catalog.wanted(false, false)).unwrap();
+        assert!(wanted.contains(r#""resume":true"#), "{wanted}");
+
+        // A launch killed between the two moves of the exchange.
+        let path = addon.path().to_owned();
+        catalog.settle_update(ID, true);
+        fs::rename(&path, catalog.replaced(ID)).unwrap();
+        let again = Catalog::open(&catalog.home, tests::PROFILE);
+        assert!(path.exists() && again.get(ID).unwrap().error.is_empty());
+    }
+
+    #[test]
     fn an_update_that_adds_permissions_says_which() {
         crate::words::speak(Some("en"));
         let (store, mut catalog) = catalog("added");
@@ -515,6 +607,12 @@ mod tests {
             addon.added(&new),
             ["See the list and content of your open tabs"]
         );
+        // A path in a pattern asks for nothing more.
+        let hosts = Value::Array(vec![string("*://a.example/*"), string("*://*.b.example/*")]);
+        put(&mut addon.access, "optionalMatchPatterns", Some(hosts));
+        let more = r#","host_permissions":["*://a.example/mail/*","*://*.b.example/"]"#;
+        let new = Manifest::read(&unpacked(&store, "2.0", more)).unwrap();
+        assert!(addon.added(&new).is_empty());
         addon.available = "2.0".into();
         let shown = catalog.update_check(&Look::default());
         assert_eq!(shown.get("available").and_then(Value::as_i64), Some(1));

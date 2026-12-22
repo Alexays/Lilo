@@ -2175,6 +2175,8 @@
 		"Load": "Загрузить",
 		"Select an unpacked extension folder (must contain manifest.json)": "Выберите папку распакованного расширения (с файлом manifest.json)",
 		"Couldn't load extension": "Не удалось загрузить расширение",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo снова загружает его из Интернет-магазина Chrome и, если не получится, повторит попытку при следующем открытии.",
+		"An earlier version of Lilo changed it. Install it again to use it.": "Предыдущая версия Lilo изменила его. Установите его снова, чтобы использовать.",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "Другая копия %@ уже установлена. Удалите ее, чтобы загрузить эту папку.",
 		"manifest.json not found at %@": "manifest.json не найден в %@",
 		"Failed to parse manifest.json: %@": "Не удалось прочитать manifest.json: %@",

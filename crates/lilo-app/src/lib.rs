@@ -243,6 +243,8 @@ impl Drop for Browser {
 
 /// Takes the errors shown to the user, for who has no one to close an alert.
 pub static ALERT: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+/// The address packages of extensions come from in a test, signed by any key.
+pub static STORE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 impl Host {
     fn active(&self) -> Option<Id> {

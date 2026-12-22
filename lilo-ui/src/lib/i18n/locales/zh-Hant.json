@@ -2175,6 +2175,8 @@
 		"Load": "載入",
 		"Select an unpacked extension folder (must contain manifest.json)": "選擇未封裝的延伸功能資料夾（必須包含 manifest.json）",
 		"Couldn't load extension": "無法載入延伸功能",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo 正在從 Chrome 線上應用程式商店重新下載此擴充功能；如果無法下載，下次開啟時會再試一次。",
+		"An earlier version of Lilo changed it. Install it again to use it.": "較早版本的 Lilo 更改了此擴充功能。請重新安裝後使用。",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "已安裝 %@ 的另一個副本。請先移除它，再載入此資料夾。",
 		"manifest.json not found at %@": "在 %@ 找不到 manifest.json",
 		"Failed to parse manifest.json: %@": "無法解析 manifest.json：%@",

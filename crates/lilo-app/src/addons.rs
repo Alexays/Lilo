@@ -30,7 +30,7 @@ use stitch_sdk::{
 
 /// Lines the diagnostics keep.
 const LOGGED: usize = 200;
-/// Where the Swift app keeps what it adds to a copy, which this engine cannot run.
+/// Where a Lilo on WebKit kept what it added to a copy. It changed the manifest too, and kept no original.
 const PREPARED: &str = "_lilo";
 
 pub(super) fn string(text: &str) -> Value<'static> {
@@ -82,7 +82,9 @@ struct Addon {
     manifest: Option<Manifest>,
     /// Why it cannot run; it is not tried again until the user acts on it.
     error: String,
-    /// The user's action its load ends.
+    /// Its copy was changed for WebKit, and does not run here.
+    prepared: bool,
+    /// What its load ends: an action of the user's, or a "reinstall" of Lilo's own.
     pending: Option<&'static str>,
     /// A newer version the store has, listed for the user to ask for it.
     available: String,
@@ -105,6 +107,7 @@ impl Addon {
             access,
             manifest: None,
             error: String::new(),
+            prepared: false,
             pending: None,
             available: String::new(),
             updating: false,
@@ -126,10 +129,14 @@ impl Addon {
         self.requests.clear();
         self.debugs.clear();
         let dir = self.path();
+        let prepared = dir.join(PREPARED).exists();
         match Manifest::read(dir) {
-            _ if dir.join(PREPARED).exists() => self.error = say("Couldn't load extension"),
             Ok(manifest) => self.manifest = Some(manifest),
             Err(error) => self.error = error.to_string(),
+        }
+        self.prepared = prepared;
+        if prepared {
+            self.error = say("Couldn't load extension");
         }
     }
 
@@ -191,7 +198,11 @@ impl Addon {
             ("fileAccess", Value::Bool(self.allows("allowsFileAccess"))),
             ("incognito", Value::Bool(self.private())),
             ("userScripts", Value::Bool(self.allows("allowsUserScripts"))),
-            ("resume", Value::Bool(resume)),
+            // One Lilo itself installs again is not new to the user.
+            (
+                "resume",
+                Value::Bool(resume || self.pending == Some("reinstall")),
+            ),
             ("access", object(access)),
         ]))
     }
@@ -201,6 +212,15 @@ impl Addon {
             (false, _) => "failed",
             (true, true) => "loaded",
             (true, false) => "",
+        };
+        let error = match (self.prepared, self.is_store_copy(store)) {
+            (true, true) => say(
+                "Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.",
+            ),
+            (true, false) => {
+                say("An earlier version of Lilo changed it. Install it again to use it.")
+            }
+            (false, _) => self.error.clone(),
         };
         let unpacked = !self.path().starts_with(store);
         let page = if unpacked {
@@ -216,7 +236,7 @@ impl Addon {
             ("version", string(self.text("version"))),
             ("isEnabled", Value::Bool(self.enabled())),
             ("runtimeStatus", string(status)),
-            ("error", string(&self.error)),
+            ("error", string(&error)),
             ("availableUpdate", string(&self.available)),
             ("declinedUpdate", declined.cloned().unwrap_or(Value::Null)),
             ("webStoreURL", string(&page)),
@@ -289,6 +309,11 @@ impl Catalog {
             let decided = at.map(|at| access.swap_remove(at).1);
             let decided = decided.filter(|value| value.as_object().is_some());
             let decided = decided.unwrap_or(Value::Object(Vec::new()));
+            // An update killed between its two moves left the version before aside.
+            let path = record.get("path").and_then(Value::as_str);
+            if let Some(path) = path.map(Path::new).filter(|path| !path.exists()) {
+                let _ = std::fs::rename(catalog.replaced(&id), path);
+            }
             if record.as_object().is_some() {
                 catalog.items.push(Addon::new(id, record, decided));
             }
@@ -534,6 +559,9 @@ impl Profiles {
             }
         }
         extensions::sync_extensions(regular, &catalog.wanted(false, resume));
+        if resume {
+            catalog.reinstall(profile.web.handle());
+        }
         for (_, private) in self.privates(profile) {
             extensions::sync_extensions(private, &catalog.wanted(true, false));
         }

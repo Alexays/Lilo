@@ -71,13 +71,15 @@ impl App {
         }
         for (id, action, error) in ended {
             let runs = error.is_empty();
-            if action == "update" {
+            if matches!(action, "update" | "reinstall") {
                 profile.addons.borrow_mut().settle_update(&id, runs);
                 if !runs {
                     self.follow_addons(profile);
                 }
             }
-            acknowledge(&id, action, Some(&*error).filter(|_| !runs));
+            if action != "reinstall" {
+                acknowledge(&id, action, Some(&*error).filter(|_| !runs));
+            }
         }
     }
 

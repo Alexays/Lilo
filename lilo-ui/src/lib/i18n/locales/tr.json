@@ -2175,6 +2175,8 @@
 		"Load": "Yükle",
 		"Select an unpacked extension folder (must contain manifest.json)": "Paketten çıkarılmış genişletme klasörünü seçin (manifest.json içermeli)",
 		"Couldn't load extension": "Genişletme yüklenemedi",
+		"Lilo is downloading it again from the Chrome Web Store, and tries again the next time it opens if it can't.": "Lilo, eklentiyi Chrome Web Mağazası'ndan yeniden indiriyor; indiremezse bir sonraki açılışta tekrar deneyecek.",
+		"An earlier version of Lilo changed it. Install it again to use it.": "Lilo'nun önceki bir sürümü bu eklentiyi değiştirdi. Kullanmak için yeniden yükleyin.",
 		"Another copy of %@ is already installed. Remove it to load this folder.": "%@ uygulamasının başka bir kopyası zaten yüklü. Bu klasörü yüklemek için onu kaldırın.",
 		"manifest.json not found at %@": "%@ konumunda manifest.json bulunamadı",
 		"Failed to parse manifest.json: %@": "manifest.json okunamadı: %@",
