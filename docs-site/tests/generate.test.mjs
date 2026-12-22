@@ -89,7 +89,7 @@ test("compatibility sections keep their anchors and links across the two pages",
   const extensions = output["content/reference/_generated/extension-compatibility.md"];
   assert.match(extensions, /^## Chrome extensions \[#chrome-extensions\]$/mu);
   assert.doesNotMatch(extensions, /^## Web APIs/mu);
-  assert.match(web, /^## Known Limitations .+$/mu);
+  assert.match(web, /^## Known limitations \[#known-limitations\]$/mu);
   assert.match(extensions, /\]\(\/reference\/web-compatibility#icloud-passwords-extension\)/u);
   assert.match(extensions, /\]\(https:\/\/github\.com\/Alexays\/Lilo\/blob\/main\/docs\/ARCHITECTURE\.md#extension-architecture\)/u);
 });

@@ -364,7 +364,7 @@ export async function partials() {
   const model = await loadSettings();
   const compatibility = compatibilityPartials(read(SOURCES.compatibility), {
     "/reference/extension-compatibility": ["Chrome extensions"],
-    "/reference/web-compatibility": ["Web APIs", "Known Limitations (WebKit/macOS level - no fix possible in Lilo)"],
+    "/reference/web-compatibility": ["Web APIs", "Known limitations"],
   });
   const harnesses = parseHarnesses(read(SOURCES.harnesses));
   return {
