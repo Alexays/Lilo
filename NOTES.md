@@ -923,9 +923,9 @@ docs/RELEASING.md lists the Makefile targets. package.rs finds what ships with L
 lilo-helpers holds no code: a program of a git dependency is built only when a workspace member depends on it. It is not a default member, so checks skip it. app-rs-deps could build the debug helpers the same way and drop its own 7 GB target directory.
 lilo_core::update is the engine of the updater. Installed::check verifies the feed, reads the newest release this system runs, and Installed::accepts verifies the download. The format is Sparkle's: the last comment of the feed signs what precedes it, and each enclosure carries the signature of its file. A build without a feed, the Nightly, has no Installed. Deltas are ignored: they patch with Sparkle's own format.
 
+ProfileHandle::fetch gets the feed and the image, whose length the feed gives as its limit.
 What remains is the system's work. Lilo needs from Stitch, in this order:
 - verify_ed25519(key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool, from the aws-lc-rs it already links.
-- A download without a profile: fetch(url, to: &Path, done), HTTPS only, following redirects, for the feed and the image.
 - system_version() -> String, as in 26.1.
 - install_update(archive: &Path, done): opens the image without showing it, copies the app beside the running one, checks its code signature is valid and of the same team and identifier, then exchanges the two in one step (renamex_np with RENAME_SWAP on macOS). It asks for an administrator when the folder is not writable, and refuses a read-only or translocated app. On failure the running app is untouched.
 - relaunch(): starts the installed app once this process has ended, so that Lilo.lock is free. Lilo calls it after its usual shutdown.
