@@ -917,6 +917,7 @@
 		"useCurrentPage": "Gebruik huidige pagina"
 	},
 	"tabItem": {
+		"controlledBy": "{name} bedient dit tabblad",
 		"terminal": "Terminal",
 		"showChanges": "Toon wijzigingen: {added} toegevoegd, {removed} verwijderd",
 		"terminalBusy": "Commando wordt uitgevoerd",

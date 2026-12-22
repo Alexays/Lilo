@@ -10,6 +10,7 @@ let _hiddenAgentsSpaceIds = $state.raw<string[]>([]);
 let _isolatedSpaceIds = $state.raw<string[]>([]);
 let _moods = $state.raw<Record<string, BridgeAgentMood>>({});
 let _actingTabIds = $state.raw(new Set<string>());
+let _drivers = $state.raw<Record<string, string>>({});
 // Names whose app icon was asked for once, so a name with no known app does not reload on every event.
 const _iconRequested = new Set<string>();
 
@@ -24,6 +25,7 @@ export function initAgentsStore(): void {
 		if (isolated.join() !== _isolatedSpaceIds.join()) _isolatedSpaceIds = isolated;
 		const acting = new Set(data.clients.flatMap((client) => client.actingTabIds));
 		if (acting.size !== _actingTabIds.size || [...acting].some((id) => !_actingTabIds.has(id))) _actingTabIds = acting;
+		_drivers = data.drivers ?? {};
 		// Between two calls a space keeps its mood while its agents still act, like the cursor.
 		const moods = data.moods;
 		for (const [spaceId, mood] of Object.entries(_moods)) {
@@ -46,6 +48,9 @@ export const getAgentClients = (): BridgeAgentClient[] => _clients;
 
 /** Tabs an agent acts on now, or did a moment ago. */
 export const getActingAgentTabIds = (): Set<string> => _actingTabIds;
+
+/** The name of the agent that controls the tab, acting or not. */
+export const getTabDriver = (tabId: string | undefined): string | undefined => (tabId ? _drivers[tabId] : undefined);
 
 /** The spaces agents work in, one per profile, empty before the first one connects. */
 export const getAgentsSpaceIds = (): string[] => _agentsSpaceIds;

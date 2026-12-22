@@ -132,6 +132,8 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<
         });
         tabs.next().is_some_and(|tab| {
             tab.clone_into(&mut driven);
+            let driver = e.get("drivers").and_then(|drivers| drivers.get(tab));
+            assert_eq!(driver.and_then(Value::as_str), Some("Tester"));
             true
         })
     });
@@ -153,6 +155,10 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<
 
     control(false);
     assert_eq!(last(), Some((view, None)), "the cursor goes with its agent");
+    probe::wait(app, &mut observer, "agentActivity", |e| {
+        let drivers = e.get("drivers").and_then(Value::as_object);
+        drivers.is_some_and(|drivers| drivers.is_empty())
+    });
     outside::replace(system);
     Ok(())
 }

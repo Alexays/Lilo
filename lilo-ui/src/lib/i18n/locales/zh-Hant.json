@@ -917,6 +917,7 @@
 		"useCurrentPage": "使用目前網頁"
 	},
 	"tabItem": {
+		"controlledBy": "{name} 正在控制此分頁",
 		"terminal": "終端機",
 		"showChanges": "顯示變更：新增 {added}，移除 {removed}",
 		"terminalBusy": "指令執行中",

@@ -515,7 +515,11 @@ impl App {
         let mut clients: BTreeMap<String, (bool, BTreeSet<String>, BTreeSet<String>)> =
             BTreeMap::new();
         let mut moods: BTreeMap<Id, (Instant, &str)> = BTreeMap::new();
+        let mut drivers: BTreeMap<Id, String> = BTreeMap::new();
         for member in members.iter() {
+            for place in self.agent_tabs(member) {
+                drivers.insert(place.tab, display_name(&member.session.info().client));
+            }
             let entry = clients
                 .entry(member.session.info().client.clone())
                 .or_default();
@@ -568,9 +572,11 @@ impl App {
         let hidden: Vec<_> = hidden.collect();
         let mood =
             |(space, (_, mood)): (Id, (Instant, &str))| (format_id(space).into(), mood.json());
+        let driver = |(tab, name): (Id, String)| (format_id(tab).into(), name.json());
         object! {
             "event" => "agentActivity",
             "clients" => clients,
+            "drivers" => Json::Object(drivers.into_iter().map(driver).collect()),
             "agentsSpaceIds" => spaces.into_iter().map(format_id).collect::<Vec<_>>(),
             "agentsProfileId" => home.agents_profile().map(format_id).unwrap_or_default(),
             "hiddenAgentsSpaceIds" => hidden,

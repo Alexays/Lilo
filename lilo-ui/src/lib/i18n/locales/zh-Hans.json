@@ -917,6 +917,7 @@
 		"useCurrentPage": "使用当前网页"
 	},
 	"tabItem": {
+		"controlledBy": "{name} 正在控制此标签页",
 		"terminal": "终端",
 		"showChanges": "显示更改：新增 {added}，移除 {removed}",
 		"terminalBusy": "正在运行命令",

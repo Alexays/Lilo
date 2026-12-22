@@ -917,6 +917,7 @@
 		"useCurrentPage": "현재 페이지 사용"
 	},
 	"tabItem": {
+		"controlledBy": "{name}에서 이 탭을 제어 중",
 		"terminal": "터미널",
 		"showChanges": "변경사항 보기: {added}개 추가, {removed}개 삭제",
 		"terminalBusy": "명령 실행 중",

@@ -917,6 +917,7 @@
 		"useCurrentPage": "Использовать текущую страницу"
 	},
 	"tabItem": {
+		"controlledBy": "{name} управляет этой вкладкой",
 		"terminal": "Терминал",
 		"showChanges": "Показать изменения: добавлено {added}, удалено {removed}",
 		"terminalBusy": "Выполняется команда",

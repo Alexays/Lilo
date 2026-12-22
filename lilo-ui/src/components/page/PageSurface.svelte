@@ -2,6 +2,8 @@
   import ExtensionSurface from "../extensions/ExtensionSurface.svelte";
   import Peek from "./Peek.svelte";
   import SplitDivider from "./SplitDivider.svelte";
+  import { t } from "../../lib/i18n/state.svelte";
+  import { getTabDriver } from "../../stores/agents.svelte";
   import { getResponsiveMode } from "../../stores/responsiveMode.svelte";
   import { getDividers, getSplitPanes } from "../../stores/splitPanes.svelte";
   import { getActiveTab, getTabsById, tabDisplayTitle } from "../../stores/tabs.svelte";
@@ -16,17 +18,24 @@
   style:left={sidebarHidden ? "var(--chrome-content-left-hidden)" : undefined}>
   {#each panes.length ? panes : single as pane, i (i)}
     {@const tab = pane ? getTabsById().get(pane.tabId) : getActiveTab()}
-    <stitch-surface name={i ? `pane${i}` : "page"} role={tab?.url ? "document" : undefined}
-      aria-label={tab?.url ? tab.customTitle || tabDisplayTitle(tab.title) : undefined}
+    {@const driver = getTabDriver(tab?.id)}
+    <div class="pane"
       class:split={!!pane}
       class:device={!pane && device.active}
+      class:driven={!!driver}
       style:--device-width="{device.width}px"
       style:--device-height="{device.height}px"
       style:left={pane && `${pane.x * 100}%`}
       style:top={pane && `${pane.y * 100}%`}
       style:width={pane && `${pane.width * 100}%`}
       style:height={pane && `${pane.height * 100}%`}
-    ></stitch-surface>
+    >
+      <!-- Beside the page, never over it: the host draws the agent's cursor only on a page nothing covers. -->
+      {#if driver}<div class="driver">{t("tabItem.controlledBy", { name: driver })}</div>{/if}
+      <stitch-surface name={i ? `pane${i}` : "page"} role={tab?.url ? "document" : undefined}
+        aria-label={tab?.url ? tab.customTitle || tabDisplayTitle(tab.title) : undefined}
+      ></stitch-surface>
+    </div>
   {/each}
   {#each getDividers() as cut, i (cut.before + ":" + cut.after)}
     <SplitDivider {cut} number={i + 1} />
@@ -43,9 +52,17 @@
 <Peek />
 
 <style>
+  .pane {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .pane > stitch-surface {
+    flex: 1;
+    min-height: 0;
+  }
   .split {
     position: absolute;
-    box-sizing: border-box;
     border: 1px solid var(--sidebar-bg);
   }
   /* The band above the page holds DeviceToolbar. */
@@ -56,8 +73,30 @@
     height: min(var(--device-height), 100% - 64px);
     margin: 0 auto;
   }
-  .split:focus-visible {
+  .driven {
+    --driver-height: 22px;
+    border: 2px solid var(--agents);
+  }
+  /* The page keeps the device's size inside the edge. */
+  .device.driven {
+    width: min(var(--device-width) + 4px, 100% - 24px);
+    height: min(var(--device-height) + var(--driver-height) + 4px, 100% - 64px);
+  }
+  .driver {
+    flex: none;
+    height: var(--driver-height);
+    padding: 0 10px;
+    overflow: hidden;
+    background: var(--agents);
+    color: var(--on-color);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    line-height: calc(var(--driver-height) - 2px);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .split > stitch-surface:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    outline-offset: -1px;
   }
 </style>

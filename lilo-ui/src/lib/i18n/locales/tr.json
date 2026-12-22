@@ -917,6 +917,7 @@
 		"useCurrentPage": "Geçerli Sayfayı Kullan"
 	},
 	"tabItem": {
+		"controlledBy": "{name} bu sekmeyi denetliyor",
 		"terminal": "Terminal",
 		"showChanges": "Değişiklikleri göster: {added} eklendi, {removed} kaldırıldı",
 		"terminalBusy": "Komut çalışıyor",

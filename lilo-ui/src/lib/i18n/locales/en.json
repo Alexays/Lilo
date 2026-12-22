@@ -917,6 +917,7 @@
 		"useCurrentPage": "Use Current Page"
 	},
 	"tabItem": {
+		"controlledBy": "{name} controls this tab",
 		"terminal": "Terminal",
 		"showChanges": "Show changes: {added} added, {removed} removed",
 		"terminalBusy": "Running a command",

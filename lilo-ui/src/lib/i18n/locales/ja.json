@@ -917,6 +917,7 @@
 		"useCurrentPage": "現在のページを使用"
 	},
 	"tabItem": {
+		"controlledBy": "{name} がこのタブを操作しています",
 		"terminal": "ターミナル",
 		"showChanges": "変更を表示：{added}行追加、{removed}行削除",
 		"terminalBusy": "コマンドを実行中",

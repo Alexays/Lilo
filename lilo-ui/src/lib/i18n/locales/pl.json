@@ -917,6 +917,7 @@
 		"useCurrentPage": "Użyj bieżącej strony"
 	},
 	"tabItem": {
+		"controlledBy": "{name} steruje tą kartą",
 		"terminal": "Terminal",
 		"showChanges": "Pokaż zmiany: dodano {added}, usunięto {removed}",
 		"terminalBusy": "Wykonuje polecenie",
