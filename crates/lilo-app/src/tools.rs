@@ -4,6 +4,7 @@ mod devtools;
 mod popups;
 mod qr;
 mod suggestions;
+mod translate;
 use super::{Host, Id, Result, addons, parse_id, web_url, words::say};
 use captures::with_image;
 pub(super) use devtools::DevTools;
@@ -136,6 +137,7 @@ impl Host {
             "printPage" => self.print_page()?,
             "viewPageSource" => self.view_source()?,
             "toggleReader" => self.toggle_reader()?,
+            "translatePage" => self.toggle_translation()?,
             "sharePage" => {
                 if let Some((_, url)) = self.web_page() {
                     // The sheet drops from the middle of the top edge.
@@ -210,10 +212,9 @@ impl Host {
                 title = Some("Full Page");
                 self.navigation_target().is_some()
             }
-            "savePageAs" | "printPage" | "toggleReader" | "findSelection" | "showInspector"
-            | "showConsole" | "showSources" | "profilePage" | "inspectElement" => {
-                self.navigation_target().is_some()
-            }
+            "savePageAs" | "printPage" | "toggleReader" | "translatePage" | "findSelection"
+            | "showInspector" | "showConsole" | "showSources" | "profilePage"
+            | "inspectElement" => self.navigation_target().is_some(),
             "sharePage" | "showQRCode" | "viewPageSource" => self.web_page().is_some(),
             "toggleResponsiveMode" => {
                 if self.tools.device.get().is_some() {
