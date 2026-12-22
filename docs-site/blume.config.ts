@@ -18,7 +18,7 @@ const inter = {
 export default defineConfig({
   title: "Lilo Docs",
   description:
-    "Learn Lilo, the fast, private macOS browser built on WebKit: install it, import your browser, organize tabs in Spaces and connect your AI agents.",
+    "Learn Lilo, the fast, private macOS browser with its own engine: install it, import your browser, organize tabs in Spaces and connect your AI agents.",
   logo: { image: "/logo.svg", text: "Lilo" },
   content: { root: "content" },
   deployment: { site: "https://docs.getlilo.app" },
@@ -79,7 +79,7 @@ export default defineConfig({
   agents: {
     llmsTxt: {
       details:
-        "Lilo is a free, open-source macOS browser built on the system's WebKit, with Spaces, split view, Chrome extensions and a built-in MCP server that lets AI agents drive real tabs. Install it with `brew install --cask alexays/tap/lilo` or the DMG from GitHub releases. For the product overview, pricing and requirements, read https://getlilo.app/llms.txt.",
+        "Lilo is a free, open-source macOS browser built on an engine of its own, with Spaces, split view, Chrome extensions and a built-in MCP server that lets AI agents drive real tabs. Install it with `brew install --cask alexays/tap/lilo` or the DMG from GitHub releases. For the product overview, pricing and requirements, read https://getlilo.app/llms.txt.",
     },
   },
   feedback: false,

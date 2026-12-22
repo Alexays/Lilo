@@ -17,7 +17,7 @@ questions:
   - id: updates
     question: How does Lilo update itself, and can I stop automatic updates?
     expected:
-      - Lilo checks for a new version every hour and downloads it in the background
+      - Lilo checks for a new version at launch, then once an hour at most, and downloads it in the background
       - an update installs when you click Restart on the sidebar card, or at the next restart
       - turn off Install updates automatically in Settings > General
     routes: /start/install

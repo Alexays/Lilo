@@ -9,7 +9,7 @@ By the end of this page Lilo is in your Applications folder, open on its welcome
 
 ## Check your Mac
 
-Lilo {{version}} needs **macOS {{macos}} or later**. It runs natively on Apple silicon and on Intel Macs. There is nothing else to install: Lilo uses the WebKit engine that comes with macOS.
+Lilo {{version}} needs **macOS {{macos}} or later**. It runs natively on Apple silicon and on Intel Macs. There is nothing else to install.
 
 ## Install
 
@@ -79,11 +79,11 @@ Press <kbd>Esc</kbd> on the welcome screen, or close the setup with its close bu
 
 You do not need to do anything to stay up to date.
 
-- Lilo checks for a new version every hour and downloads it in the background.
+- Lilo checks for a new version at launch, then once an hour at most, and downloads it in the background.
 - When an update is ready, a card in the sidebar says **Ready to install**. Click **Restart** to install it now, or keep working: it installs the next time Lilo restarts.
 - Every update is signed, and Lilo checks the signature before it installs anything.
 
-To check right away, choose **Lilo** > **Check for Updates…** in the menu bar, or open **Settings** (<kbd>⌘,</kbd>) > **General** and click **Check Now**. Turning off **Install updates automatically** in the same place stops both the hourly check and the download: Lilo then looks for a new version only when you choose **Check for Updates…** or click **Check Now**.
+To check right away, choose **Lilo** > **Check for Updates…** in the menu bar, or open **Settings** (<kbd>⌘,</kbd>) > **General** and click **Check Now**. Turning off **Install updates automatically** in the same place stops both the checks and the download: Lilo then looks for a new version only when you choose **Check for Updates…** or click **Check Now**.
 
 ## Where Lilo keeps your data
 
@@ -91,9 +91,8 @@ Everything stays on your Mac:
 
 | What | Where |
 |---|---|
-| Spaces, tabs, history, bookmarks and extensions | `~/Library/Application Support/Lilo` |
-| Preferences | `~/Library/Preferences/fr.arouillard.lilo.plist` |
-| Website data (cookies, site storage, caches) | `~/Library/WebKit/fr.arouillard.lilo` |
+| Spaces, tabs, history, bookmarks, settings, extensions and website data (cookies, site storage, caches) | `~/Library/Application Support/Lilo` |
+| The keys that protect cookies and locked folders | your macOS keychain |
 
 [Privacy](/about/privacy) lists every request Lilo makes on its own.
 

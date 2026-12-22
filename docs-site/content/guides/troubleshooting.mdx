@@ -9,13 +9,13 @@ Find your symptom below and follow its fix. If none helps, collect diagnostics a
 
 ## A site does not work as in another browser
 
-Lilo runs on WebKit, the engine of Safari, and sites see it as Safari. A site that breaks in Lilo often breaks in Safari too. Try these in order:
+Lilo runs on [an engine of its own](/about/why-webkit), so a site can behave differently than in Chrome or Safari. Try these in order:
 
 1. **Reload without the content blocker.** Point at the address bar and click the shield beside the address (its tooltip reads **Disable blocking on this site**, or the number of trackers it blocked on the page), then reload the page (<kbd>⌘R</kbd>). The site is then listed in **Settings > Privacy > Sites without blocking**. To turn blocking back on, click the shield again (**Re-enable blocking on this site**).
 2. **Reload without the cache**: <kbd>⇧⌘R</kbd>.
 3. **Check the site's permissions.** **Settings > Privacy > Settings by site** shows the permissions, zoom and stored data of each site.
 4. **Embedded sign-ins and widgets.** If an embedded site you use stops working (a sign-in in a frame, a comment widget), turn off **Prevent cross-site tracking** in **Settings > Privacy**, then turn it back on when you are done.
-5. **Check the known limits.** Some features cannot work in any WebKit browser other than Safari: Web Push, Apple Pay on the web, and the iCloud Passwords extension among them. [Web compatibility](/reference/web-compatibility) lists each one with its cause.
+5. **Check the known limits.** Some features are missing: passkeys, Web Push and Apple Pay on the web among them. [Web compatibility](/reference/web-compatibility) lists each one.
 
 More about these controls in [Privacy controls](/guides/privacy-controls).
 
@@ -23,7 +23,7 @@ More about these controls in [Privacy controls](/guides/privacy-controls).
 
 When a page freezes, Lilo shows "example.com isn't responding" over it. Your other tabs keep working. Choose **Wait**, **Reload** or **Close Tab**.
 
-If the same site freezes again, the card offers **Reload Without Blocker**: on some sites the content blocker causes the freeze. **Report a problem** opens a bug report about the frozen page, filled in with a title naming the page's host, the page's origin (its scheme and host, no path), the names of your enabled extensions, and the versions of Lilo, WebKit and macOS. The form's address carries them, so `github.com` receives them when the tab opens; you review the form before you submit it.
+If the same site freezes again, the card offers **Reload Without Blocker**: on some sites the content blocker causes the freeze. **Report a problem** opens a bug report about the frozen page, filled in with a title naming the page's host, the page's origin (its scheme and host, no path), the names of your enabled extensions, and the versions of Lilo and macOS. The form's address carries them, so `github.com` receives them when the tab opens; you review the form before you submit it.
 
 ## A page cannot be loaded
 
@@ -33,7 +33,7 @@ The error page names the problem, such as **Server Not Found**, **Connection Tim
 
 ## An extension does not work
 
-1. Check [Extension compatibility](/reference/extension-compatibility): it lists what differs from Chrome and the extensions tested, with their results. Manifest V2 extensions do not run.
+1. Check [Extension compatibility](/reference/extension-compatibility): it lists what differs from Chrome. Manifest V2 extensions do not run.
 2. Open the extension in **Settings > Extensions** and check that it is **Enabled** and that **Site access** includes the site. In a Private Space, it needs **Allow in private Spaces**.
 3. If its details read "Couldn't load this extension.", click **Retry**. If they read "Background stopped: some features may not work.", turn it off and on again with **Enabled**, or quit and reopen Lilo.
 4. Open **Help > Diagnostics** and choose **Log**, then **Extensions**, to see the extension's errors. **Copy** copies them for a report.
@@ -57,7 +57,7 @@ Passwords are never imported, from any browser; [Import sources](/reference/impo
 
 ## Lilo does not update
 
-With **Install updates automatically** on (**Settings > General**), the default, Lilo checks for updates every hour and downloads them in the background. Turned off, Lilo neither checks nor downloads on its own: only **Check for Updates…** and **Check Now** look for a new version. When an update is ready, the sidebar shows **Ready to install**: click **Restart** to install it now, or **Later**.
+With **Install updates automatically** on (**Settings > General**), the default, Lilo checks for updates at launch, then once an hour at most, and downloads them in the background. Turned off, Lilo neither checks nor downloads on its own: only **Check for Updates…** and **Check Now** look for a new version. When an update is ready, the sidebar shows **Ready to install**: click **Restart** to install it now, or **Later**.
 
 - To check now, choose **Lilo > Check for Updates…**, or click **Check Now** in **Settings > General**, next to your Lilo version.
 - If Lilo runs from the disk image, it cannot update itself. Lilo offers to move itself to Applications ("Move Lilo to Applications?"): choose **Move to Applications**. If the move fails, drag Lilo to the Applications folder in the Finder, then open it from there.
@@ -77,7 +77,7 @@ The full setup is in [AI agents](/guides/ai-agents).
 
 - **Help > Diagnostics** shows **Startup**, how long launch took with the slowest step highlighted, and **Memory**, how many pages are loaded and sleeping. **Run Trim** applies the automatic sleep policy now.
 - **Process manager**, in **Settings > Advanced** under **Developer tools**, shows the memory and CPU used by each tab and process.
-- **Help > Record Performance Session** records what Lilo does, for up to 10 minutes, until you choose it again. The recording is saved to your Downloads folder, ready to attach to a report. Nothing is recorded outside a session.
+- **Help > Record Performance Session** records the CPU and memory of Lilo and its processes, for up to 10 minutes, until you choose it again. The recording is saved to your Downloads folder, ready to attach to a report. Nothing is recorded outside a session.
 
 ## Report a bug
 
@@ -86,10 +86,10 @@ The full setup is in [AI agents](/guides/ai-agents).
     Look through [GitHub Issues](https://github.com/Alexays/Lilo/issues) for the same problem. For a question rather than a bug, ask in [GitHub Discussions](https://github.com/Alexays/Lilo/discussions).
   </Step>
   <Step title="Copy the diagnostics">
-    Open **Help > Diagnostics** and choose **Copy Report**. It copies the startup metrics and tab lifecycle counts. For an extension, also copy its log from **Log**.
+    Open **Help > Diagnostics** and choose **Copy Report**. It copies the launch's timings and the interface's errors. For an extension, also copy its log from **Log**.
   </Step>
   <Step title="Open the form">
-    Choose **Help > Report an Issue…**. Lilo opens the bug report form with your Lilo, WebKit and macOS versions filled in.
+    Choose **Help > Report an Issue…**. Lilo opens the bug report form with your Lilo and macOS versions filled in.
   </Step>
   <Step title="Describe it">
     Give the steps that reproduce the problem, paste the report, and send it. Replace real addresses and names with made-up ones such as `example.com`.

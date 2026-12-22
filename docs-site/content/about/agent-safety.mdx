@@ -76,7 +76,7 @@ Lilo looks for the control the click or Enter would trigger: a button, a link, a
 
 The approval prompt is a safety net for well-behaved agents, not a sandbox.
 
-- **Code the agent runs itself is not checked.** An agent can run JavaScript in its tabs (`javascript_tool`) and send Web Inspector commands (`devtools_command`). That code can click, submit and send requests without any prompt. In one of your profiles, it acts with your sign-ins. A `run` program is different: it runs in a blank page of its own, with no cookies or sign-ins, and each tool it calls asks as it would alone, but it can call `javascript_tool`.
+- **Code the agent runs itself is not checked.** An agent can run JavaScript in its tabs (`javascript_tool`) and send DevTools commands (`devtools_command`). That code can click, submit and send requests without any prompt. In one of your profiles, it acts with your sign-ins. A `run` program is different: it runs in a blank page of its own, with no cookies or sign-ins, and each tool it calls asks as it would alone, but it can call `javascript_tool`.
 - **A conversation agent's own tools are not Lilo's.** Its file and command tools answer only to its own permission questions, as [Agents in a Lilo conversation](#agents-in-a-lilo-conversation) explains.
 - **Requests from the Agents profile are not gated.** A `fetch` from the Agents profile carries none of your cookies, so Lilo does not ask before it.
 - **Cookies can be written without asking.** The `cookies` tool's `set` action writes a cookie for any domain into the profile the agent works in, with no prompt. Reading and deleting reach only the cookies of the sites its tabs show.
@@ -93,7 +93,7 @@ If a tool call fails after it sent something that can change a site (a click, En
 
 An agent can read your files without asking. `navigate` loads any address, `file://` ones included, in the agent's own tab, and the agent can then read what the tab shows with `get_page_text`, `read_page` or a screenshot. That works for any file Lilo can read, and a folder shows its listing. No prompt guards it: the upload prompt covers only handing a file to a page, not opening one in a tab.
 
-What a `file://` page can load depends on its kind. An HTML page (`.html`, `.htm`, `.xhtml`) may load images, styles and scripts from any folder of your Mac, as in Chrome, so generated documentation that links to `../style.css` works; WebKit still blocks its `fetch` and `XMLHttpRequest` of other files. Any other file, an SVG or a text file included, can read only itself.
+What a `file://` page can load depends on its kind. An HTML page (`.html`, `.htm`, `.xhtml`) may load images, styles and scripts from any folder of your Mac, as in Chrome, so generated documentation that links to `../style.css` works; its scripts may also read other local files, which Chrome refuses. Open only pages you trust this way.
 
 ## Learn more
 

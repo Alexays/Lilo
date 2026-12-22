@@ -55,17 +55,17 @@ When you open Lilo again after it was closed for longer than a Space's delay, th
 
 ## Choose how quickly idle tabs sleep
 
-Separately from archiving, Lilo pauses tabs you are not using so they cost no energy, and empties them when you have more loaded tabs than it keeps or memory runs short. A paused tab shows its page again when you select it; an emptied one reloads.
+Separately from archiving, Lilo puts the tabs you have not seen for the longest to sleep, so they cost neither energy nor memory. A sleeping tab stays in the sidebar, and its page loads again when you select it.
 
-Set the pace in **Settings > Tabs and Spaces > Idle tabs**:
+Set how many stay loaded in **Settings > Tabs and Spaces > Idle tabs**:
 
 | Choice | What it does |
 | --- | --- |
-| **Keep Loaded** | Paused after 15 min, never emptied for idleness. Fewer reloads, more memory. |
-| **Balanced** (default) | Paused after 5 min, never emptied for idleness. |
-| **Save Memory** | Paused after 2 min, emptied after 10 min. Best battery life; tabs reload more often. |
+| **Keep Loaded** | Keeps up to 24 hidden pages. Fewer reloads, more memory. |
+| **Balanced** (default) | Keeps up to 12 hidden pages. |
+| **Save Memory** | Keeps up to 4 hidden pages, for 10 minutes at most. Tabs reload more often. |
 
-With every choice, Lilo also empties the tabs you used least once there are more loaded tabs than it keeps (up to 24 in the current Space, depending on your Mac's memory, and a few in other Spaces), and more of them when memory runs low. [Energy use](/about/energy#background-tabs-are-frozen) gives the numbers. On battery power, every choice pauses background tabs after one minute. A tab playing sound or in a call is not paused, and **Save Memory** does not empty pinned tabs for idleness.
+A tab playing sound, in a call or holding text you typed does not sleep. [Energy use](/about/energy#background-tabs-go-to-sleep) says more.
 
 ## Group tabs in folders
 

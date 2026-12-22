@@ -68,26 +68,10 @@ Open **Settings** (<kbd>⌘,</kbd>) and choose **Terminal**, under **Tools**. Ev
 | **History per terminal** | How much scrollback each terminal keeps: 2, 10, 50 or 200 MB. 10 MB is about 100,000 lines. | 10 MB |
 | **Notify when a long command finishes** | After 10 seconds, when you are elsewhere. | On |
 | **Option key** | **Types characters**, or makes the left, right or both Option keys Meta, so Option-B and Option-F move by word in the shell. | Types characters |
-| **Keep the Mac awake during commands** | **Off**, **On**, or **Lid Closed Too**. See below. | On |
+| **Keep the Mac awake during commands** | **Off** or **On**. See below. | On |
 
 ## Keep your Mac awake while commands run
 
 With **Keep the Mac awake during commands** set to **On**, your Mac does not go to sleep while a command works in a terminal, nor while an agent is working through Lilo. A command waiting for you, or silent for 5 minutes, does not count. **Stop after** sets the longest stretch: 2, 4, 8, 12 or 24 hours, 8 by default.
 
 While Lilo keeps the Mac awake, a menu bar item shows it ("Staying awake"). Its menu lists what holds the Mac, and **Let sleep** gives sleep back until the next command starts.
-
-**Lid Closed Too** also keeps the Mac awake with the lid closed. It needs a system helper, which macOS asks you to allow once:
-
-<Steps>
-  <Step title="Choose Lid Closed Too">
-    Under **Lid closed**, the **System helper** row shows its state.
-  </Step>
-  <Step title="Allow the helper">
-    If it reads **Needs approval**, click **Open System Settings** and allow Lilo in **General > Login Items**.
-  </Step>
-</Steps>
-
-With the lid closed, Lilo sets the screen brightness to zero and turns the sound off, and puts both back when you open it. Two more settings apply:
-
-- **Stop below this battery level**: 10, 15, 20, 30 or 40%, 20% by default.
-- **Pause other apps**: apps in the Dock that an agent does not need, other than Apple's, are paused while the lid is closed, and resume where they were when it opens. It is on by default; add the apps that must keep working under **Keep running**.

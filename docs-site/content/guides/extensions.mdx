@@ -49,7 +49,7 @@ If you have more than one profile, the **Profile** menu at the top of **Settings
 
 ## Keep extensions up to date
 
-**Update extensions automatically**, in **Settings > Extensions** under **Updates**, is on by default: Lilo installs new versions from the Chrome Web Store as they come out. To look for updates now, click **Check Now** next to **Check for updates**, or choose **Lilo > Extensions > Check for Extension Updates**.
+**Update extensions automatically**, in **Settings > Extensions** under **Updates**, is on by default: when you look for updates, Lilo installs what it finds instead of only listing it. Lilo never looks on its own: to look for updates, click **Check Now** next to **Check for updates**, or choose **Lilo > Extensions > Check for Extension Updates**.
 
 An update that asks for more access is never installed on its own. The extension keeps running on its current version, and **Update** appears next to it in **Installed**. When you click it, Lilo turns the extension off and lists the new access: **Accept and Enable** installs the update, **Keep Disabled** leaves the extension off on its current version, with **Review** to decide again later.
 
@@ -69,23 +69,21 @@ Lilo has no password manager of its own and does not save what you type into a p
   </Step>
 </Steps>
 
-The managers on offer are Bitwarden, 1Password, Proton Pass, Dashlane, NordPass and KeePassXC. Each one installs and starts in Lilo's own tests, signed out. Proton Pass and Dashlane also mark a test login form; Dashlane logs an error at startup that Chrome does not, and 1Password and Bitwarden fail some runs. NordPass and KeePassXC add their element to the test login form, as in Chrome; nothing else they do on a page is checked, and autofill with a signed-in account is not verified for any of them. [Extension compatibility](/reference/extension-compatibility#tested-store-extensions) has the result for each.
+The managers on offer are Bitwarden, 1Password, Proton Pass, Dashlane, NordPass and KeePassXC. 
 
-- **1Password**: to unlock with the 1Password app and Touch ID, add Lilo in the app's **Settings > Browser > Add Browser**. The app connects on its own only to the browsers it already knows.
-- **KeePassXC**: the extension fills from the KeePassXC app on your Mac. That connection was not part of the tests.
-- **iCloud Passwords** is listed as **Soon**: its extension cannot reach its helper in Lilo until Apple grants Lilo the entitlement it requires.
+An extension cannot talk to an app on your Mac yet: sign in inside the extension, rather than unlocking it with its desktop app or Touch ID. KeePassXC, whose extension only fills from its app, does not fill until then, and **iCloud Passwords** is listed as **Soon** for the same reason.
 
 ## What works and what differs
 
-Lilo runs Manifest V3 extensions on WebKit's extension runtime, with additions of its own where WebKit lacks a Chrome API. Most extensions behave as in Chrome. The main differences:
+Lilo's engine runs Manifest V3 extensions itself. Most extensions behave as in Chrome. The main differences:
 
 - Manifest V2 extensions do not run.
-- `webRequest` can observe requests but not block them. Ad blockers such as uBlock Origin Lite, AdGuard and Adblock Plus do block ads in Lilo's tests.
+- `webRequest` can observe requests but not block them. Ad blockers built on `declarativeNetRequest`, such as uBlock Origin Lite, do not need it.
 - An extension that changes the search engine or the home page has no effect on them.
 - An extension runs in Private Spaces only once you allow it there (**Allow in private Spaces**).
-- The store page's own install button does nothing in Lilo: install with the button in the address bar. Websites see Lilo as Safari. Extensions read a Chrome identity, and the servers an extension's worker, popup or panel contacts see Chrome's user agent. Google does not endorse Lilo and could change the store so that installs or updates from Lilo stop working.
+- The store page's own install button does nothing in Lilo: install with the button in the address bar. Websites and extensions see Chrome's identity followed by the name of Lilo's engine. Google does not endorse Lilo and could change the store so that installs or updates from Lilo stop working.
 
-[Extension compatibility](/reference/extension-compatibility) lists every API difference, the extensions tested with their results, and the details of native messaging.
+[Extension compatibility](/reference/extension-compatibility) lists every API difference.
 
 ## Load an extension you are developing
 
