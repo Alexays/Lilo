@@ -34,12 +34,6 @@ body:
     validations:
       required: true
   - type: input
-    id: webkit-version
-    attributes:
-      label: WebKit version
-      description: Filled in when the report starts from Lilo (Help > Report an Issue). Under Settings, next to the Lilo version.
-      placeholder: "WebKit 22625.1.29.11.28 (Lilo fork)"
-  - type: input
     id: macos-version
     attributes:
       label: macOS version
@@ -96,7 +90,6 @@ body:
       description: |
         In Lilo, open Help > Diagnostics and click "Copy report" (the copy button in the panel's header), then paste the report here.
         For a crash, attach the newest `Lilo-*.ips` from `~/Library/Logs/DiagnosticReports`.
-        For source builds, `make logs SINCE=15m` also dumps the recent app log to lilo-log.txt.
       render: text
     validations:
       required: false

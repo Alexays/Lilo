@@ -152,10 +152,7 @@ fn encoded(out: &mut String, text: &str) {
 /// GitHub's bug form, filled in. A `broken` page gives its origin alone: its path can be private.
 fn issue(broken: Option<&str>) -> String {
     let mut out = "https://github.com/Alexays/Lilo/issues/new?template=bug_report.yml".to_owned();
-    let mut fields = vec![
-        ("lilo-version", version().to_owned()),
-        ("webkit-version", "Stitch".to_owned()),
-    ];
+    let mut fields = vec![("lilo-version", version().to_owned())];
     if let Some((page, site)) = broken.and_then(|page| Some((page, host(page)?))) {
         let scheme = page.split("://").next().unwrap_or_default();
         fields.extend([

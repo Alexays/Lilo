@@ -27,8 +27,7 @@ jobs:
         with:
           fetch-depth: 0
       # Documentation, release notes and the website alone skip the builds, which then count as passed:
-      # release-tooling, never skipped, checks the websites. COMPATIBILITY.md is a test input; a range git cannot
-      # read (a force-push) runs everything.
+      # release-tooling, never skipped, checks the websites. A range git cannot read (a force-push) runs everything.
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -36,8 +35,7 @@ jobs:
           code=true
           if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only "$BASE" "$GITHUB_SHA")
-            printf '%s\n' "$files" | grep -qvE '^(docs/|docs-site/|\.changes/|site/)|\.md$' \
-              || printf '%s\n' "$files" | grep -qx COMPATIBILITY.md || code=false
+            printf '%s\n' "$files" | grep -qvE '^(docs/|docs-site/|\.changes/|site/)|\.md$' || code=false
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
@@ -54,7 +52,7 @@ jobs:
           cache-dependency-path: |
             site/package-lock.json
             docs-site/package-lock.json
-      # The documentation generators read the app's sources, so a Swift or UI change that breaks one fails here.
+      # The documentation generators read the app's sources, so an app or UI change that breaks one fails here.
       - run: make release-status release-test release-media-test perf-summary-test check-summary-test site-check site-test site-deploy-check docs-check docs-test docs-deploy-check
 
   ui:
@@ -129,209 +127,46 @@ jobs:
           path: lilo-ui/test-results/
           if-no-files-found: ignore
 
-  bridge:
-    name: Extension Bridge Tests
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
-          cache-dependency-path: Lilo/Extensions/bridge-src/package-lock.json
-      - run: make ext-bridge-test
-      # Untracked files count too: a new bundle never committed is out of sync as well.
-      - name: Check generated bridge bundles match bridge-src
-        run: |
-          make ext-bridge-build
-          test -z "$(git status --porcelain --untracked-files=all Lilo/Extensions)" \
-            || { git status --short Lilo/Extensions; echo "::error::Extension bridge bundles are out of sync with bridge-src: run 'make ext-bridge-build' and commit."; exit 1; }
-
   app:
-    name: App Validate + Swift Tests (macOS, ${{ matrix.shard }}/3)
+    name: App (macOS)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    # The macOS 27 image whose default Xcode is 27 (the SDK Lilo builds against); macos-26 only has Xcode 26.
+    # Stitch, the engine, is a private repository: a pull request from a fork gets no token to read it.
+    if: needs.changes.outputs.code == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    # The macOS 27 image whose default Xcode is 27, the SDK the engine builds against.
     runs-on: xcode-27
-    timeout-minutes: 60
-    # Each shard builds incrementally from the cache, then runs a third of the test classes. Shard 1 also takes the
-    # project check and SwiftLint, shard 3, the lightest, the slow tests. Three shards and the Release build stay within
-    # the free plan's five concurrent macOS jobs.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: xcodebuild -downloadComponent MetalToolchain
-      # The UI build release-build saves.
-      - name: Restore the UI build
-        id: ui-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            Lilo/Generated/ChromeUIAssets.swift
-            Lilo/Generated/NativeStrings.swift
-          key: ui-${{ hashFiles('lilo-ui/package-lock.json', 'lilo-ui/package.json', 'lilo-ui/src/**', 'lilo-ui/public/**', 'lilo-ui/index.html', 'lilo-ui/releaseNotesPlugin.ts', 'lilo-ui/svelte.config.js', 'lilo-ui/tsconfig.json', 'lilo-ui/vite.config.ts', 'release-media/catalog.ts', '.changes/v*.md', 'scripts/embed_chrome_ui.py', 'scripts/generate_native_strings.py') }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.ui-cache.outputs.cache-hit != 'true'
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
-          cache-dependency-path: lilo-ui/package-lock.json
-      - name: Build the UI
-        if: steps.ui-cache.outputs.cache-hit != 'true'
-        run: |
-          npm --prefix lilo-ui ci --ignore-scripts
-          make ui-build
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .derived.noindex/xcode/SourcePackages
-          key: spm-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - name: Check Lilo.xcodeproj matches project.yml
-        if: matrix.shard == 1
-        run: |
-          make project-sync
-          test -z "$(git status --porcelain --untracked-files=all Lilo.xcodeproj)" \
-            || { git status --short Lilo.xcodeproj; echo "::error::Lilo.xcodeproj is out of sync with project.yml: run 'make project-sync' and commit."; exit 1; }
-      # A checkout dates every file now, which would make Xcode rebuild all of a cached build: unchanged files keep the
-      # date of their content, and XCBuild ignores the new inodes.
-      - name: Date files by their content
-        run: |
-          { git ls-files -s -z
-            for f in Lilo/Generated/ChromeUIAssets.swift Lilo/Generated/NativeStrings.swift; do
-              printf '100644 %s 0\t%s\0' "$(git hash-object "$f")" "$f"
-            done; } | python3 scripts/pin_mtimes.py
-          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
-      # Debug build products of the last main build: a run rebuilds only what changed since. Saved from main only.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .derived.noindex/xcode
-            !.derived.noindex/xcode/SourcePackages
-            !.derived.noindex/xcode/Logs
-          key: deriveddata-debug-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
-          restore-keys: deriveddata-debug-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
-      # Lilo's Rust and the engine, which make core-build links: one cargo target directory per STITCH_COMMIT.
-      - name: Read the Stitch commit
-        id: stitch
-        run: echo "commit=$(sed -n 's/^STITCH_COMMIT := //p' Makefile)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/Library/Caches/lilo
-          key: lilo-core-${{ steps.stitch.outputs.commit }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: lilo-core-${{ steps.stitch.outputs.commit }}-
-      - run: make swiftlint
-        if: matrix.shard == 1
-      # swift-test builds Debug itself.
-      - run: make swift-test SWIFT_TEST_SHARD=${{ matrix.shard }}/3 RESULT_BUNDLE=build/swift-test.xcresult
-      - run: make swift-test-slow RESULT_BUNDLE=build/swift-test-slow.xcresult
-        if: matrix.shard == 3
-      # Every shard builds the same products: one saves them.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1
-        with:
-          path: |
-            .derived.noindex/xcode
-            !.derived.noindex/xcode/SourcePackages
-            !.derived.noindex/xcode/Logs
-          key: deriveddata-debug-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
-      - name: List tests that passed only on a retry
-        id: retried
-        if: always()
-        run: |
-          mkdir -p build
-          python3 scripts/retried_tests.py build/*.xcresult > build/retried.md
-          cat build/retried.md >> "$GITHUB_STEP_SUMMARY"
-          if [ -s build/retried.md ]; then echo "any=true" >> "$GITHUB_OUTPUT"; fi
-      # Also kept for a test that passed on its retry, so its first failure can be looked into.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() || steps.retried.outputs.any == 'true'
-        with:
-          name: swift-test-results-${{ matrix.shard }}
-          path: build/*.xcresult
-          if-no-files-found: ignore
-
-  # Beside the tests rather than before them: a Release-only build error still fails the run. It is release.yml's
-  # build, ad-hoc signed for want of secrets (signing compiles nothing), so a release tag finds it built. It runs on
-  # pushes to main only, which frees one of the five free macOS slots for every pull request: a Release-only break
-  # surfaces on main, after the merge.
-  release-build:
-    name: Release Build (macOS)
-    needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.code == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: xcodebuild -downloadComponent MetalToolchain
-      # Same key as release.yml's, which restores it.
-      - name: Restore the UI build
-        id: ui-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            Lilo/Generated/ChromeUIAssets.swift
-            Lilo/Generated/NativeStrings.swift
-          key: ui-${{ hashFiles('lilo-ui/package-lock.json', 'lilo-ui/package.json', 'lilo-ui/src/**', 'lilo-ui/public/**', 'lilo-ui/index.html', 'lilo-ui/releaseNotesPlugin.ts', 'lilo-ui/svelte.config.js', 'lilo-ui/tsconfig.json', 'lilo-ui/vite.config.ts', 'release-media/catalog.ts', '.changes/v*.md', 'scripts/embed_chrome_ui.py', 'scripts/generate_native_strings.py') }}
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
           cache-dependency-path: lilo-ui/package-lock.json
-      # As release.yml builds it: no install script runs.
       - name: Build the UI
-        if: steps.ui-cache.outputs.cache-hit != 'true'
         run: |
           npm --prefix lilo-ui ci --ignore-scripts
-          make ui-build
-      - name: Date files by their content
-        run: |
-          { git ls-files -s -z
-            for f in Lilo/Generated/ChromeUIAssets.swift Lilo/Generated/NativeStrings.swift; do
-              printf '100644 %s 0\t%s\0' "$(git hash-object "$f")" "$f"
-            done; } | python3 scripts/pin_mtimes.py
-          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .derived.noindex/build-app
-            !.derived.noindex/build-app/Logs
-          key: deriveddata-release-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
-          restore-keys: deriveddata-release-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
-      # Lilo's Rust and the engine, which make core-build links: one cargo target directory per STITCH_COMMIT.
+          make build/chrome-ui/index.html
       - name: Read the Stitch commit
         id: stitch
         run: echo "commit=$(sed -n 's/^STITCH_COMMIT := //p' Makefile)" >> "$GITHUB_OUTPUT"
+      # One cargo target directory per STITCH_COMMIT.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/lilo
           key: lilo-core-${{ steps.stitch.outputs.commit }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: lilo-core-${{ steps.stitch.outputs.commit }}-
-      - run: make release-archive
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          path: |
-            .derived.noindex/build-app
-            !.derived.noindex/build-app/Logs
-          key: deriveddata-release-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
-      # Launches of the app just built, kept per merged commit. They drift with the runner, so they never fail the run.
-      # Re-signed without the hardened runtime, whose library validation rejects the ad-hoc signed Sparkle.framework.
-      - name: Run startup benchmark
-        if: github.event_name == 'push'
-        continue-on-error: true
-        shell: bash
+      # The only step that reads Stitch, as in release.yml: the token stays in its environment.
+      - name: Download the engine
+        env:
+          GH_TOKEN: ${{ secrets.STITCH_TOKEN }}
+          CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.STITCH_TOKEN }}@github.com/Alexays/Stitch.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/Alexays/Stitch
         run: |
-          codesign --force --deep --sign - --preserve-metadata=entitlements build/release/export/Lilo.app
-          mkdir -p build/startup-bench
-          make startup-bench RUNS=5 TABS=10 OUT=build/startup-bench APP=build/release/export/Lilo.app | tee build/startup-bench/summary.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && always()
-        with:
-          name: startup-bench-${{ github.sha }}
-          path: build/startup-bench/
-          if-no-files-found: ignore
+          cargo fetch --locked
+          make stitch-archives
+      # Without the browser journey, which needs a graphical session: make core-test runs it.
+      - run: make core-test-headless

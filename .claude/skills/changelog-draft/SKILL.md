@@ -5,14 +5,14 @@ description: Draft a Lilo release's changelog entry (website story, What's New h
 
 # Draft a changelog entry
 
-You write the changelog of Lilo, a native macOS web browser built on WebKit. Readers are people who use Lilo every day, not developers of it. `make changelog-draft` checks your draft and writes every file from it; you never edit the story, the catalogs or `releaseHighlights.json` by hand.
+You write the changelog of Lilo, a native macOS web browser. Readers are people who use Lilo every day, not developers of it. `make changelog-draft` checks your draft and writes every file from it; you never edit the story, the catalogs or `releaseHighlights.json` by hand.
 
 ## Steps
 
 1. Run `make changelog-context`, with `RELEASE=x.y.z` for a published release (pending notes otherwise). It prints the numbered notes, the three latest entries as examples, the commits, the interface diff and the locales to translate into. Stop if it says the release already has an entry or has only fixes.
 2. Write the draft to `build/changelog/<version>.json` in the shape below.
 3. Run `make changelog-draft DRAFT=build/changelog/<version>.json`, with the same `RELEASE`. When it refuses the draft, fix the draft and run it again: nothing is written until every check passes.
-4. Show the person the English and French story and wait for their review. Commit, push or open a pull request only when they ask. On a `changelog/<version>` branch, the **Changelog media** workflow films the highlights; locally, `make changelog-media RELEASE=x.y.z` does.
+4. Show the person the English and French story and wait for their review. Commit, push or open a pull request only when they ask. `make changelog-media RELEASE=x.y.z` renders the plans whose shots were captured (release-media/README.md).
 
 ## Content
 

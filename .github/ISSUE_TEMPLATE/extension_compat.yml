@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Lilo runs Chrome MV3 extensions on WebKit and documents every known difference from Chrome in [COMPATIBILITY.md](https://github.com/Alexays/Lilo/blob/main/COMPATIBILITY.md). Check it first: an API listed as missing there is a feature request, not a bug.
+        Lilo runs Chrome extensions and documents every known difference from Chrome in [COMPATIBILITY.md](https://github.com/Alexays/Lilo/blob/main/COMPATIBILITY.md). Check it first: an API listed as missing there is a feature request, not a bug.
   - type: input
     id: extension
     attributes:
