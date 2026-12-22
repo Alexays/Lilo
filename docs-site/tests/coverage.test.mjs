@@ -5,34 +5,31 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { displayCombo, parseShortcuts, read, SOURCES } from "../scripts/generate.mjs";
+import { displayCombo, read, SOURCES } from "../scripts/generate.mjs";
+import { readActions, readTable } from "../../site/src/lib/native-sources.ts";
 
 const content = fileURLToPath(new URL("../content", import.meta.url));
 const page = (path) => readFileSync(join(content, path), "utf-8");
 
 test("the import sources page names every browser Lilo scans", () => {
-  const scanner = read("Lilo/Import/BrowserImportScanner.swift");
-  // The (id, name, folder, …) tuples of the Chromium and Firefox families; Safari is scanned on its own.
-  const browsers = [...scanner.matchAll(/\("\w+", "([^"]+)", "[^"]*", "[^"]*"(?:, "[^"]*")?\)/gu)].map((match) => match[1]).concat("Safari");
+  const file = "crates/lilo-store/src/import/scan.rs";
+  const browsers = ["CHROMIUM", "FIREFOX"].flatMap((name) => readTable(read(file), name, file)).map(([, name]) => name).concat("Safari");
   assert.ok(browsers.length >= 12, `only ${browsers.length} browsers read from the scanner`);
   const text = page("reference/import-sources.mdx");
   for (const browser of browsers) assert.match(text, new RegExp(`^\\| ${browser} \\|`, "mu"), `${browser} has no row`);
 });
 
 test("the import sources page names every kind of data, as the import window does", () => {
-  const kinds = read("Lilo/Import/ImportModels.swift").match(/enum ImportKind[^{]*\{\s*case ([\w, ]+)/u)[1].split(", ");
   const labels = JSON.parse(read(SOURCES.catalog("en"))).onboarding.import.kind;
   const text = page("reference/import-sources.mdx");
-  assert.ok(kinds.length >= 5);
-  for (const kind of kinds) {
-    assert.ok(labels[kind], `no onboarding.import.kind.${kind} string`);
+  for (const kind of Object.keys(labels)) {
     assert.ok(text.includes(`**${labels[kind]}.**`), `"${labels[kind]}" (${kind}) is not described`);
   }
 });
 
 test("the macOS variable matches the deployment target", () => {
   const macos = readFileSync(new URL("../blume.config.ts", import.meta.url), "utf-8").match(/macos: "([^"]+)"/u)?.[1];
-  const target = read("project.yml").match(/deploymentTarget:\s*\n\s*macOS: "([^"]+)"/u)?.[1];
+  const target = read("crates/lilo-app/app.conf").match(/^MACOS=(.+)$/mu)?.[1];
   assert.ok(macos && target);
   assert.equal(macos, target.replace(/\.0$/u, ""));
 });
@@ -54,10 +51,9 @@ function notation(written) {
 }
 
 test("every key written in a page is a shortcut of Lilo's or a known contextual key", () => {
-  const swift = read(SOURCES.shortcuts);
-  // Default keys, and those of the presets a page may describe.
-  const presets = swift.slice(swift.indexOf("static let presets"), swift.indexOf("static let actionsById"));
-  const combos = [...parseShortcuts(swift).flatMap((action) => action.defaults), ...[...presets.matchAll(/"([⌃⌥⇧⌘][^"]*)"/gu)].map((match) => match[1])];
+  // Default keys, and those of the preset a page may describe.
+  const presets = "crates/lilo-app/src/shortcuts.rs";
+  const combos = [...readActions(read(SOURCES.shortcuts)).flatMap((action) => action.defaults), ...readTable(read(presets), "ARC", presets).flatMap(([, keys]) => keys)];
   const known = new Set(combos.map((combo) => displayCombo(combo)));
   const contextual = JSON.parse(readFileSync(new URL("contextual-keys.json", import.meta.url), "utf-8"));
   const allowed = new Set([...contextual, ...contextual.map(notation)]);

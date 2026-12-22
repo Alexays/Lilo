@@ -6,7 +6,7 @@ These rules apply to `docs-site/`, the user documentation at docs.getlilo.app, a
 
 - Pages are Markdown or MDX under `content/`, English at the root and French in `content/fr/` with the same tree. Organize by what the reader is trying to do: `start/` (tutorials), `guides/` (how-to), `reference/`, `about/` (explanation).
 - Every page has a `title` and a `description` of 110 to 160 characters. A page's URL comes from its file name, and its place in the sidebar from `sidebar.order`; folder titles and order live in each folder's `meta.ts`. URLs are stable: never rename or move a page without the owner's agreement.
-- Every statement is true of the current app and found in its source: shortcuts in `Lilo/App/KeyboardShortcuts.swift`, menu and setting names as `lilo-ui/src/lib/i18n/locales/en.json` and `fr.json` spell them, terms as the glossary in [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#glossary) defines them.
+- Every statement is true of the current app and found in its source: shortcuts in `crates/lilo-app/src/menus.rs`, menu and setting names as `lilo-ui/src/lib/i18n/locales/en.json` and `fr.json` spell them, terms as the glossary in [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#glossary) defines them.
 - Link other pages root-relative in their English form (`/guides/split-view`); Blume moves them into the reader's locale. URLs have no trailing slash.
 - Use Blume's built-in components with no imports; add no custom components or layout overrides.
 - No real user data in text or examples: `example.com` hosts and made-up names. No screenshots.

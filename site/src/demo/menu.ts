@@ -167,13 +167,14 @@ const live = (
   emptyLabel: empty,
 });
 
-// Order, labels, groups and default keys mirror App/MainMenu.swift and KeyboardShortcuts.swift.
+// Order, labels, groups and default keys mirror crates/lilo-app/src/menus.rs.
 export const demoMenus: DemoMenuItem[] = [
   submenu("Lilo", [
     mac("About Lilo"),
     mac("Check for Updates…"),
     separator,
     command("Settings…", "settings", "app.settings", "⌘,"),
+    separator,
     submenu("Extensions", [
       { dynamic: "extensions", label: "Extensions" },
       mac("Add Extension…"),
@@ -181,7 +182,6 @@ export const demoMenus: DemoMenuItem[] = [
       command("Manage Extensions", "extensions"),
       mac("Check for Extension Updates"),
     ]),
-    separator,
     mac("Services"),
     separator,
     mac("Hide Lilo", "app.hide", "⌘H"),
@@ -275,16 +275,13 @@ export const demoMenus: DemoMenuItem[] = [
       ),
     ]),
     submenu("Spelling and Grammar", [
-      { ...mac("Show Spelling and Grammar"), keys: "⌘:" },
+      mac("Show Spelling and Grammar", "spelling.show", "⌘:"),
       mac("Check Document Now", "spelling.check", "⌘;"),
       separator,
       mac("Check Spelling While Typing"),
-      mac("Check Grammar With Spelling"),
       mac("Correct Spelling Automatically"),
     ]),
     submenu("Substitutions", [
-      mac("Show Substitutions"),
-      separator,
       mac("Smart Quotes"),
       mac("Smart Dashes"),
       mac("Text Replacement"),
@@ -319,7 +316,6 @@ export const demoMenus: DemoMenuItem[] = [
     separator,
     mac("Show Reader", "page.reader"),
     mac("Translate Page", "page.translate"),
-    separator,
     mac("Show Changes", "terminal.showChanges", "⌃⌘G"),
   ]),
   submenu("History", [
@@ -364,6 +360,8 @@ export const demoMenus: DemoMenuItem[] = [
     ),
     separator,
     command("Duplicate Tab", "duplicate", "tab.duplicate"),
+    command("Mute Tab", "mute", "tab.mute", "⇧⌘M"),
+    mac("Keep Awake Until Done"),
     command("Pin Tab", "pin", "tab.pin"),
     command("Bookmark This Page", "bookmark", "tab.bookmark"),
     live("Move to Folder", "folders", "No Folders"),
@@ -381,9 +379,6 @@ export const demoMenus: DemoMenuItem[] = [
       command("Bottom", "movePaneDown", "split.movePaneDown"),
     ]),
     separator,
-    command("Mute Tab", "mute", "tab.mute", "⇧⌘M"),
-    mac("Keep Awake Until Done"),
-    separator,
     command("Clear Unpinned Tabs", "clearUnpinned", "tab.clearUnpinned", "⇧⌘K"),
   ]),
   submenu("Develop", [
@@ -396,11 +391,10 @@ export const demoMenus: DemoMenuItem[] = [
     mac("Enter Responsive Design Mode", "devtools.responsiveDesign", "⌥⌘R"),
     separator,
     mac("Toggle Page Profiling"),
-    mac("Process Manager", "app.processManager"),
     separator,
-    mac("Load Unpacked Extension…"),
-    { ...separator, developerOnly: true },
+    { ...mac("Process Manager", "app.processManager"), developerOnly: true },
     { ...command("Design System", "designSystem"), developerOnly: true },
+    mac("Load Unpacked Extension…"),
   ]),
   submenu("Window", [
     command("Minimize", "minimize", "window.minimize", "⌘M"),
@@ -415,11 +409,6 @@ export const demoMenus: DemoMenuItem[] = [
     live("Terminals", "terminals", "No Terminals"),
     separator,
     command("Downloads", "downloads", "downloads.show", "⌥⌘L"),
-    submenu("Recent Downloads", [
-      { label: "No Downloads" },
-      separator,
-      mac("Show Downloads Folder"),
-    ]),
     separator,
     mac("Bring All to Front"),
   ]),

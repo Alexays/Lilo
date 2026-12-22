@@ -352,8 +352,8 @@ class SiteTests(unittest.TestCase):
         app = next(node for node in parsed if node.attrs.get("id") == "app")
         assets = json.loads(app.attrs["data-assets"])
         root = Path(__file__).resolve().parents[2]
-        source = (root / "Lilo/App/AppIconPreference.swift").read_text()
-        variants = re.search(r"static let variants = \[(.*?)\]", source).group(1)
+        source = (root / "crates/lilo-app/src/icons.rs").read_text()
+        variants = re.search(r"const VARIANTS: \[&str; \d+\] = \[(.*?)\]", source, re.S).group(1)
         self.assertEqual([icon["id"] for icon in assets["appIcons"]], re.findall(r'"([a-z]+)"', variants))
         for url in [icon["dataURL"] for icon in assets["appIcons"]] + list(assets["images"].values()):
             with self.subTest(url=url):

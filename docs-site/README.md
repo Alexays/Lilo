@@ -49,14 +49,14 @@ The site is the `lilo-docs` Worker on `docs.getlilo.app` (`wrangler.toml`), depl
 `make docs-deploy-check` runs the same build and a `wrangler deploy --dry-run` locally; it needs no Cloudflare account. The watch paths are the files the build reads, written as Cloudflare documents them (a file path, or a `*` at the start or end of a rule):
 
 - `docs-site/*`
-- `Lilo/App/KeyboardShortcuts.swift`
-- `Lilo/Agent/*`
-- `Lilo/Import/BrowserImportScanner.swift`
+- `site/src/lib/native-sources.ts`
+- `crates/lilo-app/src/menus.rs`
+- `crates/lilo-core/src/agents/*`
 - `lilo-ui/src/components/settings/settingsPanelModel.ts`
 - `lilo-ui/src/lib/i18n/locales/en.json`
 - `lilo-ui/src/lib/i18n/locales/fr.json`
 - `COMPATIBILITY.md`
-- `Xcode/Configs/Base.xcconfig`
+- `crates/lilo-app/app.conf`
 - `Makefile`
 
 ## Known limits

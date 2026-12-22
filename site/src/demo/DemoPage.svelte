@@ -69,7 +69,7 @@ let query = $state("");
 let day = $state(0);
 let playing = $state(false);
 let track = $state(0);
-const files = new Set([".changes", ".github", "Lilo", "LiloMCP", "LiloTests", "docs", "lilo-ui", "site", "README.md"]);
+const files = new Set([".changes", ".github", "crates", "docs", "lilo-ui", "site", "README.md"]);
 const repoBase = "https://github.com/Alexays/Lilo";
 
 const repoSection = $derived.by(() => {

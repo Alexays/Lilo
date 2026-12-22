@@ -14,62 +14,33 @@ import type {
   DemoMenuItem,
   DemoMenuState,
 } from "../../src/demo/menu.ts";
+import { readActions, readMenus } from "../../src/lib/native-sources.ts";
+import type { NativeMenuEntry } from "../../src/lib/native-sources.ts";
 
 const items = (entries: DemoMenuEntry[]): DemoMenuItem[] =>
   entries.flatMap((entry) =>
     "separator" in entry ? [] : [entry, ...items(entry.children ?? [])]
   );
 
+const nativeMenus = readFileSync(
+  new URL("../../../crates/lilo-app/src/menus.rs", import.meta.url),
+  "utf-8"
+);
+
+/** Titles the app gives as a menu opens, in place of those Settings lists. */
+const shownTitles = new Map([
+  ["Capture Full Page", "Full Page"],
+  ["Capture Selected Area", "Selected Area"],
+  ["Capture Visible Area", "Visible Area"],
+  ["Move Pane Down", "Bottom"],
+  ["Move Pane Left", "Left"],
+  ["Move Pane Right", "Right"],
+  ["Move Pane Up", "Top"],
+  ["Toggle Sidebar", "Hide Sidebar"],
+  ["Toggle Toolbar", "Hide Toolbar"],
+]);
+
 test("the demo keeps every native application menu in its native order and groups", () => {
-  const [source] = readFileSync(
-    new URL("../../../Lilo/App/MainMenu.swift", import.meta.url),
-    "utf-8"
-  ).split("NSApp.mainMenu = mainMenu");
-
-  const paths = new Map([["mainMenu", ""]]);
-  const expected = new Map<string, string[]>([["", []]]);
-
-  for (const line of source.split("\n")) {
-    const submenu =
-      /submenu\("(?<label>[^"]+)"(?:\.localized)?, in: (?<parent>\w+)/u.exec(
-        line
-      );
-
-    if (submenu) {
-      assert.ok(submenu.groups);
-      const { label, parent } = submenu.groups;
-      const parentPath = paths.get(parent);
-      assert.ok(parentPath !== undefined);
-      const parentItems = expected.get(parentPath);
-      assert.ok(parentItems);
-      parentItems.push(label);
-      const path = `${parentPath}/${label}`;
-
-      const variable = /let (?<variable>\w+) = submenu/u.exec(line)?.groups
-        ?.variable;
-
-      if (variable) {
-        paths.set(variable, path);
-        expected.set(path, []);
-      }
-    }
-
-    const row = /(?<variable>\w+)\.add\("(?<label>[^"]+)"/u.exec(line);
-
-    const separator =
-      /(?<variable>\w+)\.addItem\((?:\.separator\(\)|separator)\)/u.exec(line);
-
-    const variable = row?.groups?.variable ?? separator?.groups?.variable;
-
-    if (variable) {
-      const path = paths.get(variable);
-      assert.ok(path !== undefined);
-      const menuItems = expected.get(path);
-      assert.ok(menuItems);
-      menuItems.push(row?.groups?.label ?? "|");
-    }
-  }
-
   const actual = new Map<string, string[]>();
 
   const collect = (entries: DemoMenuEntry[], path = "") => {
@@ -78,7 +49,7 @@ test("the demo keeps every native application menu in its native order and group
     for (const entry of entries) {
       if ("separator" in entry) {
         labels.push("|");
-      } else if (entry.dynamic !== "spaces") {
+      } else {
         labels.push(entry.label);
 
         if (entry.children) {
@@ -92,11 +63,38 @@ test("the demo keeps every native application menu in its native order and group
 
   collect(demoMenus);
 
-  for (const [path, labels] of expected) {
-    if (labels.length) {
-      assert.deepEqual(actual.get(path), labels, path || "Menu bar");
+  // The spaces themselves come between the menu's two parts.
+  actual.set(
+    "/Spaces",
+    (actual.get("/Spaces") ?? []).filter(
+      (label) => label !== "|" && label !== "Spaces"
+    )
+  );
+
+  const check = (entries: NativeMenuEntry[], path = "") => {
+    const labels: string[] = [];
+
+    for (const entry of entries) {
+      if ("separator" in entry) {
+        labels.push("|");
+      } else if (!entry.hidden && entry.title !== "Space %d") {
+        const title = (shownTitles.get(entry.title) ?? entry.title).replace(
+          "%d",
+          String(entry.ordinal)
+        );
+
+        labels.push(title);
+
+        if (entry.children?.length) {
+          check(entry.children, `${path}/${title}`);
+        }
+      }
     }
-  }
+
+    assert.deepEqual(actual.get(path), labels, path || "Menu bar");
+  };
+
+  check(readMenus(nativeMenus));
 });
 
 test("menu labels use the native English and French translations", () => {
@@ -127,32 +125,19 @@ test("menu labels use the native English and French translations", () => {
 });
 
 test("menu shortcut hints use Lilo defaults rather than the Arc preset", () => {
-  const [source] = readFileSync(
-    new URL("../../../Lilo/App/KeyboardShortcuts.swift", import.meta.url),
-    "utf-8"
-  ).split("static let presets:");
-
-  const native = Object.fromEntries(
-    [
-      ...source.matchAll(/Action\("(?<id>[^"]+)",[^\n]+?\["(?<combo>[^"]+)"/gu),
-    ].map((match) => {
-      assert.ok(match.groups);
-      const { id, combo } = match.groups;
-
-      return [
-        id,
-        combo
-          .replace(/right$/u, "→")
-          .replace(/left$/u, "←")
-          .replace(/delete$/u, "⌫")
-          .toUpperCase(),
-      ];
-    })
+  const native = new Map(
+    readActions(nativeMenus).map(({ defaults, id }) => [
+      id,
+      defaults[0]
+        ?.replace(/right$/u, "→")
+        .replace(/left$/u, "←")
+        .replace(/delete$/u, "⌫")
+        .toUpperCase(),
+    ])
   );
 
   for (const [id, keys] of Object.entries(defaultMenuShortcutKeys)) {
-    const ordinal = /^tab\.select(?<ordinal>\d)$/u.exec(id)?.groups?.ordinal;
-    assert.equal(keys, ordinal ? `⌘${ordinal}` : native[id], id);
+    assert.equal(keys, native.get(id), id);
   }
 
   assert.equal(defaultMenuShortcutKeys["sidebar.toggle"], "⇧⌘S");
