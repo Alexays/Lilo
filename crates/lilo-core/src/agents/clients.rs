@@ -41,6 +41,8 @@ enum Config {
 #[derive(Debug)]
 pub struct Harness {
     pub id: &'static str,
+    /// The identifier of its application.
+    pub app: Option<&'static str>,
     config: Config,
     /// Its command-line tool, looked up in `~/.local/bin`, `extra` and the Homebrew prefixes.
     binary: Option<&'static str>,
@@ -58,6 +60,7 @@ pub struct Harness {
 pub static ALL: [Harness; 8] = [
     Harness {
         id: "claudeCode",
+        app: None,
         config: Config::Cli(".claude.json"),
         binary: Some("claude"),
         extra: &[".claude/local/claude"],
@@ -68,6 +71,7 @@ pub static ALL: [Harness; 8] = [
     },
     Harness {
         id: "claudeDesktop",
+        app: Some("com.anthropic.claudefordesktop"),
         config: Config::Json(
             "Library/Application Support/Claude/claude_desktop_config.json",
             "mcpServers",
@@ -82,6 +86,7 @@ pub static ALL: [Harness; 8] = [
     },
     Harness {
         id: "codex",
+        app: Some("com.openai.codex"),
         config: Config::Toml(".codex/config.toml"),
         binary: Some("codex"),
         extra: &[],
@@ -92,6 +97,7 @@ pub static ALL: [Harness; 8] = [
     },
     Harness {
         id: "cursor",
+        app: Some("com.todesktop.230313mzl4w4u92"),
         config: Config::Json(".cursor/mcp.json", "mcpServers", Entry::Command),
         binary: None,
         extra: &[],
@@ -102,6 +108,7 @@ pub static ALL: [Harness; 8] = [
     },
     Harness {
         id: "zed",
+        app: Some("dev.zed.Zed"),
         config: Config::Json(
             ".config/zed/settings.json",
             "context_servers",
@@ -116,6 +123,7 @@ pub static ALL: [Harness; 8] = [
     },
     Harness {
         id: "vscode",
+        app: Some("com.microsoft.VSCode"),
         config: Config::Json(".copilot/mcp-config.json", "mcpServers", Entry::Stdio),
         binary: Some("code"),
         extra: &[],
@@ -126,6 +134,7 @@ pub static ALL: [Harness; 8] = [
     },
     Harness {
         id: "opencode",
+        app: None,
         config: Config::Json(".config/opencode/opencode.json", "mcp", Entry::Local),
         binary: Some("opencode"),
         extra: &[".opencode/bin/opencode"],
@@ -136,6 +145,7 @@ pub static ALL: [Harness; 8] = [
     },
     Harness {
         id: "gemini",
+        app: None,
         config: Config::Json(".gemini/settings.json", "mcpServers", Entry::Command),
         binary: Some("gemini"),
         extra: &[],
@@ -189,6 +199,10 @@ pub struct Preview {
 
 /// An app that is here or names Lilo.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact of the client's file"
+)]
 pub struct Known {
     pub harness: &'static Harness,
     pub configured: bool,
@@ -196,6 +210,8 @@ pub struct Known {
     pub stale: bool,
     /// Lilo cannot write its file.
     pub copy_only: bool,
+    /// Its command-line tool is here.
+    pub tool: bool,
 }
 
 /// The home whose files are edited, the server they start and its name there.
@@ -383,8 +399,8 @@ impl Registry {
     /// The apps that are here or name Lilo.
     pub fn known(&self) -> Vec<Known> {
         let known = |harness: &'static Harness| {
-            let configured = self.configured(harness);
-            if !configured && !self.installed(harness) {
+            let (configured, installed) = (self.configured(harness), self.installed(harness));
+            if !configured && !installed {
                 return None;
             }
             let server = self.server(harness);
@@ -393,6 +409,7 @@ impl Registry {
                 configured,
                 stale: server.is_some_and(|command| command != self.helper),
                 copy_only: !configured && self.preview(harness, false).blocked.is_some(),
+                tool: installed && harness.binary.is_some(),
             })
         };
         ALL.iter().filter_map(known).collect()
