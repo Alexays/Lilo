@@ -931,6 +931,9 @@ What remains is the system's work. Lilo needs from Stitch, in this order:
 - relaunch(): starts the installed app once this process has ended, so that Lilo.lock is free. Lilo calls it after its usual shutdown.
 Lilo then checks once at launch and at most once an hour while it is in use, with no timer at idle, downloads into the data folder, and installs at quit or when asked.
 
+One arm64 build, ad hoc: Lilo Rust Nightly.app 205 MB, its DMG 94.2 MB, 21 minutes with three jobs on a busy Mac, 1.7 GB of cargo output. The engine is there twice, in Lilo (100 MB) and stitch-helper (76 MB). The released 0.21.0, universal and on the system's WebKit, is 58 MB, its DMG 35.6 MB.
+Checked: the shipped interface and helpers under the hardened runtime, offscreen, driven by the measure example placed in a copy of the bundle. An appcast made by app-rs-appcast with a throwaway key, and the published one, verify with openssl over the bytes update.rs reads.
+Not checked: lilo-app's own program from the bundle, its launch time, a Swift Lilo updating to this app, app-rs-release, the Lilo.app variant of the release build.
 Links and files opened from other apps are not handled yet: Info.plist declares them, WindowApp::on_open_urls is not wired.
 
 ## Sleep, archive and media
