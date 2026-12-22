@@ -78,6 +78,7 @@ impl Menu {
             self.0.push(MenuItem::Submenu {
                 title: say(title),
                 role: SubmenuRole::Plain,
+                icon: None,
                 items,
             });
         }

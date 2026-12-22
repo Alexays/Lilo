@@ -145,6 +145,9 @@ impl App {
                     enabled: true,
                     checked: false,
                     hidden: true,
+                    icon: None,
+                    tooltip: None,
+                    alternate: false,
                 });
             }
         }

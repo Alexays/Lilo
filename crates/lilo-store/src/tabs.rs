@@ -1851,7 +1851,9 @@ impl Tabs {
             home.then_some(id)
         };
         let ids: Vec<Id> = self.nodes.iter().filter_map(saved).collect();
-        ids.iter().for_each(|&id| self.restore_home(id));
+        for &id in &ids {
+            self.restore_home(id);
+        }
         ids
     }
 

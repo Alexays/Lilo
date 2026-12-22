@@ -80,6 +80,7 @@ fn entries(menus: &Items, profile: u64, extension: &str, parent: Option<&str>) -
             out.push(MenuItem::Submenu {
                 title: text("title").to_owned(),
                 role: SubmenuRole::Plain,
+                icon: None,
                 items: under,
             });
             continue;
@@ -138,6 +139,7 @@ impl Host {
                 menu.push(MenuItem::Submenu {
                     title: addon.name().to_owned(),
                     role: SubmenuRole::Plain,
+                    icon: None,
                     items: own,
                 });
             }

@@ -27,7 +27,7 @@ const TITLE: usize = 60;
 #[derive(Default)]
 pub(super) struct Recent(RefCell<Vec<(Id, i64)>>);
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     since.map_or(0, |since| {
         i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
@@ -114,6 +114,9 @@ fn placeholder(title: &str) -> MenuItem {
         enabled: false,
         checked: false,
         hidden: false,
+        icon: None,
+        tooltip: None,
+        alternate: false,
     }
 }
 
