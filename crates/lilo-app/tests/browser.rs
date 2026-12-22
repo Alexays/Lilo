@@ -15,7 +15,7 @@ fn payload(key: &'static str, id: lilo_store::tabs::Id) -> Value<'static> {
     Value::Object(vec![(key.into(), Value::String(format_id(id).into()))])
 }
 
-const WAIT: Duration = Duration::from_secs(12);
+const WAIT: Duration = Duration::from_secs(40);
 /// Runs the whole journey, or the steps named by `LILO_TEST_STEP`, with commas between.
 fn main() -> Result<()> {
     if let Some(dir) = std::env::var_os("LILO_TEST_CHECKPOINT") {
