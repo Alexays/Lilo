@@ -919,22 +919,18 @@ Not checked on screen: the menus as macOS draws them, recording a shortcut, the 
 
 ## Packaging and updates
 
-docs/RELEASING.md lists the Makefile targets. package.rs finds what ships with Lilo: ../Resources beside the program when it holds package.json, else build/ in the source tree. Nothing else in Lilo knows it is packaged. A file another lane needs at run time (the shell integration, the DevTools front end) goes to Resources in scripts/package-app-rs.sh and is read from Package::resources.
+docs/RELEASING.md lists the Makefile targets. package.rs finds what ships with Lilo: ../Resources beside the program when it holds package.json, else the source tree. Nothing else in Lilo knows it is packaged. A folder needed at run time (the interface, the DevTools front end, the shell integration) is copied by scripts/package-app-rs.sh and found by Package::resource.
 lilo-helpers holds no code: a program of a git dependency is built only when a workspace member depends on it. It is not a default member, so checks skip it. app-rs-deps could build the debug helpers the same way and drop its own 7 GB target directory.
 lilo_core::update is the engine of the updater. Installed::check verifies the feed, reads the newest release this system runs, and Installed::accepts verifies the download. The format is Sparkle's: the last comment of the feed signs what precedes it, and each enclosure carries the signature of its file. A build without a feed, the Nightly, has no Installed. Deltas are ignored: they patch with Sparkle's own format.
 
-ProfileHandle::fetch gets the feed and the image, whose length the feed gives as its limit.
-What remains is the system's work. Lilo needs from Stitch, in this order:
-- verify_ed25519(key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool, from the aws-lc-rs it already links.
-- system_version() -> String, as in 26.1.
-- install_update(archive: &Path, done): opens the image without showing it, copies the app beside the running one, checks its code signature is valid and of the same team and identifier, then exchanges the two in one step (renamex_np with RENAME_SWAP on macOS). It asks for an administrator when the folder is not writable, and refuses a read-only or translocated app. On failure the running app is untouched.
-- relaunch(): starts the installed app once this process has ended, so that Lilo.lock is free. Lilo calls it after its usual shutdown.
-Lilo then checks once at launch and at most once an hour while it is in use, with no timer at idle, downloads into the data folder, and installs at quit or when asked.
+updates.rs in lilo-app has one state: idle, looking, ready, installing. It looks at launch, then as a window takes the focus an hour or more after the last look, or when asked. No timer runs. A look fetches the feed, then the image into Update.dmg in the data folder, verified in memory before it is written and again when a later run finds it. An error is told only to who asked.
+Ready shows the card, also in windows opened later. Dismissed, the update still installs as Lilo quits: the installation starts with the shutdown and the process waits for it, one minute at most. Stitch's Updater exchanges the two apps in one step, after it checked the signature, team and identifier.
+`make app-rs-update-test` runs all of it on ad hoc apps in a temporary folder, with a loopback feed and a throwaway key.
+Limits: the image is in memory while it downloads (94 MB). The choice of automatic updates made in the Swift app is in its own defaults and is not read: they start on. A Lilo left open with an update ready does not look for a newer one. An update that cannot be installed, as for a user who may not write in /Applications, stays ready.
 
 One arm64 build, ad hoc: Lilo Rust Nightly.app 205 MB, its DMG 94.2 MB, 21 minutes with three jobs on a busy Mac, 1.7 GB of cargo output. The engine is there twice, in Lilo (100 MB) and stitch-helper (76 MB). The released 0.21.0, universal and on the system's WebKit, is 58 MB, its DMG 35.6 MB.
 Checked: the shipped interface and helpers under the hardened runtime, offscreen, driven by the measure example placed in a copy of the bundle. An appcast made by app-rs-appcast with a throwaway key, and the published one, verify with openssl over the bytes update.rs reads.
-Not checked: lilo-app's own program from the bundle, its launch time, a Swift Lilo updating to this app, app-rs-release, the Lilo.app variant of the release build.
-Links and files opened from other apps are not handled yet: Info.plist declares them, WindowApp::on_open_urls is not wired.
+Not checked: lilo-app's own program from the bundle, its launch time, a Swift Lilo updating to this app, an update signed by a team, app-rs-release, the Lilo.app variant of the release build.
 
 ## Sleep, archive and media
 
@@ -968,7 +964,7 @@ tools.rs holds the tools on the shown page, tools/ one file each. Stitch answers
 A capture is copied at once and kept in memory until its card or the editor lets go. It travels to the interface as a PNG data URL, and an edited one comes back the same way, so messages of the editor may reach 256 MiB, the others 1 MiB. A crop is flattened by the interface. Previews are full-size PNGs, the next cost here: a scaled JPEG snapshot from Stitch would cut it. A captured area or full page leaves out cross-site frames.
 The reader runs the Swift app's scripts in the page's isolated world. A page without an article does nothing.
 View Page Source fills a blank tab by script, so it is blank after a relaunch. The QR code opens in Quick Look from a temporary file.
-DevTools is Chromium's front end from Vendor/devtools-frontend (make devtools-frontend), served to a private profile in a window of its own, never docked. Without that folder the commands say so.
+DevTools is Chromium's front end from Vendor/devtools-frontend (make devtools-frontend), shipped in the package, served to a private profile in a window of its own, never docked. Without that folder the commands say so.
 Responsive Design Mode clips a device larger than the room, it does not scale it. A split has none.
 A page's window opens as a tab beside its opener. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
 The desktop picture is read again when the window takes the focus: nothing tells that it changes.

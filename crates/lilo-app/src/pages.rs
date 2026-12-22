@@ -186,7 +186,7 @@ impl Host {
         let state = self.page().view().map(ViewHandle::state).transpose()?;
         let profile = self.profile();
         let url = report(
-            &self.app.package.version,
+            super::onboarding::version(),
             state.as_ref().map_or("", |state| state.url()),
             &profile.addons.borrow().names(),
         );
