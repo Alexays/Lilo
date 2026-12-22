@@ -1,4 +1,5 @@
-//! Stands for the system around Lilo for the whole journey: it keeps what Lilo hands over and answers what it asks.
+//! Stands for the system and the web around Lilo for the whole journey: it keeps what Lilo hands over, answers what it
+//! asks, and sends Lilo's own requests to a loopback server.
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use crate::restore::probe;
 use lilo_core::{
@@ -6,32 +7,52 @@ use lilo_core::{
     outside::{self, Outside, Store},
 };
 use std::{
+    borrow::Cow,
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Mutex,
     time::Duration,
 };
 use stitch_sdk::{
-    Context, ScriptedPage,
+    Context, ScriptedPage, ViewHandle,
     app::UiPageHandle,
-    window::{FileDialogOptions, KeyEvent, SearchItem, Shortcut, Window},
+    window::{
+        DrawnCursor, FileDialogOptions, KeyEvent, MenuAction, MenuItem, NotificationButton, Rect,
+        SearchItem, Shortcut, Window,
+    },
 };
 
 type Done = Box<dyn FnOnce(bool)>;
+/// The call, what it names and its bytes.
+pub type Did = (&'static str, String, Vec<u8>);
+/// The page of a cursor, and where it is unless it goes.
+pub type Drawn = (ViewHandle, Option<(f64, f64)>);
 
 /// The secrets, by service and account.
 static SECRETS: Mutex<BTreeMap<(String, String), Vec<u8>>> = Mutex::new(BTreeMap::new());
 /// How many times a secret was read.
 static READS: Mutex<u32> = Mutex::new(0);
 
+thread_local! {
+    static AROUND: Rc<Around> = Rc::default();
+}
+
 #[derive(Default)]
 pub struct Around {
-    did: RefCell<Vec<(&'static str, String)>>,
-    /// What the user answers to the next question.
-    says: Cell<Option<bool>>,
-    folders: RefCell<VecDeque<PathBuf>>,
+    pub did: RefCell<Vec<Did>>,
+    /// The title and text of each notification.
+    pub notified: RefCell<Vec<(String, String)>>,
+    /// What Spotlight is told.
+    pub indexed: RefCell<Vec<String>>,
+    pub cursors: RefCell<Vec<Drawn>>,
+    /// What the user answers to the questions to come: none refuses.
+    pub picks: RefCell<VecDeque<Option<String>>>,
+    /// The start of the server Lilo's own requests go to.
+    pub web: RefCell<String>,
+    /// The key packages from there are signed with, where the server stands for the store.
+    pub key: RefCell<String>,
     default_browser: Cell<bool>,
     pub idle: Cell<Duration>,
 }
@@ -46,42 +67,147 @@ fn later(done: Done, answer: bool) -> stitch_sdk::Result<()> {
 }
 
 impl Outside for Around {
-    fn idle_time(&self) -> Duration {
-        self.idle.get()
-    }
-    fn alert(&self, title: &str, _: &str) -> stitch_sdk::Result<()> {
-        self.note("alert", title);
-        Ok(())
-    }
     fn copy(&self, items: &[(String, Vec<u8>, String)]) -> stitch_sdk::Result<()> {
-        for (_, bytes, _) in items {
-            self.note("copy", String::from_utf8_lossy(bytes));
+        for (kind, bytes, _) in items {
+            self.note("copy", kind, bytes);
         }
         Ok(())
     }
+    fn save_file(&self, options: &FileDialogOptions) -> stitch_sdk::Result<Option<PathBuf>> {
+        self.note("save", options.default_name.clone().unwrap(), &[]);
+        Ok(self.answer().map(PathBuf::from))
+    }
     fn open_file(&self, _: &FileDialogOptions) -> stitch_sdk::Result<Vec<PathBuf>> {
-        Ok(self.folders.borrow_mut().pop_front().into_iter().collect())
+        let picked = self.answer().unwrap_or_default();
+        Ok(picked.lines().map(PathBuf::from).collect())
     }
     fn confirm(&self, title: &str, text: &str, ok: &str, no: &str) -> stitch_sdk::Result<bool> {
-        self.note("confirm", format!("{title}|{text}|{ok}|{no}"));
-        Ok(self.answer())
+        let whole = format!("{title}|{text}|{ok}|{no}");
+        self.note("confirm", text, whole.as_bytes());
+        Ok(self.answer().is_some())
+    }
+    /// Picks an item by its title, of those that can be picked.
+    fn popup_menu(
+        &self,
+        _: &Window,
+        items: &[MenuItem],
+        _: f64,
+        _: f64,
+    ) -> stitch_sdk::Result<Option<String>> {
+        let mut titles = Vec::new();
+        let mut commands = Vec::new();
+        for item in items {
+            if let MenuItem::Item {
+                title,
+                action: MenuAction::Command(command),
+                enabled: true,
+                ..
+            } = item
+            {
+                titles.push(title.as_str());
+                commands.push(command);
+            }
+        }
+        self.note("menu", titles.join("|"), &[]);
+        let picked = self.answer().map(|pick| {
+            let at = titles.iter().position(|title| *title == pick);
+            commands[at.unwrap_or_else(|| panic!("no {pick} in {titles:?}"))].clone()
+        });
+        Ok(picked)
+    }
+    fn open_path(&self, path: &Path) -> stitch_sdk::Result<bool> {
+        self.file("open", path);
+        Ok(true)
+    }
+    fn reveal(&self, path: &Path) -> stitch_sdk::Result<()> {
+        self.file("reveal", path);
+        Ok(())
+    }
+    fn quick_look(&self, _: &Window, path: PathBuf) -> stitch_sdk::Result<()> {
+        self.file("quick look", &path);
+        Ok(())
+    }
+    fn drag_file(&self, _: &Window, path: PathBuf) -> stitch_sdk::Result<()> {
+        self.file("drag", &path);
+        Ok(())
+    }
+    fn share_url(&self, _: &Window, url: String, _: Rect) -> stitch_sdk::Result<()> {
+        self.note("share", url, &[]);
+        Ok(())
+    }
+    fn print_pdf(&self, _: &Window, pdf: &[u8]) -> stitch_sdk::Result<()> {
+        self.note("print", "", pdf);
+        Ok(())
+    }
+    fn show_certificate(&self, _: &Window, chain: &[&[u8]], host: &str) -> stitch_sdk::Result<()> {
+        self.note("certificate", host, chain[0]);
+        Ok(())
+    }
+    fn sample_color(&self, done: Box<dyn FnOnce(Option<[u8; 3]>)>) -> stitch_sdk::Result<()> {
+        done(self.answer().map(|_| [1, 127, 255]));
+        Ok(())
+    }
+    fn paste(&self) -> stitch_sdk::Result<Vec<(String, Vec<u8>, String)>> {
+        let text = self.answer().unwrap_or_default();
+        Ok(vec![("text/plain".into(), text.into(), String::new())])
+    }
+    fn alert(&self, title: &str, _: &str) -> stitch_sdk::Result<()> {
+        self.note("alert", title, &[]);
+        Ok(())
+    }
+    fn notify(
+        &self,
+        _: &str,
+        title: &str,
+        body: &str,
+        _: bool,
+        _: &[NotificationButton<'_>],
+    ) -> stitch_sdk::Result<()> {
+        let told = (title.to_owned(), body.to_owned());
+        self.notified.borrow_mut().push(told);
+        Ok(())
+    }
+    fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
+        // A request nobody expects ends on this machine.
+        let web = self.web.borrow();
+        let web = if web.is_empty() {
+            "http://127.0.0.1:9/"
+        } else {
+            &web
+        };
+        Cow::Owned(format!("{web}{url}"))
+    }
+    fn store_key(&self) -> String {
+        self.key.borrow().clone()
+    }
+    fn draw_cursor(
+        &self,
+        view: &ViewHandle,
+        cursor: Option<&DrawnCursor<'_>>,
+    ) -> stitch_sdk::Result<()> {
+        let at = cursor.map(|cursor| (cursor.x, cursor.y));
+        self.cursors.borrow_mut().push((*view, at));
+        Ok(())
+    }
+    fn idle_time(&self) -> Duration {
+        self.idle.get()
     }
     fn start_drag(&self, _: &Window) -> stitch_sdk::Result<()> {
-        self.note("drag", "");
+        self.note("drag", "", &[]);
         Ok(())
     }
     fn zoom(&self, _: &Window) {
-        self.note("zoom", "");
+        self.note("zoom", "", &[]);
     }
     fn open_url(&self, url: &str) -> stitch_sdk::Result<bool> {
-        self.note("open", url);
+        self.note("open", url, &[]);
         Ok(true)
     }
     fn is_default_browser(&self) -> bool {
         self.default_browser.get()
     }
     fn make_default_browser(&self, done: Done) -> stitch_sdk::Result<()> {
-        let answer = self.answer();
+        let answer = self.answer().is_some();
         self.default_browser.set(answer);
         later(done, answer)
     }
@@ -89,8 +215,8 @@ impl Outside for Around {
         true
     }
     fn authenticate(&self, reason: &str, done: Done) -> stitch_sdk::Result<()> {
-        self.note("authenticate", reason);
-        later(done, self.answer())
+        self.note("authenticate", reason, &[]);
+        later(done, self.answer().is_some())
     }
     fn secrets(&self) -> Store {
         Store {
@@ -125,48 +251,69 @@ impl Outside for Around {
             .map(|item| format!("+{} {}", item.url, item.title))
             .collect();
         let gone: Vec<_> = remove.iter().map(|url| format!("-{url}")).collect();
-        self.note(
-            "index",
-            [&[group.to_owned()], &*added, &*gone].concat().join("|"),
-        );
+        let told = [&[group.to_owned()], &*added, &*gone].concat().join("|");
+        self.indexed.borrow_mut().push(told);
         later(done, true)
     }
     fn clear_index(&self, group: &str, done: Done) -> stitch_sdk::Result<()> {
-        self.note("clear", group);
+        self.indexed.borrow_mut().push(format!("clear {group}"));
         later(done, true)
     }
 }
 
 impl Around {
+    /// In the system's place from now on.
     pub fn install() -> Rc<Self> {
-        let around = Rc::new(Self::default());
+        let around = AROUND.with(Rc::clone);
         outside::replace(Rc::<Self>::clone(&around));
         around
     }
 
-    fn note(&self, call: &'static str, what: impl Into<String>) {
-        self.did.borrow_mut().push((call, what.into()));
+    /// Forgets the calls, the answers left over and the server.
+    pub fn reset(&self) {
+        self.did.take();
+        self.notified.take();
+        self.picks.take();
+        self.web.take();
+        self.key.take();
     }
 
-    fn answer(&self) -> bool {
-        let answer = self.says.take();
+    fn note(&self, call: &'static str, what: impl Into<String>, bytes: &[u8]) {
+        let did = (call, what.into(), bytes.to_vec());
+        self.did.borrow_mut().push(did);
+    }
+
+    fn file(&self, call: &'static str, path: &Path) {
+        self.note(call, path.to_str().unwrap(), &[]);
+    }
+
+    fn answer(&self) -> Option<String> {
+        let answer = self.picks.borrow_mut().pop_front();
         answer.unwrap_or_else(|| panic!("nobody answers {:?}", self.did.borrow().last()))
     }
 
-    /// The user's next answer.
-    pub fn say(&self, answer: bool) {
-        self.says.set(Some(answer));
+    /// What the user picks in the next panel.
+    pub fn pick(&self, answer: Option<&str>) {
+        let answer = answer.map(str::to_owned);
+        self.picks.borrow_mut().push_back(answer);
     }
 
-    /// The folder chosen in the next panel; without one the panel is cancelled.
-    pub fn choose(&self, folder: PathBuf) {
-        self.folders.borrow_mut().push_back(folder);
+    /// Whether the user agrees to the next question.
+    pub fn say(&self, agrees: bool) {
+        self.pick(agrees.then_some(""));
     }
 
-    /// Forgets the calls so far, and returns what those of `call` named.
+    /// Forgets the calls so far, and returns the bytes those of `call` gave, or else what they named.
     pub fn did(&self, call: &str) -> Vec<String> {
-        let did = self.did.take().into_iter();
-        did.filter(|did| did.0 == call).map(|did| did.1).collect()
+        let did = self.did.take().into_iter().filter(|did| did.0 == call);
+        did.map(|(_, what, bytes)| {
+            if bytes.is_empty() {
+                what
+            } else {
+                String::from_utf8_lossy(&bytes).into_owned()
+            }
+        })
+        .collect()
     }
 
     /// The accounts and secrets of a service.

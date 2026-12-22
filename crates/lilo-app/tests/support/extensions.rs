@@ -68,10 +68,11 @@ pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path, around: &Around) -> Re
 
     // The menu asks for a folder, then says what the extension can do.
     around.did("");
+    around.pick(None);
     b.choose("loadUnpackedExtension");
     assert!(around.did("confirm").is_empty(), "no folder was chosen");
     for sure in [false, true] {
-        around.choose(folder.clone());
+        around.pick(folder.to_str());
         around.say(sure);
         b.choose("loadUnpackedExtension");
         let asked = around.did("confirm");
@@ -141,7 +142,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path, around: &Around) -> Re
     let mut until = |wanted: String| {
         app.run_until(WAIT, || {
             heard.drain();
-            sent.extend(around.did("index"));
+            sent.extend(around.indexed.take());
             sent.contains(&wanted)
         });
         assert!(sent.contains(&wanted), "{sent:#?} without {wanted}");

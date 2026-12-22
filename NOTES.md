@@ -1090,7 +1090,7 @@ Split view: split.rs. Translation: tools.rs, where a stand-in answers: macOS's o
 Settings: settings.rs and choices.rs; those of the sidebar and the bars, their specs in lilo-ui/e2e.
 
 What acts on a page: tests/support/captures.rs, files.rs, guard.rs (history menus, metrics, Process Manager, blocker, suggestions, certificates), hang.rs (30 s, Stitch's limit, so it starts first and is awaited last) and devtools.rs, which needs `make devtools-frontend`. Reader and media: tools.rs and events.rs.
-lilo_core::outside is the one way to the clipboard, the panels, Finder, Quick Look, drags, sharing, printing, the certificate sheet, the color picker, alerts, notifications and the address of Lilo's own requests. tests/support/desk.rs, the only stand-in, answers questions and menus as told and keeps what each call was given, so those last calls themselves are not run.
+lilo_core::outside is the one way to the clipboard, the panels, Finder, Quick Look, drags, sharing, printing, the certificate sheet, the color picker, alerts, notifications and the address of Lilo's own requests. tests/support/around.rs, the only stand-in, there for the whole journey, answers questions and menus as told and keeps what each call was given, so those last calls themselves are not run.
 A visible capture right after a full page one can come back at the full height: Stitch's override of the page's size ends a little after its answer. captures.rs waits for it.
 
 ## Import and onboarding

@@ -1,37 +1,15 @@
 //! The cursor of an agent in the page it drives, up to the system that draws it: a stand-in takes its place.
-use super::{Browser, Result, Value, WAIT, WindowApp, json, loaded};
+use super::{Browser, Result, Value, WAIT, WindowApp, around::Around, json, loaded};
 use crate::restore::probe;
-use lilo_core::{
-    handler::tabs::format_id,
-    outside::{self, Outside},
-};
+use lilo_core::handler::tabs::format_id;
 use std::{
-    cell::RefCell,
     io::{BufRead as _, BufReader, Write as _},
     os::unix::net::UnixStream,
     path::Path,
-    rc::Rc,
     sync::mpsc,
     thread,
 };
-use stitch_sdk::{Context, ViewHandle, window::DrawnCursor};
-
-type Drawn = (ViewHandle, Option<(f64, f64)>);
-
-#[derive(Default)]
-struct Screen(RefCell<Vec<Drawn>>);
-
-impl Outside for Screen {
-    fn draw_cursor(
-        &self,
-        view: &ViewHandle,
-        cursor: Option<&DrawnCursor<'_>>,
-    ) -> stitch_sdk::Result<()> {
-        let at = cursor.map(|cursor| (cursor.x, cursor.y));
-        self.0.borrow_mut().push((*view, at));
-        Ok(())
-    }
-}
+use stitch_sdk::Context;
 
 /// An agent on Lilo's socket: a thread reads what it is told, since the answers need the main loop.
 struct Agent<'a> {
@@ -92,9 +70,9 @@ impl<'a> Agent<'a> {
 pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<()> {
     let context = Context::new()?;
     let mut observer = probe::watch(&context)?;
-    let screen = Rc::new(Screen::default());
-    let system = outside::replace(Rc::<Screen>::clone(&screen));
-    let last = || screen.0.borrow().last().copied();
+    let around = Around::install();
+    around.cursors.take();
+    let last = || around.cursors.borrow().last().copied();
     let mine = format_id(b.active().unwrap());
     let go = |tab: &str| {
         let payload = format!(r#"{{"id":"{tab}"}}"#);
@@ -158,9 +136,9 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<
     assert_eq!(last(), Some((view, Some((60., 70.)))));
 
     go(&mine)?;
-    let drawn = screen.0.borrow().len();
+    let drawn = around.cursors.borrow().len();
     agent.hover(10, 20)?;
-    assert_eq!(screen.0.borrow().len(), drawn, "hidden again");
+    assert_eq!(around.cursors.borrow().len(), drawn, "hidden again");
     go(&driven)?;
     assert_eq!(last(), Some((view, Some((10., 20.)))));
     go(&mine)?;
@@ -171,6 +149,5 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<
         let drivers = e.get("drivers").and_then(Value::as_object);
         drivers.is_some_and(<[_]>::is_empty)
     });
-    outside::replace(system);
     Ok(())
 }

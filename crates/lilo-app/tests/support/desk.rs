@@ -1,180 +1,31 @@
-//! Stands for the system and the web around Lilo: it keeps what Lilo hands over, answers its panels from a list, and
-//! sends Lilo's own requests to a loopback server. Beside it, what the interface hears.
-use super::{Browser, Result, Value, WAIT, WindowApp, json};
+//! What a step does and checks through the stand-in of the system. Beside it, what the interface hears.
+use super::{
+    Browser, Result, Value, WAIT, WindowApp,
+    around::{Around, Did},
+    json,
+};
 use crate::restore::probe::{self, Watch};
-use lilo_core::outside::{self, Outside};
 use std::{
-    borrow::Cow,
     cell::RefCell,
-    collections::VecDeque,
     io::{Read as _, Write as _},
     net::TcpListener,
-    path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
 };
-use stitch_sdk::{
-    Context,
-    window::{FileDialogOptions, MenuAction, MenuItem, NotificationButton, Rect, Window},
-};
+use stitch_sdk::Context;
 
-#[derive(Default)]
-struct State {
-    /// The call, what it names and its bytes.
-    did: Vec<(&'static str, String, Vec<u8>)>,
-    /// The title and text of each notification.
-    notified: Vec<(String, String)>,
-    /// What the user picks in the panels to come: none gives the panel up.
-    picks: VecDeque<Option<String>>,
-    /// The start of the server Lilo's own requests go to.
-    web: String,
-    /// The key packages from there are signed with, where the server stands for the store.
-    key: String,
-}
-
-struct Stand(RefCell<State>);
-
-impl Stand {
-    fn note(&self, call: &'static str, what: impl Into<String>, bytes: &[u8]) {
-        let did = (call, what.into(), bytes.to_vec());
-        self.0.borrow_mut().did.push(did);
-    }
-
-    fn file(&self, call: &'static str, path: &Path) {
-        self.note(call, path.to_str().unwrap(), &[]);
-    }
-
-    fn pick(&self) -> Option<String> {
-        let pick = self.0.borrow_mut().picks.pop_front();
-        pick.expect("a panel nobody answers")
-    }
-}
-
-type Done = stitch_sdk::Result<()>;
-
-impl Outside for Stand {
-    fn copy(&self, items: &[(String, Vec<u8>, String)]) -> Done {
-        for (kind, bytes, _) in items {
-            self.note("copy", kind, bytes);
-        }
-        Ok(())
-    }
-    fn save_file(&self, options: &FileDialogOptions) -> stitch_sdk::Result<Option<PathBuf>> {
-        self.note("save", options.default_name.clone().unwrap(), &[]);
-        Ok(self.pick().map(PathBuf::from))
-    }
-    fn open_file(&self, _: &FileDialogOptions) -> stitch_sdk::Result<Vec<PathBuf>> {
-        let picked = self.pick().unwrap_or_default();
-        Ok(picked.lines().map(PathBuf::from).collect())
-    }
-    fn confirm(&self, _: &str, text: &str, _: &str, _: &str) -> stitch_sdk::Result<bool> {
-        self.note("confirm", text, &[]);
-        Ok(self.pick().is_some())
-    }
-    /// Picks an item by its title, of those that can be picked.
-    fn popup_menu(
-        &self,
-        _: &Window,
-        items: &[MenuItem],
-        _: f64,
-        _: f64,
-    ) -> stitch_sdk::Result<Option<String>> {
-        let mut titles = Vec::new();
-        let mut commands = Vec::new();
-        for item in items {
-            if let MenuItem::Item {
-                title,
-                action: MenuAction::Command(command),
-                enabled: true,
-                ..
-            } = item
-            {
-                titles.push(title.as_str());
-                commands.push(command);
-            }
-        }
-        self.note("menu", titles.join("|"), &[]);
-        let picked = self.pick().map(|pick| {
-            let at = titles.iter().position(|title| *title == pick);
-            commands[at.unwrap_or_else(|| panic!("no {pick} in {titles:?}"))].clone()
-        });
-        Ok(picked)
-    }
-    fn open_path(&self, path: &Path) -> stitch_sdk::Result<bool> {
-        self.file("open", path);
-        Ok(true)
-    }
-    fn reveal(&self, path: &Path) -> Done {
-        self.file("reveal", path);
-        Ok(())
-    }
-    fn quick_look(&self, _: &Window, path: PathBuf) -> Done {
-        self.file("quick look", &path);
-        Ok(())
-    }
-    fn drag_file(&self, _: &Window, path: PathBuf) -> Done {
-        self.file("drag", &path);
-        Ok(())
-    }
-    fn share_url(&self, _: &Window, url: String, _: Rect) -> Done {
-        self.note("share", url, &[]);
-        Ok(())
-    }
-    fn print_pdf(&self, _: &Window, pdf: &[u8]) -> Done {
-        self.note("print", "", pdf);
-        Ok(())
-    }
-    fn show_certificate(&self, _: &Window, chain: &[&[u8]], host: &str) -> Done {
-        self.note("certificate", host, chain[0]);
-        Ok(())
-    }
-    fn sample_color(&self, done: Box<dyn FnOnce(Option<[u8; 3]>)>) -> Done {
-        done(self.pick().map(|_| [1, 127, 255]));
-        Ok(())
-    }
-    fn paste(&self) -> stitch_sdk::Result<Vec<(String, Vec<u8>, String)>> {
-        let text = self.pick().unwrap_or_default();
-        Ok(vec![("text/plain".into(), text.into(), String::new())])
-    }
-    fn alert(&self, title: &str, _: &str) -> Done {
-        self.note("alert", title, &[]);
-        Ok(())
-    }
-    fn notify(
-        &self,
-        _: &str,
-        title: &str,
-        body: &str,
-        _: bool,
-        _: &[NotificationButton<'_>],
-    ) -> Done {
-        let told = (title.to_owned(), body.to_owned());
-        self.0.borrow_mut().notified.push(told);
-        Ok(())
-    }
-    fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
-        Cow::Owned(format!("{}{url}", self.0.borrow().web))
-    }
-    fn store_key(&self) -> String {
-        self.0.borrow().key.clone()
-    }
-}
-
-/// In the system's place until it is dropped.
+/// The stand-in as a step finds it: nothing done, asked or served yet.
 pub struct Desk<'a> {
     app: &'a WindowApp,
     b: &'a Browser,
-    stand: Rc<Stand>,
-    before: Option<Rc<dyn Outside>>,
+    around: Rc<Around>,
     page: Option<RefCell<Watch<'a>>>,
     heard: RefCell<Vec<Value<'static>>>,
 }
 
 impl Drop for Desk<'_> {
     fn drop(&mut self) {
-        if let Some(before) = self.before.take() {
-            outside::replace(before);
-        }
+        self.around.reset();
     }
 }
 
@@ -187,14 +38,12 @@ impl<'a> Desk<'a> {
 
     /// Leaves the interface its events.
     pub fn take(b: &'a Browser, app: &'a WindowApp) -> Self {
-        let stand = Rc::new(Stand(RefCell::default()));
-        // A request nobody expects ends on this machine.
-        "http://127.0.0.1:9/".clone_into(&mut stand.0.borrow_mut().web);
+        let around = Around::install();
+        around.reset();
         Self {
             app,
             b,
-            before: Some(outside::replace(Rc::<Stand>::clone(&stand))),
-            stand,
+            around,
             page: None,
             heard: RefCell::default(),
         }
@@ -206,26 +55,20 @@ impl<'a> Desk<'a> {
 
     /// Writes a setting as the interface does.
     pub fn set(&self, key: &str, value: &str) {
-        let mut raw = br#"{"action":"setSetting","payload":{"key":"#.to_vec();
-        json::string(&mut raw, key);
-        raw.extend_from_slice(br#","value":"#);
-        json::string(&mut raw, value);
-        raw.extend_from_slice(b"}}");
-        self.b.post("core", std::str::from_utf8(&raw).unwrap());
+        super::around::set(self.b, key, value);
     }
 
     pub fn web(&self, start: &str) {
-        start.clone_into(&mut self.stand.0.borrow_mut().web);
+        start.clone_into(&mut self.around.web.borrow_mut());
     }
 
     pub fn trust(&self, key: &str) {
-        key.clone_into(&mut self.stand.0.borrow_mut().key);
+        key.clone_into(&mut self.around.key.borrow_mut());
     }
 
     /// What the user picks in the next panel.
     pub fn pick(&self, answer: Option<&str>) {
-        let answer = answer.map(str::to_owned);
-        self.stand.0.borrow_mut().picks.push_back(answer);
+        self.around.pick(answer);
     }
 
     /// Waits for the one `call` Lilo made: what it names and its bytes.
@@ -236,25 +79,26 @@ impl<'a> Desk<'a> {
     }
 
     /// Waits for `count` calls, no more.
-    pub fn made(&self, count: usize) -> Vec<(&'static str, String, Vec<u8>)> {
-        let known = || self.stand.0.borrow().did.len() >= count;
+    pub fn made(&self, count: usize) -> Vec<Did> {
+        let known = || self.around.did.borrow().len() >= count;
         self.app.run_until(WAIT, known);
-        let did = std::mem::take(&mut self.stand.0.borrow_mut().did);
+        let did = self.around.did.take();
         assert_eq!(did.len(), count, "{:?}", calls(&did));
         did
     }
 
     /// The title and text of each notification since the last time.
     pub fn notified(&self) -> Vec<(String, String)> {
-        std::mem::take(&mut self.stand.0.borrow_mut().notified)
+        self.around.notified.take()
     }
 
     /// Lilo asked the system for nothing more, and no answer is left over.
     pub fn idle(&self) {
         self.app.run_until(Duration::from_millis(400), || false);
-        let state = self.stand.0.borrow();
-        assert!(state.did.is_empty(), "{:?}", calls(&state.did));
-        assert!(state.picks.is_empty(), "{:?}", state.picks);
+        let did = self.around.did.borrow();
+        assert!(did.is_empty(), "{:?}", calls(&did));
+        let picks = self.around.picks.borrow();
+        assert!(picks.is_empty(), "{picks:?}");
     }
 
     fn listen(&self) {
@@ -334,7 +178,7 @@ impl<'a> Desk<'a> {
     }
 }
 
-fn calls(did: &[(&'static str, String, Vec<u8>)]) -> Vec<String> {
+fn calls(did: &[Did]) -> Vec<String> {
     let calls = did
         .iter()
         .map(|did| format!("{} {} ({})", did.0, did.1, did.2.len()));
