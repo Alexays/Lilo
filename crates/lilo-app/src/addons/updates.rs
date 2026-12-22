@@ -1,4 +1,5 @@
-//! Newer versions of the extensions the Chrome Web Store gave: looked for and put in place when the user asks.
+//! The packages of the Chrome Web Store, and the newer versions of the extensions it gave: looked for when the user asks,
+//! at launch and as a window takes the focus.
 use super::{
     Addon, Catalog, Id, Manifest, Path, PathBuf, Result, Value,
     calls::acknowledge,
@@ -6,8 +7,9 @@ use super::{
     now, object, put, string,
 };
 use crate::{profiles::Profile, updates::back, windows::App, words::say};
+use lilo_core::outside::outside;
 use std::{fmt::Write, fs, rc::Rc, sync::mpsc, thread};
-use stitch_sdk::{ProfileHandle, unpack_extension, window::Dialog};
+use stitch_sdk::{ProfileHandle, json, unpack_extension};
 
 const SERVICE: &str = "https://clients2.google.com/service/update2/crx";
 /// The Chrome the engine names itself, which the store picks a package for.
@@ -21,6 +23,8 @@ const PACKAGE: usize = 256 << 20;
 const AUTOMATIC: &str = "autoUpdateExtensions";
 /// When the store last answered, in seconds since 1970.
 const LOOKED: &str = "extensionUpdateLastCheck";
+/// How long a look holds, in seconds, as in Chrome.
+const PACE: f64 = 5. * 3600.;
 
 /// The look under way, or how the last one ended.
 #[derive(Default)]
@@ -28,12 +32,22 @@ pub(super) struct Look {
     checking: bool,
     updated: i32,
     failed: i32,
+    /// When it began, in seconds since 1970, whether or not the store answered.
+    began: f64,
+}
+
+/// What the store is asked for, told on the app's thread and got on another.
+pub(super) struct Package {
+    pub id: String,
+    url: String,
+    /// See `Outside::store_key`.
+    key: String,
 }
 
 /// An extension the store gave.
 struct Copy {
     owner: Id,
-    id: String,
+    package: Package,
     version: String,
     /// The version whose new permissions the user refused.
     declined: Option<String>,
@@ -43,7 +57,7 @@ struct Copy {
 }
 
 /// Whether the dotted version `a` comes after `b`; a part that is not there counts as 0.
-fn newer(a: &str, b: &str) -> bool {
+pub(super) fn newer(a: &str, b: &str) -> bool {
     let parts = |version: &str| {
         let parts = version.split('.').map(|part| part.parse().unwrap_or(0));
         let mut parts: Vec<u64> = parts.collect();
@@ -59,7 +73,7 @@ fn check_url(copies: &[Copy]) -> String {
     let mut url = format!("{SERVICE}?response=updatecheck&prodversion={CHROME}&acceptformat=crx3");
     for copy in copies {
         url.push_str("&x=");
-        for byte in format!("id={}&v={}&uc", copy.id, copy.version).bytes() {
+        for byte in format!("id={}&v={}&uc", copy.package.id, copy.version).bytes() {
             if byte.is_ascii_alphanumeric() {
                 url.push(byte.into());
             } else {
@@ -71,14 +85,21 @@ fn check_url(copies: &[Copy]) -> String {
 }
 
 fn package_url(id: &str) -> String {
-    if let Some(store) = crate::STORE.get() {
-        return format!("{store}{id}");
-    }
     // Without a platform the service answers nothing.
     format!(
         "{SERVICE}?response=redirect&os=mac&arch=x86-64&nacl_arch=x86-64&prod=chromecrx&prodchannel=stable\
          &prodversion={CHROME}&acceptformat=crx3&x=id%3D{id}%26installsource%3Dondemand%26uc"
     )
+}
+
+/// Whether an identifier is one the store gives.
+pub(super) fn is_store_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| matches!(b, b'a'..=b'p'))
+}
+
+/// Whether a look at `at` is old, or the clock went back.
+fn due(at: f64, now: f64) -> bool {
+    !(0. ..PACE).contains(&(now - at))
 }
 
 /// The newest version of each extension the service has one for.
@@ -107,31 +128,49 @@ fn get(session: ProfileHandle, url: &str, limit: usize) -> Option<Vec<u8>> {
     (found.status == 200).then_some(found.body)
 }
 
-/// Gets the newest package of an extension and unpacks it at `staged`, in the folder of the copies; false unless the
-/// store signed it.
-fn unpack(session: ProfileHandle, id: &str, staged: &Path) -> bool {
-    let Some(package) = get(session, &package_url(id), PACKAGE) else {
-        return false;
-    };
-    let crx = staged.with_extension("crx");
-    let _ = fs::remove_dir_all(staged);
-    let unpacked = fs::write(&crx, package)
-        .map_err(|error| error.to_string())
-        .and_then(|()| unpack_extension(&crx, staged));
-    let _ = fs::remove_file(&crx);
-    unpacked.is_ok_and(|new| (new.from_store || crate::STORE.get().is_some()) && new.id == id)
+impl Package {
+    pub fn new(id: &str) -> Self {
+        let outside = outside();
+        Self {
+            id: id.to_owned(),
+            url: outside.address(&package_url(id)).into_owned(),
+            key: outside.store_key(),
+        }
+    }
+
+    /// Gets the newest one and unpacks it at `staged`, in the folder of the copies; false unless the store signed it.
+    pub fn unpack(&self, session: ProfileHandle, staged: &Path) -> bool {
+        let Some(package) = get(session, &self.url, PACKAGE) else {
+            return false;
+        };
+        let crx = staged.with_extension("crx");
+        let _ = fs::remove_dir_all(staged);
+        let unpacked = fs::write(&crx, package)
+            .map_err(|error| error.to_string())
+            .and_then(|()| unpack_extension(&crx, staged));
+        let _ = fs::remove_file(&crx);
+        unpacked.is_ok_and(|new| new.id == self.id && (new.from_store || self.trusts(staged)))
+    }
+
+    /// Whether the developer who signed what `staged` holds has the key trusted beside the store's.
+    fn trusts(&self, staged: &Path) -> bool {
+        // The engine writes there the key it verified.
+        let manifest = fs::read(staged.join("manifest.json")).unwrap_or_default();
+        let manifest = json::parse(&manifest).unwrap_or(Value::Null);
+        !self.key.is_empty() && manifest.get("key").and_then(Value::as_str) == Some(&self.key)
+    }
 }
 
-/// Asks the store about `copies`, then tells the app what to do with each.
-fn look(session: ProfileHandle, copies: &[Copy], automatic: bool) {
+/// Asks the store about `copies`, a batch at each of `urls`, then tells the app what to do with each.
+fn look(session: ProfileHandle, copies: &[Copy], urls: &[String], automatic: bool) {
     let mut reached = copies.is_empty();
-    for batch in copies.chunks(BATCH) {
-        let answer = get(session, &check_url(batch), ANSWER);
+    for (batch, url) in copies.chunks(BATCH).zip(urls) {
+        let answer = get(session, url, ANSWER);
         reached |= answer.is_some();
         let answer = answer.map(|answer| String::from_utf8_lossy(&answer).into_owned());
         let latest = answer.as_deref().map(versions);
         for copy in batch {
-            let (owner, id) = (copy.owner, copy.id.clone());
+            let (owner, id) = (copy.owner, copy.package.id.clone());
             let Some(latest) = &latest else {
                 back(|app| app.addons.look.borrow_mut().failed += 1);
                 continue;
@@ -143,7 +182,7 @@ fn look(session: ProfileHandle, copies: &[Copy], automatic: bool) {
             });
             if found.is_some() && automatic {
                 let staged = copy.store.join(format!(".found-{id}"));
-                let unpacked = unpack(session, &id, &staged);
+                let unpacked = copy.package.unpack(session, &staged);
                 back(move |app| app.end_update(owner, &id, &staged, unpacked, false));
                 continue;
             }
@@ -179,8 +218,7 @@ impl Addon {
 
     /// Whether the store gave Lilo the copy: never a folder of the user, nor one another service serves.
     pub(super) fn is_store_copy(&self, store: &Path) -> bool {
-        self.id.len() == 32
-            && self.id.bytes().all(|b| matches!(b, b'a'..=b'p'))
+        is_store_id(&self.id)
             && self.path().starts_with(store)
             && (self.manifest.as_ref()).is_none_or(|manifest| manifest.from_store)
     }
@@ -226,7 +264,7 @@ impl Catalog {
             let declined = item.access.get("declinedUpdateVersion");
             Copy {
                 owner,
-                id: item.id.clone(),
+                package: Package::new(&item.id),
                 version: item.version().to_owned(),
                 declined: declined.and_then(Value::as_str).map(str::to_owned),
                 store: self.store.clone(),
@@ -242,13 +280,12 @@ impl Catalog {
             return;
         }
         thread::spawn(move || {
-            for Copy {
-                owner, id, store, ..
-            } in copies
-            {
-                let staged = store.join(format!(".clean-{id}"));
-                let unpacked = unpack(session, &id, &staged);
-                back(move |app| app.end_update(owner, &id, &staged, unpacked, false));
+            for copy in copies {
+                let staged = copy.store.join(format!(".clean-{}", copy.package.id));
+                let unpacked = copy.package.unpack(session, &staged);
+                back(move |app| {
+                    app.end_update(copy.owner, &copy.package.id, &staged, unpacked, false);
+                });
             }
         });
     }
@@ -336,12 +373,28 @@ impl App {
         }
         self.addons.look.replace(Look {
             checking: true,
+            began: now(),
             ..Look::default()
         });
         self.publish_look();
         let settings = &self.profiles.home.settings;
         let automatic = settings.get(AUTOMATIC, |on| on != Some("false"));
-        thread::spawn(move || look(session, &copies, automatic));
+        let urls = copies.chunks(BATCH).map(check_url);
+        let urls: Vec<_> = urls
+            .map(|url| outside().address(&url).into_owned())
+            .collect();
+        thread::spawn(move || look(session, &copies, &urls, automatic));
+        Ok(())
+    }
+
+    /// Looks by itself when the last look is old, once the launch has let the first window paint.
+    pub(crate) fn recheck_extension_updates(&self) -> Result<()> {
+        let settings = &self.profiles.home.settings;
+        let answered = settings.get(LOOKED, |at| at?.parse().ok());
+        let began = self.addons.look.borrow().began;
+        if self.started.get() && due(began.max(answered.unwrap_or_default()), now()) {
+            self.look_for_extension_updates()?;
+        }
         Ok(())
     }
 
@@ -354,7 +407,7 @@ impl App {
     /// Installs the newest version of an extension, once the user accepted what it adds.
     pub(super) fn update_extension(profile: &Rc<Profile>, id: &str) {
         let mut catalog = profile.addons.borrow_mut();
-        let copy = catalog.copies().find(|copy| copy.id == id);
+        let copy = catalog.copies().find(|copy| copy.package.id == id);
         let Some((copy, addon)) = copy.zip(catalog.get_mut(id)) else {
             drop(catalog);
             return acknowledge(id, "update", Some("Extension update failed"));
@@ -365,9 +418,11 @@ impl App {
         drop(catalog);
         let session = profile.web.handle();
         thread::spawn(move || {
-            let staged = copy.store.join(format!(".asked-{}", copy.id));
-            let unpacked = unpack(session, &copy.id, &staged);
-            back(move |app| app.end_update(copy.owner, &copy.id, &staged, unpacked, true));
+            let staged = copy.store.join(format!(".asked-{}", copy.package.id));
+            let unpacked = copy.package.unpack(session, &staged);
+            back(move |app| {
+                app.end_update(copy.owner, &copy.package.id, &staged, unpacked, true);
+            });
         });
     }
 
@@ -449,7 +504,7 @@ impl App {
                 text.push_str(&warning);
             }
             let (accept, refuse) = (say("Accept and Enable"), say("Keep Disabled"));
-            let accepted = Dialog::confirm(&title, &text, &accept, &refuse)?;
+            let accepted = outside().confirm(&title, &text, &accept, &refuse)?;
             catalog = profile.addons.borrow_mut();
             if !accepted {
                 catalog.edit(id, |addon| {
@@ -482,10 +537,30 @@ mod tests {
     }
 
     #[test]
+    fn a_look_holds_five_hours() {
+        assert!(due(0., 1e9) && due(1e9 - PACE, 1e9) && due(1e9 + 1., 1e9));
+        assert!(!due(1e9 - PACE + 1., 1e9) && !due(1e9, 1e9));
+    }
+
+    #[test]
+    fn a_package_counts_as_the_stores_only_under_the_key_trusted_with_it() {
+        let dir = tests::folder("trusts");
+        let staged = tests::extension(&dir, "signed", r#","key":"bWluZQ==""#);
+        let plain = tests::extension(&dir, "plain", "");
+        let mut package = Package::new(ID);
+        assert!(!package.trusts(&staged) && !package.trusts(&plain));
+        package.key = "bWluZQ==".into();
+        assert!(package.trusts(&staged) && !package.trusts(&plain));
+        package.key = "b3RoZXI=".into();
+        assert!(!package.trusts(&staged));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn the_store_is_asked_and_read_as_chrome_does() {
         let copy = Copy {
             owner: 1,
-            id: ID.into(),
+            package: Package::new(ID),
             version: "1.2".into(),
             declined: None,
             store: PathBuf::new(),
@@ -533,7 +608,7 @@ mod tests {
     #[test]
     fn an_update_takes_the_place_of_a_store_copy_and_leaves_if_it_does_not_run() {
         let (store, mut catalog) = catalog("update");
-        let copies: Vec<_> = catalog.copies().map(|copy| copy.id).collect();
+        let copies: Vec<_> = catalog.copies().map(|copy| copy.package.id).collect();
         assert_eq!(copies, [ID], "another service serves the other");
         for (version, runs, left) in [("1.1", true, "1.1"), ("1.2", false, "1.1")] {
             let staged = unpacked(&store, version, "");
@@ -574,7 +649,7 @@ mod tests {
         );
         let copies: Vec<_> = catalog
             .copies()
-            .map(|copy| (copy.id, copy.prepared))
+            .map(|copy| (copy.package.id, copy.prepared))
             .collect();
         assert_eq!(copies, [(ID.to_owned(), true)]);
 

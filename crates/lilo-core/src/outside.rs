@@ -67,6 +67,10 @@ pub trait Outside {
     fn alert(&self, title: &str, text: &str) -> Result<()> {
         Dialog::alert(title, text)
     }
+    /// The key of a developer, as a manifest has it, whose packages count as signed by the extension store.
+    fn store_key(&self) -> String {
+        String::new()
+    }
 }
 
 struct System;

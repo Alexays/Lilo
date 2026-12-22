@@ -6,6 +6,7 @@ mod manifest;
 mod menus;
 mod omnibox;
 mod placement;
+mod store;
 #[cfg(test)]
 mod tests;
 mod updates;
@@ -534,6 +535,8 @@ pub(super) struct Shared {
     asked: Cell<u64>,
     omnibox: RefCell<Option<omnibox::Session>>,
     look: RefCell<updates::Look>,
+    /// Extensions on their way from the store, and who waits for them.
+    pub(super) orders: RefCell<Vec<store::Order>>,
     /// The extensions that debug a tab, as the windows were told: name, then id with its profile's.
     debuggers: RefCell<Vec<(String, String)>>,
 }
@@ -611,6 +614,27 @@ impl Browser {
             .ok()
             .and_then(|p| extensions::stitch_id(p.raw(), id));
         id.is_some_and(|id| !id.is_empty())
+    }
+
+    /// Hands Lilo what the page of the store asks of the engine, with `args` as JSON. Its reply goes nowhere.
+    pub fn store_page(&self, method: &str, args: &str) -> Result<()> {
+        let host = self.front();
+        let raw = host.session(host.private_space())?.raw();
+        let store = "chrome-webstore";
+        let directive = extensions::handle_event(raw, None, false, 0, store, method, args, -1);
+        if !directive.is_empty() {
+            let call = extensions::Call {
+                notice: false,
+                reply: 0,
+                directive,
+                method: method.to_owned(),
+                args: args.to_owned(),
+                tab: -1,
+            };
+            let private = host.private_space();
+            host.app.serve(&host.profile(), private, raw, &call);
+        }
+        Ok(())
     }
 
     pub fn extension_view(&self) -> Option<ViewHandle> {

@@ -244,8 +244,6 @@ impl Drop for Browser {
 
 /// Takes the errors shown to the user, for who has no one to close an alert.
 pub static ALERT: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
-/// The address packages of extensions come from in a test, signed by any key.
-pub static STORE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 impl Host {
     fn active(&self) -> Option<Id> {
@@ -386,6 +384,7 @@ impl Host {
                         self.app.profiles.sync_addons(&profile, true);
                         self.app.index_bookmarks(profile.core.profile_id());
                     }
+                    self.app.recheck_extension_updates()?;
                     self.app.show_icon();
                     self.app.follow_devices();
                     self.app.follow_meetings(false);

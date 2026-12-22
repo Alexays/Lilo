@@ -1,7 +1,10 @@
 //! What the interface and the menus ask of extensions.
 use super::{
-    Addon, Catalog, Host, Path, Result, Value, calls::acknowledge, manifest::Command, object, put,
-    string,
+    Addon, Catalog, Host, Path, Result, Value,
+    calls::acknowledge,
+    manifest::{Command, confirm_install},
+    object, put, string,
+    updates::is_store_id,
 };
 use crate::{
     history::host_of,
@@ -20,7 +23,7 @@ use lilo_core::{
 use std::rc::Rc;
 use stitch_sdk::{
     ProfileHandle, ViewHandle, ViewKind, json,
-    window::{Clipboard, Dialog, MenuAction, MenuItem},
+    window::{Clipboard, MenuAction, MenuItem},
 };
 
 /// The engine's id of an extension that runs.
@@ -77,8 +80,11 @@ impl App {
                     self.follow_addons(profile);
                 }
             }
-            if action != "reinstall" {
-                acknowledge(&id, action, Some(&*error).filter(|_| !runs));
+            let owner = profile.core.profile_id();
+            let error = Some(&*error).filter(|_| !runs);
+            let told = action == "install" && self.end_install(owner, &id, error);
+            if action != "reinstall" && !told {
+                acknowledge(&id, action, error);
             }
         }
     }
@@ -373,21 +379,23 @@ impl Host {
         Ok(())
     }
 
-    /// Installs the extension of a folder, once the user read what it can do.
+    /// Installs the extension of a folder or of a page of the store, once the user read what it can do.
     fn install(&self, path: &str) -> Result<()> {
         if path.starts_with("https://") {
-            // The store sends a package, which the engine's SDK cannot fetch or open.
-            let id = path.rsplit('/').find(|part| part.len() == 32);
-            let id = id.unwrap_or(path);
-            let error = say("Failed to download extension: %@").replace("%@", id);
-            acknowledge(id, "install", Some(&error));
+            let Some(id) = path.rsplit('/').find(|part| is_store_id(part)) else {
+                let error = say("Failed to download extension: %@").replace("%@", path);
+                acknowledge(path, "install", Some(&error));
+                return Ok(());
+            };
+            let own = id.to_owned();
+            let done = move |error: Option<&str>| acknowledge(&own, "install", error);
+            let profile = self.profile();
+            (self.app).install_from_store(&profile, id, true, Box::new(done));
             return Ok(());
         }
         let dir = Path::new(path);
         let manifest = super::Manifest::read(dir)?;
-        let title = say("Install %@?").replace("%@", &manifest.name);
-        let (install, cancel) = (say("Install"), say("Cancel"));
-        if !Dialog::confirm(&title, &manifest.review(), &install, &cancel)? {
+        if !confirm_install(&manifest.name, &manifest.permissions, &manifest.hosts)? {
             acknowledge(path, "install", Some(""));
             return Ok(());
         }
