@@ -166,7 +166,11 @@ pub fn cookies(bytes: &[u8]) -> io::Result<Vec<Cookie>> {
                     0x18 => Some("strict"),
                     _ => None,
                 },
-                partition: partition.and_then(Plist::as_str).map(str::to_owned),
+                // WebKit names a site by its domain alone, mostly. A cookie kept apart is Secure, and so its site.
+                partition: partition.and_then(Plist::as_str).map(|site| {
+                    let scheme = if site.contains("://") { "" } else { "https://" };
+                    format!("{scheme}{site}")
+                }),
                 encrypted: None,
             });
         }
@@ -417,23 +421,25 @@ mod tests {
             assert_eq!(cookie.expires, None);
         }
         // The value is the last string, so what follows it stands for the list WebKit adds.
-        let top = dict(&[("StoragePartition", text("https://top.example"))]);
-        let mut file = binary_cookies(["a.example", "sid", "/", "v"], 1, 0.0);
-        let list = encode(&top);
-        for (at, big) in [(8, true), (28, false)] {
-            let size: [u8; 4] = file[at..at + 4].try_into().unwrap();
-            let more = u32::try_from(list.len()).unwrap();
-            let size = if big {
-                (u32::from_be_bytes(size) + more).to_be_bytes()
-            } else {
-                (u32::from_le_bytes(size) + more).to_le_bytes()
-            };
-            file[at..at + 4].copy_from_slice(&size);
+        for site in ["https://top.example", "top.example"] {
+            let top = dict(&[("StoragePartition", text(site))]);
+            let mut file = binary_cookies(["a.example", "sid", "/", "v"], 1, 0.0);
+            let list = encode(&top);
+            for (at, big) in [(8, true), (28, false)] {
+                let size: [u8; 4] = file[at..at + 4].try_into().unwrap();
+                let more = u32::try_from(list.len()).unwrap();
+                let size = if big {
+                    (u32::from_be_bytes(size) + more).to_be_bytes()
+                } else {
+                    (u32::from_le_bytes(size) + more).to_le_bytes()
+                };
+                file[at..at + 4].copy_from_slice(&size);
+            }
+            file.extend(list);
+            let cookie = cookies(&file).unwrap().remove(0);
+            assert_eq!(cookie.value, "v");
+            assert_eq!(cookie.partition.as_deref(), Some("https://top.example"));
         }
-        file.extend(list);
-        let cookie = cookies(&file).unwrap().remove(0);
-        assert_eq!(cookie.value, "v");
-        assert_eq!(cookie.partition.as_deref(), Some("https://top.example"));
     }
 
     #[test]

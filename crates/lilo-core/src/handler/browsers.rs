@@ -196,6 +196,8 @@ fn cookies(
     if asked > 0 && answered == 0 {
         return Err("other".into());
     }
+    // A Secure cookie keeps out a plain one of its name that comes after it.
+    out.sort_by_key(|cookie| cookie.secure);
     Ok(out)
 }
 
@@ -206,7 +208,11 @@ fn cookie(row: &Value<'_>, now: f64) -> Option<ImportedCookie> {
     }
     let secure = row.get("secure").is_some_and(Value::truthy);
     let field = |key| text(row, key).unwrap_or_default().into();
-    let domain: Box<str> = field("domain");
+    let mut domain: Box<str> = field("domain");
+    // Chrome has no cookie for all of localhost, only for the host itself.
+    if let Some(host) = domain.strip_prefix('.').filter(|host| !host.contains('.')) {
+        domain = host.into();
+    }
     Some(ImportedCookie {
         name: field("name"),
         value: field("value"),
@@ -797,5 +803,28 @@ mod tests {
         let space = fixture.core.space_named("Work").unwrap();
         assert_ne!(space, 1);
         assert_eq!(fixture.core.space_named(" Work ").unwrap(), space);
+    }
+
+    #[test]
+    fn a_plain_cookie_comes_before_the_secure_one_that_would_keep_it_out() {
+        let reply = json::parse(
+            r#"{"cookies":[
+                {"domain":"www.example.com","name":"id","value":"1","path":"/","secure":true},
+                {"domain":".example.com","name":"id","value":"2","path":"/","partition":"https://top.example"},
+                {"domain":".localhost","name":"id","value":"3","path":"/"}]}"#,
+        );
+        let cookies = cookies(&reply.unwrap(), 0.0, || Err("asked".into())).unwrap();
+        let found: Vec<_> = cookies
+            .iter()
+            .map(|c| (&*c.domain, c.host_only, &*c.partition))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (".example.com", false, "https://top.example"),
+                ("localhost", true, ""),
+                ("www.example.com", true, "")
+            ]
+        );
     }
 }
