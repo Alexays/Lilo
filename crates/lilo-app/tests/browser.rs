@@ -96,6 +96,9 @@ fn main() -> Result<()> {
     if runs("addons") {
         support::addons::exercise(&b, &app, &dir)?;
     }
+    if runs("store") {
+        support::store::exercise(&b, &app, &dir, &root)?;
+    }
     if runs("peek") {
         support::peek::exercise(&b, &app, &url)?;
         support::peek::links(&b, &app)?;
