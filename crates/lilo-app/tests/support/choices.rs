@@ -1,7 +1,8 @@
 //! What the settings of the terminal, of privacy and of the app itself change once they are set.
 use super::{
     Browser, Result, Value, WAIT, WindowApp,
-    desk::{self, Desk},
+    around::Around,
+    desk::{self, Desk, text},
     fixture, json,
     terminal::printed,
     terminals::{shell, shows},
@@ -9,7 +10,10 @@ use super::{
 };
 use lilo_core::{handler::tabs::format_id, page};
 use std::{fs, path::Path, time::Duration};
-use stitch_sdk::{Context, window::MenuItem};
+use stitch_sdk::{
+    Context,
+    window::{LoginItem, MenuItem, Power},
+};
 
 /// Shows what a frame of another site could keep.
 const AROUND: &str = "<!doctype html><title>Around</title><script>
@@ -83,7 +87,32 @@ fn terminals(b: &Browser, app: &WindowApp, desk: &Desk<'_>, root: &Path) -> Resu
     answer(two, r"sleep 11.5\r")?;
     b.command("switchTab", &crate::payload("id", web.unwrap()))?;
 
-    // Meanwhile it keeps the machine awake, for so long, unless it is not to.
+    // Meanwhile it keeps the machine awake, with the lid closed too once a daemon allows it and the battery does.
+    let around = Around::install();
+    let daemon = |status: &str| {
+        desk.hears("keepAwakeChanged", |e| text(e, "helperStatus") == status);
+    };
+    let lids = || around.lids.take().last().copied();
+    around.daemon.set(Some(LoginItem::Off));
+    desk.set("terminalLidClosed", "true");
+    daemon("enabled");
+    assert_eq!(lids(), Some(true));
+    around.power.set(Power {
+        battery: Some(15),
+        critically_hot: false,
+    });
+    desk.set("terminalLidBatteryFloor", "10");
+    assert_eq!((lids(), desk.notified().len()), (None, 0));
+    desk.set("terminalLidBatteryFloor", "20");
+    assert_eq!(lids(), Some(false));
+    let why = "The battery is below 20%.".to_owned();
+    assert_eq!(desk.notified(), [("Sleep is back on".to_owned(), why)]);
+    around.power.set(Power::default());
+    desk.set("terminalLidClosed", "false");
+    daemon("notRegistered");
+    around.daemon.set(None);
+
+    // For so long, unless it is not to.
     let quiet = || app.run_until(Duration::from_millis(700), || false);
     desk.set("terminalPreventSleep", "false");
     desk.set("terminalLidMaxHours", "0.0001");

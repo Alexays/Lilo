@@ -12,15 +12,24 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use stitch_sdk::window::{KeepAwake, WindowApp};
+use stitch_sdk::window::{KeepAwake, LoginItem, Power, WindowApp};
 
 /// A command that prints nothing works for this long, unless the user says it does until it is done.
 const SILENT: Duration = Duration::from_mins(5);
 const HOURS: f64 = 8.;
+/// The percent of its battery the machine may still run on with its lid closed.
+const FLOOR: u8 = 20;
+
+#[derive(Debug)]
+struct Hold {
+    _held: KeepAwake,
+    since: Instant,
+    lid: bool,
+}
 
 #[derive(Debug, Default)]
 pub struct Awake {
-    held: Option<(KeepAwake, Instant)>,
+    held: Option<Hold>,
     working: HashSet<Id>,
     /// What works until it ends, however silent.
     until_done: HashSet<Id>,
@@ -79,7 +88,64 @@ impl Terminals {
     }
 }
 
+/// Why a machine at `power` has to sleep once its lid is closed.
+fn weak(power: Power, floor: u8) -> Option<String> {
+    if power.battery.is_some_and(|left| left < floor) {
+        let floor = floor.to_string();
+        let why = say("The battery is below %d%%.");
+        return Some(why.replace("%d", &floor).replace("%%", "%"));
+    }
+    power.critically_hot.then(|| say("The Mac is too hot."))
+}
+
+fn sleep_is_back(why: &str) {
+    let _ = outside().notify("awake", &say("Sleep is back on"), why, true, &[]);
+}
+
+/// `keepAwakeChanged`. Without the daemon, the interface leaves the closed lid out.
+fn state(daemon: Option<LoginItem>) -> String {
+    let status = match daemon {
+        None => "unsigned",
+        Some(LoginItem::Off) => "notRegistered",
+        Some(LoginItem::NeedsApproval) => "requiresApproval",
+        Some(LoginItem::On) => "enabled",
+    };
+    format!(r#"{{"event":"keepAwakeChanged","helperStatus":"{status}"}}"#)
+}
+
+/// The user approves the daemon in the system's settings, which tell nothing.
+pub fn tell_lid() {
+    chrome::broadcast(state(outside().lid_daemon().ok()).as_bytes());
+}
+
 impl App {
+    pub fn holds_lid(&self) -> bool {
+        let settings = &self.profiles.home.settings;
+        settings.get("terminalLidClosed", |on| on == Some("true"))
+    }
+
+    /// Asks for the daemon and hears the battery and the heat as long as the machine may work with its lid closed.
+    pub fn follow_lid(&self) -> Result<()> {
+        let on = self.holds_lid();
+        // What the daemon holds ends before it goes.
+        self.keep_awake()?;
+        let daemon = outside().lid_daemon().ok();
+        let known = daemon.is_none_or(|daemon| (daemon != LoginItem::Off) == on);
+        if !known {
+            let _ = outside().set_lid_daemon(on);
+        }
+        if let Some(runtime) = self.runtime() {
+            let changed = |_| {
+                if let Some(app) = app() {
+                    app.keep_awake().unwrap_or_else(Host::alert);
+                }
+            };
+            runtime.on_power(on.then(|| -> Box<dyn FnMut(Power)> { Box::new(changed) }));
+        }
+        tell_lid();
+        Ok(())
+    }
+
     /// Holds the machine awake or lets go, as what the terminals and the agents do asks for now.
     pub fn keep_awake(&self) -> Result<()> {
         let silent = self.terminals.sessions().into_iter();
@@ -90,21 +156,35 @@ impl App {
         let hours = settings.get("terminalLidMaxHours", |hours| hours?.parse::<f64>().ok());
         let most = Duration::try_from_secs_f64(hours.unwrap_or(HOURS) * 3600.);
         let most = most.unwrap_or(Duration::MAX);
+        let floor = settings.get("terminalLidBatteryFloor", |floor| floor?.parse().ok());
         let now = Instant::now();
         let mut awake = self.terminals.awake.borrow_mut();
         let (wants, mut next) = awake.follow(&silent.collect());
         let held = awake.held.is_some();
         if wants && allowed {
-            let reason = "A command or an agent is working";
-            let since = awake
-                .held
-                .get_or_insert_with(|| (KeepAwake::new(reason, false), now))
-                .1;
+            let mut lid = self.holds_lid();
+            if lid && let Some(why) = weak(outside().power(), floor.unwrap_or(FLOOR)) {
+                lid = false;
+                if awake.held.as_ref().is_some_and(|held| held.lid) {
+                    sleep_is_back(&why);
+                }
+            }
+            let since = awake.held.as_ref().map_or(now, |held| held.since);
+            if awake.held.as_ref().is_none_or(|held| held.lid != lid) {
+                let heard = || -> Box<dyn FnMut(bool)> { Box::new(|_| tell_lid()) };
+                awake.held = Some(Hold {
+                    _held: outside()
+                        .stay_awake("A command or an agent is working", lid.then(heard)),
+                    since,
+                    lid,
+                });
+            }
             let left = most.saturating_sub(now - since);
             if left.is_zero() {
                 (awake.held, awake.spent) = (None, true);
-                let why = say("Commands kept the Mac awake for the maximum duration.");
-                let _ = outside().notify("awake", &say("Sleep is back on"), &why, true, &[]);
+                sleep_is_back(&say(
+                    "Commands kept the Mac awake for the maximum duration.",
+                ));
             } else if left < Duration::MAX {
                 next = next.into_iter().chain([left]).min();
             }
@@ -135,16 +215,13 @@ impl App {
     }
 }
 
-/// The part that holds with the lid closed needs a helper with more rights, which this build has not: the interface then
-/// leaves its settings out.
-const STATE: &[u8] = br#"{"event":"keepAwakeChanged","helperStatus":"unsigned"}"#;
-
 impl Host {
     pub(super) fn awake_action(&self, action: &str, of: Option<Arc<Session>>) -> Result<()> {
         let terminals = &self.app.terminals;
         match action {
             "getKeepAwakeState" => {
-                chrome::send(self.id, STATE);
+                let daemon = outside().lid_daemon().ok();
+                chrome::send(self.id, state(daemon).as_bytes());
                 terminals.told.borrow_mut().remove(&self.id);
                 self.app.tell_activity();
             }
@@ -211,8 +288,15 @@ mod tests {
     }
 
     #[test]
-    fn the_interface_learns_that_the_lid_is_out_of_reach() {
-        let state = std::str::from_utf8(STATE).unwrap();
-        assert!(state.contains("keepAwakeChanged") && state.contains("unsigned"));
+    fn a_closed_lid_needs_a_battery_and_a_machine_that_can_go_on() {
+        let on = |battery, critically_hot| Power {
+            battery,
+            critically_hot,
+        };
+        assert_eq!(weak(on(None, false), 20), None);
+        assert_eq!(weak(on(Some(20), false), 20), None);
+        let low = weak(on(Some(19), true), 20);
+        assert_eq!(low.as_deref(), Some("The battery is below 20%."));
+        assert!(weak(on(None, true), 20).is_some());
     }
 }

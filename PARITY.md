@@ -534,11 +534,11 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | terminalEnabled | done | crates/lilo-app/tests/support/choices.rs |
 | terminalFontFamily | done | crates/lilo-app/tests/support/choices.rs |
 | terminalFontSize | done | crates/lilo-app/tests/support/choices.rs |
-| terminalLidBatteryFloor | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
-| terminalLidClosed | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
-| terminalLidFreezeApps | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
+| terminalLidBatteryFloor | done | crates/lilo-app/tests/support/choices.rs |
+| terminalLidClosed | done | crates/lilo-app/tests/support/choices.rs |
+| terminalLidFreezeApps | missing | stopping the other apps takes a helper that signals their processes as root: the interface leaves it out |
 | terminalLidMaxHours | done | crates/lilo-app/tests/support/choices.rs |
-| terminalLidNeverFreeze | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
+| terminalLidNeverFreeze | missing | stopping the other apps takes a helper that signals their processes as root: the interface leaves it out |
 | terminalNotifyLongCommands | done | crates/lilo-app/tests/support/choices.rs |
 | terminalOptionAsMeta | done | crates/lilo-app/tests/support/choices.rs |
 | terminalPreventSleep | done | crates/lilo-app/tests/support/choices.rs |

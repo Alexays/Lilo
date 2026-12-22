@@ -326,11 +326,12 @@ impl Host {
             let talks = setting && key == Some("agentsEnabled");
             let hot_key = setting && key == Some("littleWindowHotKey");
             let icon = setting && matches!(key, Some("appIcon" | "seasonalAppIcon"));
+            let theme = setting && key == Some("theme");
+            let lid = setting && key == Some("terminalLidClosed");
             let devices = setting && key == Some(setups::ENABLED);
             let meetings = setting && key == Some(meetings::ENABLED);
             let guards = setting && key == Some("folderAutoLockMinutes");
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
-            let theme = setting && key == Some("theme");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
                 if shared {
@@ -366,13 +367,16 @@ impl Host {
             if icon {
                 self.app.show_icon();
             }
+            if theme {
+                self.app.show_theme();
+            }
+            if lid {
+                self.app.follow_lid().unwrap_or_else(Self::alert);
+            }
             if devices {
                 self.app.follow_devices();
             }
             if meetings {
-            if theme {
-                self.app.show_theme();
-            }
                 self.app.follow_meetings(true);
             }
             if guards {

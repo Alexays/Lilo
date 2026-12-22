@@ -180,6 +180,9 @@ impl App {
         screen_time::listen();
         app.listen(runtime)?;
         app.show_theme();
+        if app.holds_lid() {
+            app.follow_lid()?;
+        }
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
             saved.push((number, window.clone()));
@@ -640,6 +643,9 @@ impl Host {
                         self.app.show_icon();
                     }
                     self.app.extension_keys().unwrap_or_else(Self::alert);
+                    if self.app.holds_lid() {
+                        terminal::awake::tell_lid();
+                    }
                 } else {
                     self.app.end_hold();
                 }

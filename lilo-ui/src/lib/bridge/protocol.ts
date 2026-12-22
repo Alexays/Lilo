@@ -1445,6 +1445,8 @@ export interface BridgeAgentActionLog {
 
 export interface BridgeKeepAwakeState {
 	helperStatus: "unsigned" | "notRegistered" | "requiresApproval" | "enabled" | "notFound";
+	/** Whether the helper can also stop the other apps while the lid is closed. */
+	freezesApps?: boolean;
 }
 
 export interface BridgeRunningApp {

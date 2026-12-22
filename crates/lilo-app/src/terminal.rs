@@ -1,6 +1,6 @@
 //! Terminal tabs: a shell of the user's on a pseudo terminal, whose screen a page of the app's own draws. A shell starts
 //! as its tab first shows, and goes on in tabs out of sight.
-mod awake;
+pub mod awake;
 mod complete;
 mod frame;
 pub(super) mod prompt;

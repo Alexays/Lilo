@@ -19,8 +19,8 @@ use stitch_sdk::{
     Context, ScriptedPage, ViewHandle,
     app::UiPageHandle,
     window::{
-        DrawnCursor, FileDialogOptions, KeyEvent, MenuAction, MenuItem, NotificationButton, Rect,
-        SearchItem, Shortcut, Window,
+        DrawnCursor, FileDialogOptions, KeepAwake, KeyEvent, LoginItem, MenuAction, MenuItem,
+        NotificationButton, Power, Rect, SearchItem, Shortcut, Window,
     },
 };
 
@@ -55,6 +55,10 @@ pub struct Around {
     pub key: RefCell<String>,
     default_browser: Cell<bool>,
     pub idle: Cell<Duration>,
+    pub power: Cell<Power>,
+    /// Where the daemon a closed lid needs stands, and whether each hold asked for it.
+    pub daemon: Cell<Option<LoginItem>>,
+    pub lids: RefCell<Vec<bool>>,
 }
 
 fn key(service: &str, account: &str) -> (String, String) {
@@ -191,6 +195,21 @@ impl Outside for Around {
     }
     fn idle_time(&self) -> Duration {
         self.idle.get()
+    }
+    fn stay_awake(&self, reason: &str, lid: Option<Box<dyn FnMut(bool)>>) -> KeepAwake {
+        self.lids.borrow_mut().push(lid.is_some());
+        KeepAwake::new(reason, false)
+    }
+    fn power(&self) -> Power {
+        self.power.get()
+    }
+    fn lid_daemon(&self) -> stitch_sdk::Result<LoginItem> {
+        self.daemon.get().ok_or(stitch_sdk::Error::Unsupported)
+    }
+    fn set_lid_daemon(&self, on: bool) -> stitch_sdk::Result<LoginItem> {
+        let daemon = if on { LoginItem::On } else { LoginItem::Off };
+        self.daemon.set(Some(daemon));
+        Ok(daemon)
     }
     fn start_drag(&self, _: &Window) -> stitch_sdk::Result<()> {
         self.note("drag", "", &[]);
