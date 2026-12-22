@@ -1,6 +1,7 @@
 //! The content blocker's lists: fetched into `filter-lists` of the data folder, which every session blocks from.
 //! A list that cannot be fetched keeps its last copy, over a short list built in.
 use super::{Host, Rc, Result, Value, addons, chrome, json, tabs, windows::App};
+use lilo_core::outside::outside;
 use lilo_store::settings::Settings;
 use std::{
     cell::Cell,
@@ -420,7 +421,7 @@ impl App {
         for url in sources(settings, &WindowApp::languages()) {
             let (held, name) = (Arc::clone(&round), url.clone());
             // A request that cannot start drops its answer, and its hold with it.
-            let _ = profile.fetch(&url, LARGEST, move |reply| {
+            let _ = profile.fetch(&outside().address(&url), LARGEST, move |reply| {
                 if let Ok(reply) = reply
                     && reply.status == 200
                     && str::from_utf8(&reply.body).is_ok()

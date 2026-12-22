@@ -1,4 +1,5 @@
 use super::{Host, MenuAction, MenuItem, Result, Value, ViewHandle, page};
+use lilo_core::outside::outside;
 use stitch_sdk::{HangAnswer, Navigate};
 
 /// The site of a web page.
@@ -78,9 +79,12 @@ impl Host {
                     return Ok(());
                 }
                 let point = |key| payload.get(key).and_then(Value::as_f64).unwrap_or_default();
-                let Some(command) =
-                    self.window
-                        .popup_menu(&items, point("x"), point("y") + point("height"))?
+                let Some(command) = outside().popup_menu(
+                    &self.window,
+                    &items,
+                    point("x"),
+                    point("y") + point("height"),
+                )?
                 else {
                     return Ok(());
                 };
