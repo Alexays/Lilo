@@ -203,20 +203,6 @@ impl Profiles {
         self.pages.open(&self.engine, id, served, state)
     }
 
-    /// The session of `profile`, or of its private space.
-    pub fn session(
-        &self,
-        profile: &Profile,
-        private: Option<Id>,
-    ) -> stitch_sdk::Result<ProfileHandle> {
-        let Some(space) = private else {
-            return Ok(profile.web.handle());
-        };
-        let open = self.private.borrow();
-        let session = open.get(&space).map(|(_, profile)| profile.handle());
-        session.ok_or(stitch_sdk::Error::Invalid)
-    }
-
     /// Opens the session of a new private space.
     pub fn start(&self, core: &Arc<Core>) -> Result<Id> {
         let id = core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
