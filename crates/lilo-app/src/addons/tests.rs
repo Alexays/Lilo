@@ -1,16 +1,16 @@
 use super::{Addon, Arc, Catalog, Listed, Path, PathBuf, Value, json, put, string};
 use lilo_core::handler::{app::AppCore, tabs::format_id};
 
-const PROFILE: super::Id = 1;
+pub(super) const PROFILE: super::Id = 1;
 const KNOWN: &str = "abcdefghijklmnopabcdefghijklmnop";
 
-fn folder(name: &str) -> PathBuf {
+pub(super) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("lilo-addons-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn extension(dir: &Path, name: &str, more: &str) -> PathBuf {
+pub(super) fn extension(dir: &Path, name: &str, more: &str) -> PathBuf {
     let path = dir.join(name);
     std::fs::create_dir_all(&path).unwrap();
     let manifest = format!(r#"{{"manifest_version":3,"name":"{name}","version":"1.0"{more}}}"#);
@@ -18,7 +18,7 @@ fn extension(dir: &Path, name: &str, more: &str) -> PathBuf {
     path
 }
 
-fn keep(home: &AppCore, key: &str, value: &str) {
+pub(super) fn keep(home: &AppCore, key: &str, value: &str) {
     let mut payload = Value::Object(Vec::new());
     for (field, text) in [
         ("owner", &*format_id(PROFILE)),
@@ -125,7 +125,7 @@ fn a_window_hears_only_the_rows_that_changed() {
     let rows = |b: &str| vec![("a".into(), row("1")), ("b".into(), row(b))];
     let listed = Listed::default();
     let update = |rows, private| {
-        let event = listed.update(rows, private, Some(3))?;
+        let event = listed.update(rows, private, Some(3), Value::Null)?;
         let event = json::parse(str::from_utf8(&event).unwrap()).unwrap();
         assert_eq!(
             event.get("event").unwrap().as_str(),

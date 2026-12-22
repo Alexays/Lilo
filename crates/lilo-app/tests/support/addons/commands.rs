@@ -1,6 +1,10 @@
 //! The commands of the settings, the menus and the address bar, on the extension "Popup" and on one that calls back.
 use super::{Browser, Path, Result, Value, WAIT, WindowApp, fs, json};
-use stitch_sdk::window::{MenuAction, MenuItem};
+use crate::restore::probe;
+use stitch_sdk::{
+    Context,
+    window::{MenuAction, MenuItem},
+};
 
 const ID: &str = "unpacked-2";
 /// Each event the worker hears, and what it finds out, comes back as its badge.
@@ -99,6 +103,22 @@ pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
             .unwrap()
             .contains("createTab")
     );
+    // No extension comes from the store here, so nothing is asked of it.
+    let context = Context::new()?;
+    let mut observer = probe::attach(&context)?;
+    b.choose(&command(&menu, "Check for Extension Updates").unwrap());
+    probe::wait(app, &mut observer, "extensionsChanged", |event| {
+        let last = event.get("updateCheck").and_then(|c| c.get("lastCheck"));
+        last.and_then(Value::as_f64).is_some_and(|last| last > 0.)
+    });
+    // A folder of the user is never replaced.
+    send(b, "updateExtension", &on)?;
+    probe::wait(app, &mut observer, "extensionActionCompleted", |event| {
+        event.get("action").and_then(Value::as_str) == Some("update")
+            && event.get("success") == Some(&Value::Bool(false))
+    });
+    drop(observer);
+    assert!(b.extension_ready(ID));
     calls(b, app, dir)
 }
 

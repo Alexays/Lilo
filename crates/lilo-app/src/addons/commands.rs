@@ -69,8 +69,14 @@ impl App {
             }
         }
         for (id, action, error) in ended {
-            let error = Some(&*error).filter(|error| !error.is_empty());
-            acknowledge(&id, action, error);
+            let runs = error.is_empty();
+            if action == "update" {
+                profile.addons.borrow_mut().settle_update(&id, runs);
+                if !runs {
+                    self.follow_addons(profile);
+                }
+            }
+            acknowledge(&id, action, Some(&*error).filter(|_| !runs));
         }
     }
 
@@ -211,8 +217,11 @@ impl Host {
         self.addons.tab.set(tab);
         let profile = self.profile();
         let live = profile.web.raw();
-        let rows = profile.addons.borrow().rows(Some(live), session.raw(), tab);
-        if let Some(event) = self.addons.update(rows, private, self.space()) {
+        let catalog = profile.addons.borrow();
+        let rows = catalog.rows(Some(live), session.raw(), tab);
+        let check = catalog.update_check(&self.app.addons.look.borrow());
+        drop(catalog);
+        if let Some(event) = self.addons.update(rows, private, self.space(), check) {
             chrome::send(self.id, &event);
         }
         if self.app.front().is_some_and(|front| front.id == self.id) {
@@ -395,6 +404,8 @@ impl Host {
             }
             "uninstallExtension" => self.app.uninstall(&self.addons_of(payload)?, id),
             "reloadExtension" => self.app.reload(&self.addons_of(payload)?, id),
+            "updateExtension" => App::update_extension(&self.addons_of(payload)?, id),
+            "checkExtensionUpdates" => self.app.look_for_extension_updates()?,
             "setExtensionSiteAccess" | "setExtensionPrivateAccess" | "setExtensionUserScripts" => {
                 let (key, value) = match action {
                     "setExtensionPrivateAccess" => ("allowsPrivateAccess", allowed()),
