@@ -3,7 +3,7 @@ use super::{
     Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, addons,
     chrome,
     diagnostics::Diagnostics,
-    folder,
+    filters, folder,
     imports::Imports,
     json, menus,
     onboarding::Launch,
@@ -17,7 +17,7 @@ use lilo_store::app;
 use std::{rc::Weak, sync::Arc, time::Duration};
 use stitch_sdk::{
     Size,
-    window::{Rect, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
@@ -34,6 +34,7 @@ pub(super) struct App {
     pub profiles: Profiles,
     pub shortcuts: RefCell<Shortcuts>,
     pub addons: addons::Shared,
+    pub lists: filters::Lists,
     /// The last used comes last.
     windows: RefCell<Vec<Rc<Host>>>,
     /// Whether a window painted its interface, which work that can wait lets go first.
@@ -86,6 +87,7 @@ impl App {
             profiles,
             shortcuts: RefCell::new(Shortcuts::open(settings)),
             addons: addons::Shared::default(),
+            lists: filters::Lists::default(),
             windows: RefCell::default(),
             started: Cell::default(),
             closed: Cell::default(),
@@ -240,7 +242,11 @@ impl App {
         )?;
         let initial = profile.core.open_window(id, opening)?;
         let hints = String::from_utf8(self.shortcuts.borrow().hints())?;
-        let boot = format!("window.__liloBootstrapEvents=[{initial},{hints}];");
+        let boot = format!(
+            r#"window.__liloBootstrapEvents=[{{"biometricsAvailable":{},{},{hints}];"#,
+            Secrets::biometrics_available(),
+            initial.trim_start_matches('{'),
+        );
         let window = (self.create)(&WindowConfig {
             title: "Lilo".into(),
             titlebar: TitlebarStyle::Hidden,

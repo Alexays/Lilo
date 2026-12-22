@@ -2,12 +2,15 @@
 mod addons;
 mod address;
 mod blocker;
+mod browsing;
 mod context;
 mod diagnostics;
 mod downloads;
+mod filters;
 mod folder;
 mod history;
 mod imports;
+mod locks;
 mod menus;
 mod onboarding;
 mod overlays;
@@ -117,6 +120,10 @@ impl Browser {
         let app = App::open(runtime, context, dir, create, Box::new(key))?;
         Ok(Self { app })
     }
+    /// Fetches the content blocker's lists when they are old, from now on.
+    pub fn keep_filter_lists(&self) -> Result<()> {
+        self.app.keep_lists()
+    }
     fn front(&self) -> Rc<Host> {
         self.app.front().expect("a window is open")
     }
@@ -214,6 +221,8 @@ impl Host {
             let payload = msg.get("payload");
             let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
             let locale = setting && key == Some("locale");
+            let lists = setting && key.is_some_and(|key| filters::CHOICES.contains(&key));
+            let rules = setting && key.is_some_and(|key| filters::RULES.contains(&key));
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
@@ -228,6 +237,9 @@ impl Host {
             }
             if rests {
                 self.app.rest_soon().unwrap_or_else(Self::alert);
+            }
+            if lists || rules {
+                self.app.filters_changed(lists).unwrap_or_else(Self::alert);
             }
             if locale {
                 self.app.refresh_menus().unwrap_or_else(Self::alert);
@@ -277,9 +289,26 @@ impl Host {
             "requestDownloadsSnapshot" | "cancelDownload" | "eraseDownload" => {
                 self.downloads(action, payload);
             }
-            "openDownload" | "removeDownloadFile" | "showDownloadsFolder" => {
-                self.download_files(action, payload)?;
+            "openDownload"
+            | "removeDownloadFile"
+            | "showDownloadsFolder"
+            | "retryDownload"
+            | "showDownloadInFinder"
+            | "quickLookDownload"
+            | "startDownloadDrag" => self.download_files(action, payload)?,
+            "clearBrowsingData" => self.clear_browsing_data(payload),
+            "allowCertificateException" | "showTabSecurityInfo" => {
+                self.certificate(action, payload)?;
             }
+            "getContentBlockerStatus" | "updateFilterLists" | "loadBypassingContentBlocker" => {
+                self.filter_lists(action)?;
+            }
+            "beginTabFolderLockSetup"
+            | "setTabFolderLock"
+            | "changeTabFolderPassword"
+            | "removeTabFolderLock"
+            | "setTabFolderBiometrics"
+            | "unlockTabFolder" => self.folder_lock(action, payload)?,
             "getBrowsingDataSizes" => {
                 chrome::send(self.id, &self.core().browsing_data_sizes());
             }

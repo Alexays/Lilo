@@ -386,6 +386,13 @@ impl Host {
         }
         menu.add("Copy All URLs", copy).enabled(!held.is_empty());
         menu.line();
+        if folder.lock.is_some() {
+            menu.add("Change Password…", on("changeTabFolderPassword"));
+            menu.add("Remove Lock", on("removeTabFolderLock"));
+        } else {
+            menu.add("Lock Folder…", on("beginTabFolderLockSetup"));
+        }
+        menu.line();
         menu.add("Delete Folder", on("deleteTabFolder"));
     }
 

@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "Site izni kaldırıldı",
 		"No history store available": "Kullanılabilir geçmiş deposu yok",
 		"Browsing data cleared": "Tarama verileri temizlendi",
+		"Could not clear browsing data: %@": "Tarama verileri temizlenemedi: %@",
 		"Could not clear browsing history: %@": "Tarama geçmişi temizlenemedi: %@",
 		"Extension diagnostics cleared": "Genişletme tanılaması temizlendi",
 		"Extension diagnostics copied": "Genişletme tanılaması kopyalandı",

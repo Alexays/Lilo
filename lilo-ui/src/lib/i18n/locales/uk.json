@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "Дозвіл сайту відкликано",
 		"No history store available": "Сховище історії недоступне",
 		"Browsing data cleared": "Дані перегляду очищено",
+		"Could not clear browsing data: %@": "Не вдалося очистити дані перегляду: %@",
 		"Could not clear browsing history: %@": "Не вдалося очистити історію перегляду: %@",
 		"Extension diagnostics cleared": "Діагностику розширень очищено",
 		"Extension diagnostics copied": "Діагностику розширень скопійовано",

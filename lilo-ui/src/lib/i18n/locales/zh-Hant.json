@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "已撤銷網站權限",
 		"No history store available": "沒有可用的歷史記錄儲存區",
 		"Browsing data cleared": "已清除瀏覽資料",
+		"Could not clear browsing data: %@": "無法清除瀏覽資料：%@",
 		"Could not clear browsing history: %@": "無法清除瀏覽歷史記錄：%@",
 		"Extension diagnostics cleared": "已清除延伸功能診斷",
 		"Extension diagnostics copied": "已拷貝延伸功能診斷",

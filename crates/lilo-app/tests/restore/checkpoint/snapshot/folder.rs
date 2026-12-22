@@ -47,6 +47,21 @@ pub fn check(b: &Browser) -> Result<()> {
         );
         b.command("deleteTabFolder", &json::parse(&data)?)
     };
+    // Without a password there is no lock to put, and without a lock nothing to unlock.
+    for action in [
+        "unlockTabFolder",
+        "setTabFolderLock",
+        "beginTabFolderLockSetup",
+    ] {
+        b.command(action, &payload("id", FOLDER))?;
+    }
+    let mut setups = 0;
+    probe::drain(&mut observer, |msg| {
+        let event = msg.get("event").and_then(Value::as_str).unwrap_or_default();
+        assert_ne!(event, "folderUnlockFailed");
+        setups += u32::from(event == "beginFolderLockSetup");
+    })?;
+    assert_eq!(setups, 1);
     let mut stale = String::new();
     for confirmed in [false, true] {
         ask()?;

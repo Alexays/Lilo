@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "Site permission revoked",
 		"No history store available": "No history store available",
 		"Browsing data cleared": "Browsing data cleared",
+		"Could not clear browsing data: %@": "Could not clear browsing data: %@",
 		"Could not clear browsing history: %@": "Could not clear browsing history: %@",
 		"Extension diagnostics cleared": "Extension diagnostics cleared",
 		"Extension diagnostics copied": "Extension diagnostics copied",

@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "Websiteberechtigung widerrufen",
 		"No history store available": "Kein Verlaufsspeicher verfügbar",
 		"Browsing data cleared": "Browserdaten gelöscht",
+		"Could not clear browsing data: %@": "Browserdaten konnten nicht gelöscht werden: %@",
 		"Could not clear browsing history: %@": "Browserverlauf konnte nicht gelöscht werden: %@",
 		"Extension diagnostics cleared": "Erweiterungsdiagnose geleert",
 		"Extension diagnostics copied": "Erweiterungsdiagnose kopiert",

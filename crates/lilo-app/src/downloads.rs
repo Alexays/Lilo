@@ -1,7 +1,7 @@
 //! What the user does with a download's file and its row.
 use super::{Host, Result, Value, context::Menu, tabs::message, words::say};
 use lilo_store::downloads::Download;
-use std::{fmt::Write as _, path::Path};
+use std::path::Path;
 use stitch_sdk::window::{Dialog, Shell};
 
 /// Files that run when opened. Archives are left out: what they hold is quarantined as it comes out.
@@ -29,18 +29,6 @@ fn risky(path: &Path) -> bool {
     extension.is_some_and(|ext| RISKY.contains(&ext.to_lowercase().as_str()))
 }
 
-fn file_url(path: &Path) -> String {
-    let mut url = String::from("file://");
-    for &byte in path.as_os_str().as_encoded_bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
-            url.push(char::from(byte));
-        } else {
-            let _ = write!(url, "%{byte:02X}");
-        }
-    }
-    url
-}
-
 /// A row's menu, by what the row and its file are now.
 pub(super) fn menu(menu: &mut Menu, row: &Download) {
     let act = |action| {
@@ -49,7 +37,12 @@ pub(super) fn menu(menu: &mut Menu, row: &Download) {
     };
     if row.state == "complete" && !row.missing {
         menu.add("Open", act("open"));
+        menu.add("Quick Look", act("quickLook"));
+        menu.add("Show in Finder", act("showInFinder"));
         menu.line();
+    }
+    if row.state == "interrupted" && row.source != "blob" {
+        menu.add("Retry", act("retry"));
     }
     menu.add("Copy URL", message("copyText", &[("text", &row.url)]));
     if matches!(row.state.as_str(), "inProgress" | "paused") {
@@ -68,7 +61,7 @@ impl Host {
         let core = self.core();
         if action == "showDownloadsFolder" {
             if let Some(dir) = core.downloads_folder(private) {
-                Shell::open_external(&file_url(&dir))?;
+                Shell::open_path(&dir)?;
             }
             return Ok(());
         }
@@ -78,9 +71,22 @@ impl Host {
         if action == "removeDownloadFile" {
             return Ok(core.remove_download_file(private, id)?);
         }
+        if action == "retryDownload" {
+            return Ok(core.retry_download(private, id)?);
+        }
         let Some(path) = core.downloaded_file(private, id) else {
             return Ok(());
         };
+        match action {
+            "showDownloadInFinder" => return Ok(Shell::reveal(&path)?),
+            "quickLookDownload" => return Ok(self.window.quick_look(&[path])?),
+            "startDownloadDrag" => {
+                // Refused once the button is up again, which is only a click.
+                let _ = self.window.drag_files(&[path]);
+                return Ok(());
+            }
+            _ => {}
+        }
         if risky(&path) {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let text = say("%@ was downloaded from the internet. Open it anyway?");
@@ -90,7 +96,7 @@ impl Host {
                 return Ok(());
             }
         }
-        Shell::open_external(&file_url(&path))?;
+        Shell::open_path(&path)?;
         Ok(())
     }
 }
@@ -101,9 +107,7 @@ mod tests {
     use stitch_sdk::window::{MenuAction, MenuItem};
 
     #[test]
-    fn a_file_opens_by_its_escaped_url_and_a_program_asks_first() {
-        let url = file_url(Path::new("/d/a b#1?%é.pdf"));
-        assert_eq!(url, "file:///d/a%20b%231%3F%25%C3%A9.pdf");
+    fn a_program_asks_before_it_opens() {
         assert!(risky(Path::new("/d/Setup.DMG")) && !risky(Path::new("/d/dmg")));
     }
 
@@ -139,13 +143,13 @@ mod tests {
         assert_eq!(shown("paused", false), "copy cancel");
         assert_eq!(
             shown("complete", false),
-            "open copy deleteFile removeFromList"
+            "open quickLook showInFinder copy deleteFile removeFromList"
         );
         assert_eq!(shown("complete", true), "copy removeFromList");
         assert_eq!(
             shown("interrupted", false),
-            "copy deleteFile removeFromList"
+            "retry copy deleteFile removeFromList"
         );
-        assert_eq!(shown("interrupted", true), "copy removeFromList");
+        assert_eq!(shown("interrupted", true), "retry copy removeFromList");
     }
 }

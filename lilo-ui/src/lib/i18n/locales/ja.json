@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "サイトのアクセス権を取り消しました",
 		"No history store available": "利用できる履歴ストアがありません",
 		"Browsing data cleared": "閲覧データを消去しました",
+		"Could not clear browsing data: %@": "閲覧データを消去できませんでした：%@",
 		"Could not clear browsing history: %@": "閲覧履歴を消去できませんでした：%@",
 		"Extension diagnostics cleared": "機能拡張の診断情報を消去しました",
 		"Extension diagnostics copied": "機能拡張の診断情報をコピーしました",

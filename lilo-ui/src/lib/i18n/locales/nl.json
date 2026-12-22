@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "Websitebevoegdheid ingetrokken",
 		"No history store available": "Geen geschiedenisopslag beschikbaar",
 		"Browsing data cleared": "Browsegegevens gewist",
+		"Could not clear browsing data: %@": "Browsegegevens konden niet worden gewist: %@",
 		"Could not clear browsing history: %@": "Browsegeschiedenis kon niet worden gewist: %@",
 		"Extension diagnostics cleared": "Extensiediagnostiek gewist",
 		"Extension diagnostics copied": "Extensiediagnostiek gekopieerd",

@@ -1,6 +1,6 @@
 use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
-    WindowApp, addons, chrome, parse_id,
+    WindowApp, addons, chrome, filters, parse_id,
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
 use std::sync::Arc;
@@ -54,6 +54,7 @@ impl Profiles {
         let owner = Arc::downgrade(&core);
         let web = Self::create(
             &core,
+            home.dir(),
             engine,
             Some(&session),
             &cookie_key,
@@ -123,6 +124,7 @@ impl Profiles {
 
     fn create(
         core: &Core,
+        root: &Path,
         engine: &EngineHandle,
         directory: Option<&Path>,
         cookie_key: &[u8],
@@ -145,18 +147,26 @@ impl Profiles {
         let profile = ProfileHandle::create_with(engine, &config, events)?;
         extensions::register_profile(profile.raw(), directory.is_none(), directory.map(|_| core));
         session::configure(core, profile.raw(), languages);
+        filters::start(&core.settings, root, profile.raw());
         Ok(profile)
     }
 
     fn start(&self, core: &Arc<Core>) -> Result<Id> {
         let id = core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
         let owner = Arc::downgrade(core);
-        let profile = Self::create(core, &self.engine, None, &[], move |mut event| {
-            if let Some(core) = owner.upgrade() {
-                core.download_events(Some(id), &mut event.events);
-                addons::receive(event);
-            }
-        })?;
+        let profile = Self::create(
+            core,
+            self.home.dir(),
+            &self.engine,
+            None,
+            &[],
+            move |mut event| {
+                if let Some(core) = owner.upgrade() {
+                    core.download_events(Some(id), &mut event.events);
+                    addons::receive(event);
+                }
+            },
+        )?;
         core.open_private(id, profile.handle());
         self.private
             .borrow_mut()

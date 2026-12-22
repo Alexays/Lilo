@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "Cofnięto uprawnienie witryny",
 		"No history store available": "Brak dostępnego magazynu historii",
 		"Browsing data cleared": "Wyczyszczono dane przeglądania",
+		"Could not clear browsing data: %@": "Nie udało się wyczyścić danych przeglądania: %@",
 		"Could not clear browsing history: %@": "Nie udało się wyczyścić historii przeglądania: %@",
 		"Extension diagnostics cleared": "Wyczyszczono diagnostykę rozszerzeń",
 		"Extension diagnostics copied": "Skopiowano diagnostykę rozszerzeń",

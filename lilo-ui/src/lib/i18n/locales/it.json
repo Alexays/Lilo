@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "Permesso del sito revocato",
 		"No history store available": "Nessun archivio della cronologia disponibile",
 		"Browsing data cleared": "Dati di navigazione cancellati",
+		"Could not clear browsing data: %@": "Impossibile cancellare i dati di navigazione: %@",
 		"Could not clear browsing history: %@": "Impossibile cancellare la cronologia di navigazione: %@",
 		"Extension diagnostics cleared": "Diagnostica delle estensioni cancellata",
 		"Extension diagnostics copied": "Diagnostica delle estensioni copiata",

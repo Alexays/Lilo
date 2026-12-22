@@ -2413,6 +2413,7 @@
 		"Site permission revoked": "已撤销网站权限",
 		"No history store available": "没有可用的历史记录存储",
 		"Browsing data cleared": "已清除浏览数据",
+		"Could not clear browsing data: %@": "无法清除浏览数据：%@",
 		"Could not clear browsing history: %@": "无法清除浏览历史记录：%@",
 		"Extension diagnostics cleared": "已清除扩展诊断信息",
 		"Extension diagnostics copied": "已拷贝扩展诊断信息",

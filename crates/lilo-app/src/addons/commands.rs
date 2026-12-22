@@ -476,7 +476,7 @@ impl Host {
         );
     }
 
-    fn completed(&self, action: &str, told: &str, done: bool) {
+    pub(crate) fn completed(&self, action: &str, told: &str, done: bool) {
         let fields = vec![
             ("action", string(action)),
             ("message", string(&say(told))),

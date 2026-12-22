@@ -27,11 +27,25 @@ pub fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
 }
 
+/// The running app, for work that comes back to this thread without it.
+pub fn app() -> Option<Rc<App>> {
+    APP.with_borrow(Weak::upgrade)
+}
+
+/// Runs `work` on the window `id`, if it is still open, then shows what it changed.
+pub fn with_window(id: u64, work: impl FnOnce(&Host) -> Result<()>) {
+    let Some(host) = app().and_then(|app| app.windows().into_iter().find(|w| w.id == id)) else {
+        return;
+    };
+    work(&host).unwrap_or_else(Host::alert);
+    host.app.settle().unwrap_or_else(Host::alert);
+}
+
 pub fn receive(update: ProfileEvent) {
     if update.events.is_empty() {
         return;
     }
-    let Some(app) = APP.with_borrow(Weak::upgrade) else {
+    let Some(app) = app() else {
         return;
     };
     let raw = update.profile;

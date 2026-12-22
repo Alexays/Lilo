@@ -9,7 +9,7 @@ fn main() -> Result<()> {
     let root = dir.clone();
     let app = std::rc::Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = Box::leak(Box::new(stitch_sdk::Context::new()?));
-    let _browser = Browser::open(&app, context, &dir, Window::new, move |session| {
+    let browser = Browser::open(&app, context, &dir, Window::new, move |session| {
         let root = root.canonicalize()?;
         // The Swift app's data folders open under the key it keeps for each of its builds.
         let app = match root.file_name().and_then(|name| name.to_str()) {
@@ -26,6 +26,7 @@ fn main() -> Result<()> {
         };
         profile_key(app, "cookies", session)
     })?;
+    browser.keep_filter_lists()?;
     app.run();
     Ok(())
 }

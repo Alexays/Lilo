@@ -77,5 +77,18 @@ pub(super) fn check(
     wait(app, page, "browsingDataSizesLoaded", |msg| {
         msg.get("historyEntries").and_then(Value::as_i64) > Some(0)
     });
+    b.command("getContentBlockerStatus", &Value::Null)?;
+    wait(app, page, "contentBlockerStatus", |msg| {
+        msg.get("lists").and_then(Value::as_i64) == Some(0)
+    });
+    // The engine's part ends later, the history's alone at once: each answers its dialog.
+    for kinds in [r#""cache""#, ""] {
+        let ask = format!(r#"{{"kinds":[{kinds}],"range":"hour"}}"#);
+        b.command("clearBrowsingData", &json::parse(&ask)?)?;
+        wait(app, page, "settingsActionCompleted", |msg| {
+            let text = |key| msg.get(key).and_then(Value::as_str);
+            text("action") == Some("clearBrowsingData") && text("level") == Some("success")
+        });
+    }
     Ok(())
 }

@@ -161,8 +161,7 @@ calls.rs answers what the engine leaves to its host. A space is a window to exte
 App::place_tabs tells the engine where each loaded tab is, from App::settle and when a window comes forward. lilo-core sends only what changed. The muted flag of a placement is what silences a page: call it after a mute.
 A popup opens in two steps: the engine first grants the tab to the extension, then asks for its popup.
 Keys of extension commands are hidden items of the menu bar. An action of Lilo keeps its keys.
-The list of sites the blocker leaves alone is kept, but lilo-app hands the engine no filter list yet: nothing is blocked.
-Missing, for lack of an API in stitch-sdk: installs from the store and updates (fetch, unpack_extension), the filter lists and their status (set_filters, fetch), a reload without the blocker, the count of blocked requests, the list of chrome.debugger sessions and their end.
+Missing, for lack of an API in stitch-sdk: installs from the store and updates (fetch, unpack_extension), the count of blocked requests, the list of chrome.debugger sessions and their end.
 Extensions add nothing to page context menus. An icon given as pixels is not drawn. A menu item an extension creates only when installed is absent after a relaunch.
 Written but not run: the journey in tests/support/addons, the only test of tab placement and of calls through the engine. Not checked on screen: every dialog, menu and popup of extensions, and a real folder of the Swift app.
 
@@ -930,7 +929,7 @@ The mute flag reaches the engine through the tabs given to extensions.
 pages.rs loads the command bar's top hit out of sight for a blank tab, and hands the page over when that tab goes to the same address. It also wakes the page of the space a slide brings in. Host::rest, after each show, freezes or drops what was made ready. Any other tab only connects to the site.
 A hang reaches every window's interface once, with the page's host: there is no public suffix list, so two hosts of one site count apart. Reload ends a hung page's process. A window opened during a hang does not learn of it, and a hung page off screen is not ended.
 The report of a hang carries the origin only. The WebKit and macOS versions stay empty in the form.
-A tab in a locked folder never loads: view_for refuses it and the window shows the lock. Locking again moves the windows to another tab and ends the pages. Nothing unlocks a folder yet, nor sets a lock: that needs the Keychain, PBKDF2 and the system's authentication from Stitch. The Keychain item to stay compatible with is described in Lilo/Tabs/FolderLock.swift.
+A tab in a locked folder never loads: view_for refuses it and the window shows the lock. Locking again moves the windows to another tab and ends the pages.
 Moving a pane swaps it with the one it touches on that side, from the layout's ratios.
 Opened files are tabs on file: addresses, left out of the history. The panel does not filter types: Stitch's has no filter.
 PARITY.md names the Stitch API each missing page tool waits for. The form of these calls is a proposal.
@@ -983,23 +982,37 @@ A hosted link uses the profile's download folder or Stitch's save dialog. Automa
 A stalled local response checks that cancellation interrupts the row and removes the partial file before the server closes. The compacted log lost its last update (0 instead of 42 bytes after reopen). Apply changes before encoding. Map session transfer IDs to durable row IDs and ignore late progress.
 A row says what its file is. After a crash, a transfer left in flight is complete when its file has the announced length, else interrupted with the bytes on disk, or missing. A failed or cancelled transfer has no file, since Stitch removes it. A file found gone when it is opened marks its row, and so does a new download that takes its path. Only a row that still has its file can delete it.
 Transfers stop before their Stitch profile does: when a private space or a profile is deleted, and on quit. Stitch has no resume, so nothing is worth keeping.
-Files open through Shell::open_external with a file URL, programs after a question. Show Downloads Folder opens the chosen folder, else the last download's, since without a chosen one each save asks where.
+Retry downloads the address again on the same row, whatever the server says of it. Lists::retried lets that transfer in without a gesture. A blob's bytes came from its page, so it offers none.
+Programs ask before they open. Show Downloads Folder opens the chosen folder, else the last download's, since without a chosen one each save asks where.
+Waiting for Stitch: pausing and resuming a transfer (pauseDownload, resumeDownload, and unfinished downloads kept over a quit).
+Not checked on screen: the save dialog, the Downloads screen, the row menu, Quick Look, Finder, dragging a file out, and the question before a program.
 
 ## Browsing data
 
-Clear Browsing Data opens its dialog, but clearBrowsingData is not handled: Stitch clears cookies, storage and caches in its C interface only, and clearing the history alone would claim more than it does. Until then the dialog's Clear button waits for an answer that never comes, and can be cancelled. Sizes give the history alone, a kind left out being one not measured.
+Clear Browsing Data erases the history, then asks the engine for the rest and answers its dialog once that is on the drive. Every path answers, with the first failure if there is one. Cookies also take what the network learned of the sites, site data takes everything the engine keeps, and site permissions when the range is all time. Only the regular profile of the window is cleared.
+Sizes give the history alone, a kind left out being one not measured. The setting that clears site data on quit does nothing yet.
 allowPopups keeps the site's answer and clears the tab's mark. Nothing reads or sets either yet: that comes with opening page popups (STITCH_EVENT_NEW_VIEW).
-allowCertificateException waits too: session::allow_certificate and PageState::certificate are there, but nothing says the host requires HTTPS (HSTS), and such a host must get no exception, as in Chrome and the Swift app.
+A certificate exception holds for the session and that leaf, never for a site that requires HTTPS (HSTS). The certificate sheet shows only for a page that failed on its certificate: Stitch keeps none for a page that loaded, which waits for PageState::certificate to have it.
+Waiting for Stitch: the sites with data and their kinds (getWebsiteData, removeWebsiteData, websiteDataLoaded), and the bytes of cookies, storage and cache.
+Not checked on screen: the dialog, the certificate sheet, an exception on a real page.
 
-Missing from the SDK, with the commands that wait:
-- ProfileHandle::clear_data(kinds, site: Option<&str>, since_ms, tag): clearBrowsingData, removeWebsiteData.
-- ProfileHandle::website_data(tag), each site with its kinds, and bytes by kind: getWebsiteData, websiteDataLoaded, the other sizes.
-- ProfileHandle::download(url): retryDownload. ProfileHandle::pause_download(id) and resume_download(id): pauseDownload, resumeDownload.
-- Shell::reveal(path): showDownloadInFinder. Window::quick_look(path): quickLookDownload. Window::drag_files(paths): startDownloadDrag.
-- CertificateRef::hsts: allowCertificateException. PageState::certificate for a page that loaded, and Window::show_certificate(chain, host): showTabSecurityInfo.
+## Folder locks
 
-The row's menu leaves out Retry, Quick Look, Show in Finder and Open in Terminal until their commands work.
-Not checked on screen: the save dialog, the Downloads screen, the row menu, opening a file and the question before a program.
+locks.rs keeps a password as the Swift app does: 16 bytes of salt then PBKDF2-HMAC-SHA256 in 600 000 rounds, in the system's store under `<app>.folder-lock` and the folder's id. The data folder's name (Lilo, Lilo-Nightly, Lilo-Debug) picks the app, so existing locks open. Any other folder has a name of its own. The state holds only whether Touch ID may open the folder.
+Hashing and the store run on a thread, and the answer comes back to the window that asked. A lock only changes on an open folder: relock keeps it open, protect_folder locks it.
+Stitch authenticates by Touch ID or the login password, never by Touch ID alone. A folder that allows Touch ID already opens by the login password, through the forgotten password link.
+Folders do not lock by themselves yet, after folderAutoLockMinutes or when the screen locks or the Mac sleeps: that needs the user's idle time and those signals from Stitch.
+macOS may ask before giving a differently signed build the Swift app's item. Not checked with a real item, nor on screen: the forms, the authentication sheet. No test writes to the Keychain.
+
+## Content blocker
+
+filters.rs fetches the lists into `filter-lists` of the data folder, and every session gets them before its first page, private ones too. A short built-in list is always under them, so ads are blocked before the first fetch and offline. Only uBlock's own lists are trusted. The elements the user hid and the domains never blocked make a last list.
+Lists are fetched when they are four hours old, by one timer, only while the blocker is on. A failure is tried again after ten minutes. Only main.rs starts this, so a test never reaches the network. Sessions take the lists again only when one changed.
+Reading the lists happens on the main thread at the opening of each session: about 25 files. Its time was not measured. Stitch compiles them on its own thread and keeps the result.
+Going past a blocked page leaves its site unfiltered until Lilo quits or a site policy changes; the Swift app does so for one load.
+The lists of the Swift app are in its HTTP cache and are fetched again once. Low Data Mode is not respected.
+Waiting for Stitch: the count of blocked requests of a page (trackersBlockedChanged).
+Not checked on screen: the status in Settings, an ad blocked on a real page.
 
 ## Site permissions
 

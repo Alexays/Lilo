@@ -9,7 +9,7 @@ use stitch_sdk::{
     json::{self, Value},
 };
 
-/// A page whose download stalls until the returned sender goes.
+/// A page whose download stalls until the returned sender goes, then breaks off.
 pub(super) fn serve() -> Result<(String, mpsc::Sender<()>)> {
     let server = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}/", server.local_addr()?);
@@ -22,7 +22,7 @@ pub(super) fn serve() -> Result<(String, mpsc::Sender<()>)> {
                 let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 1000000\r\n\r\n");
                 let _ = socket.write_all(&vec![1; 65536]);
                 let _ = wait.recv_timeout(WAIT);
-                return;
+                continue;
             }
             let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<title>Cancel</title><a style='position:fixed;inset:0' download='pending.bin' href='/pending'>Save</a>");
         }
@@ -72,6 +72,23 @@ pub(super) fn check(
         cancelled && !path.exists()
     }));
     drop(release);
+    b.command("retryDownload", &payload)?;
+    let mut states = Vec::new();
+    let broken = app.run_until(WAIT, || {
+        probe::drain(page, |msg| {
+            if msg.get("id").and_then(Value::as_i64) == id
+                && let Some(state) = msg.get("state").and_then(Value::as_str)
+            {
+                states.push(state.to_owned());
+            }
+        })
+        .unwrap();
+        states.last().is_some_and(|state| state == "interrupted")
+    });
+    assert!(
+        broken && states.iter().any(|state| state == "inProgress"),
+        "{states:?}"
+    );
     b.command("eraseDownload", &payload)?;
     Ok(())
 }
