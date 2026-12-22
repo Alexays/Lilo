@@ -923,8 +923,8 @@ spelling.rs keeps the choices of Spelling and Substitutions, which Stitch forget
 Shortcuts::record decides what recorded keys do: kept, refused for the action that has them, or waited for. The App Shortcuts of System Settings win: set_menu_bar reads what macOS gave each item, Settings shows those keys and they conflict like any other. They come by action, so each action needs a command of its own. They are read when the menus are set, so a change made in System Settings shows at the next one.
 words.rs checks that every text written in the sources, menus included, is in the 15 catalogs.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
-Missing, each with its own lot: items for agents, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
-Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
+Missing, with its own lot: items for agents. Stitch lacks: context menus in cross-process frames.
+tests/support/keys.rs hands App::press the keys Stitch would: recording, the switcher, Command over a link. Not checked on screen: the menus as macOS draws them, the same with real keys, the global shortcut pressed from another app, the page of Lilo Help, which is on the network.
 
 ## Packaging and updates
 
@@ -1021,8 +1021,14 @@ Responsive Design Mode clips a device larger than the room, it does not scale it
 A page's window opens as a tab beside its opener, one asked for with a size as a Little window. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
 The desktop picture is read again when the window takes the focus: nothing tells that it changes.
 Translate Page runs translate.js in the page once asked, and never before: it hands over 64 texts at a time, then waits for those the page adds. A second choice, or a refused language download, gives the page its own text back. A page already in the user's language does nothing. The system's translator is not tested, since it can ask for a download.
-tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture and copies no address, since that replaces the clipboard, and asks no search engine. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. Recording a shortcut and the switcher's keys need key presses the app itself hears, which Stitch cannot simulate. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
+tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture and copies no address, since that replaces the clipboard, and asks no search engine. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
 Not checked on screen: the open panel, a real hang, the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
+
+## What tests replace
+
+`lilo_core::outside` is the last call to the system: questions, clipboard, secrets, Touch ID, default browser, openers, window drag and zoom, search index. tests/support/around.rs stands in for it, notes each call and gives the answers, so the journey leaves nothing on the machine. What the real calls do is not tested.
+`Heard` (around.rs) hears the interface's events and hands each one on. While it lives, waits go through it, or the interface gets nothing.
+The Sidebar row of PARITY.md names shell.rs for the five levels. Reordering is in panes/removal.rs, pinning in menus.rs, archiving in lilo-core's tab_batches.rs, sound and capture in its media.rs.
 
 ## Data folder
 
@@ -1063,7 +1069,7 @@ A folder without a space gets the onboarding, one with spaces never does. onboar
 diagnostics.rs times the launch from App::open, not from the start of the process, and keeps the interface's errors in memory. A broken page's report names its host, never its path.
 setups.rs keeps the camera, microphone and speaker of each set of displays, in the Swift app's format, and puts them back for 10 seconds after the displays change. It only watches while the setting is on. tests/support/services.rs asks with the setting off, since on it would change the devices of the machine.
 Missing until Stitch offers it: a relaunch (Re-import from Lilo).
-Not checked on screen: the onboarding, the import panel, What's New, the diagnostics screen, the crash banner, opening System Settings and Passwords. tests/support/onboarding.rs is written and was not run.
+tests/support/shell.rs opens What's New, copies the diagnostics, asks for System Settings and Passwords, and opens a folder whose last run did not end well. News that show by themselves after an update are not tested. Not checked on screen: the looks of all these.
 
 ## Little windows, links and processes
 
@@ -1079,7 +1085,7 @@ icons.rs shows the chosen icon and the season's when a window takes the focus. I
 The interface draws the handle of a split pane over its surface (SplitPaneHandle.svelte): a grip that takes only its own 66 by 10 points from the page.
 system.rs asks the system about the default browser when the interface does, and tells the interface of low power and reduced transparency as they change. The Dock's menu runs commands of the menu bar.
 Limits of a Little window: it opens over the front window, not on the screen under the pointer, and not over another app's full screen. The start card keeps the traffic lights. Escape in the page goes to the page. Its downloads show in the browser windows. A popup's page has the size asked for, from 360 by 240 to the size of its opener's window: Stitch does not tell the screen's. The spaces it offers are those of its opening.
-Not checked on screen: all of the above. tests/support/system.rs is written and was not run.
+tests/support/little.rs covers the window and the rules, tests/support/shell.rs the default browser, the processes, full screen and the questions before a terminal is closed. The source tree has no icons, so icons.rs is tested on a folder of its own. Not checked on screen: all of the above.
 
 ### Signals that may go
 
@@ -1091,7 +1097,7 @@ AppleScript: scripts.rs answers Window::on_script by the keys of Lilo/Resources/
 Spotlight: spotlight.rs sends the links of `bookmarks.urls`, the store extensions write to, as the Swift app does. The bookmarked tabs of the sidebar are in neither. A change waits a second, then sends only its difference from the profile's `spotlight` file, written once the system confirmed. Nothing tells that the system lost its index, so the first look of a week clears the group and sends it all. The groups have the Swift app's names, so that look also removes its entries. A chosen result comes back through on_open_urls. With 2,000 bookmarks (174 kB) a look that finds nothing new takes 1.8 ms of the main loop and one that finds a new link 6.5 ms, file included (medians of 21 runs of an unoptimized build on a busy M4 Pro). The system's own indexing was not measured, since tests never reach the real index.
 Two data folders under the same bundle share the group of a profile with the same id, as a throwaway folder would.
 Screen Time: Host::tell_screen_time tells the page of each pane as panes mount, as an address changes and as an agent takes or leaves a tab. A private space and an agent's tab pass `private`: the limits hold and nothing is recorded, as in the Swift app. A covered page has its media paused. Peek, glances and Little windows are not told, as in the Swift app. Media that starts after the cover is not silenced. Run from the source tree, lilo-app tells nothing, so no test reaches the user's record.
-Not checked on screen: all of it. Spotlight and Screen Time stop at Stitch's edge in tests, on purpose. tests/support/services.rs covers scripts through Browser::script, without an Apple event, and was not run.
+Not checked on screen: all of it. Spotlight and Screen Time stop at Stitch's edge in tests, on purpose: tests/support/extensions.rs reads what the index would get, tests/support/shell.rs what each pane would tell and that a limit silences its page. tests/support/services.rs covers scripts through Browser::script, without an Apple event.
 
 ### Shortcuts and Focus
 
@@ -1145,7 +1151,7 @@ locks.rs keeps a password as the Swift app does: 16 bytes of salt then PBKDF2-HM
 Hashing and the store run on a thread, and the answer comes back to the window that asked. A lock only changes on an open folder: relock keeps it open, protect_folder locks it.
 Stitch authenticates by Touch ID or the login password, never by Touch ID alone. A folder that allows Touch ID already opens by the login password, through the forgotten password link.
 Folders do not lock by themselves yet, after folderAutoLockMinutes or when the screen locks or the Mac sleeps: that needs the user's idle time and those signals from Stitch.
-macOS may ask before giving a differently signed build the Swift app's item. Not checked with a real item, nor on screen: the forms, the authentication sheet. No test writes to the Keychain.
+macOS may ask before giving a differently signed build the Swift app's item. tests/support/locks.rs goes through the menu and the forms, with a store and an answer of its own in place of the Keychain and Touch ID. Not checked: a real item, the authentication sheet.
 
 ## Content blocker
 
