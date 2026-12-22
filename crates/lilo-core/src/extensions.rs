@@ -695,8 +695,16 @@ pub fn sync_extensions(profile: u64, wanted_json: &[u8]) {
             .collect();
 
         for id in to_remove {
+            // Loaded over the version that runs, the new one is told of an update and keeps its alarms and session.
+            let updates = |old: &LoadedExtension| {
+                let same = |w: &WantedExtension| {
+                    w.path == old.path && w.flags.incognito == old.flags.incognito
+                };
+                old.stitch_id == id && wanted.get(&id).is_some_and(same)
+            };
             if let Some(removed) = state.extensions.remove(&id)
                 && !removed.stitch_id.is_empty()
+                && !updates(&removed)
             {
                 actions.push(Action::Remove {
                     stitch_id: removed.stitch_id,
@@ -833,6 +841,8 @@ pub fn handle_done(profile: u64, tag: u64, stitch_id: &str, failed: bool) -> boo
         if failed {
             state.extensions.remove(&lilo_id);
             drop(profiles);
+            // The version it was to replace still runs.
+            let _ = ProfileHandle::from_raw(profile).remove_extension(&lilo_id);
             return true;
         }
         if let Some(loaded) = state.extensions.get_mut(&lilo_id) {
