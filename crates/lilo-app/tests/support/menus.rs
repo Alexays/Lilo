@@ -303,6 +303,21 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     }
     address("tabs");
 
+    // What Edit substitutes and checks is checked in its menu.
+    for command in [
+        "checkSpellingWhileTyping",
+        "correctSpelling",
+        "smartQuotes",
+        "smartDashes",
+        "textReplacement",
+    ] {
+        let before = state(command).checked;
+        b.choose(command);
+        assert_ne!(state(command).checked, before, "{command}");
+        b.choose(command);
+        assert_eq!(state(command).checked, before, "{command}");
+    }
+
     // Its keys go to another action and come back.
     let set = r#"{"action":"setShortcut","payload":{"id":"tab.duplicate","combo":"⌃1"}}"#;
     b.post("ui", set);

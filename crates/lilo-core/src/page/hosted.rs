@@ -11,11 +11,13 @@ use stitch_embed::{
     STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_BLOCKED, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND,
     STITCH_CHANGED_HISTORY, STITCH_CHANGED_HOVERED_LINK, STITCH_CHANGED_LOADING,
     STITCH_CHANGED_TITLE, STITCH_CHANGED_URL, STITCH_DISPOSITION_BACKGROUND_TAB,
-    STITCH_DISPOSITION_NEW_WINDOW, STITCH_DISPOSITION_POPUP, STITCH_DISPOSITION_SAVE_TO_DISK,
-    STITCH_EVENT_CLOSE, STITCH_EVENT_NEW_VIEW, STITCH_EVENT_PAGE_ASK, STITCH_PAGE_ASK_CLOSE,
+    STITCH_DISPOSITION_CURRENT_TAB, STITCH_DISPOSITION_NEW_WINDOW, STITCH_DISPOSITION_POPUP,
+    STITCH_DISPOSITION_SAVE_TO_DISK, STITCH_EVENT_CLOSE, STITCH_EVENT_NEW_VIEW,
+    STITCH_EVENT_PAGE_ASK, STITCH_PAGE_ASK_CLOSE,
 };
 use stitch_sdk::{
-    HostEvent, OwnedProfile, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json,
+    HostEvent, OwnedProfile, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, ViewState,
+    json,
 };
 
 const METADATA: u32 = STITCH_CHANGED_ERROR
@@ -61,7 +63,7 @@ pub struct Owner {
 pub enum Place {
     Front,
     Behind,
-    /// Over the page that asks, for a Shift-click.
+    /// Over the page that asks: for a Shift-click, or a link that leaves the site of a pinned or bookmarked tab.
     Peek,
     /// A window of its own, which `window.open` asks for with a size.
     Popup,
@@ -78,6 +80,8 @@ pub struct Asked {
     pub place: Place,
     /// Whether the user's own action asks.
     pub user: bool,
+    /// The width and height a popup asks for its page, 0 for a side it leaves out.
+    pub size: [u32; 2],
     /// Opens the page that answers (`ViewConfig::opener`).
     pub reply: ReplyHandle,
 }
@@ -108,11 +112,14 @@ fn asked(view: ViewHandle, tab: Option<Id>, event: HostEvent) -> Option<Asked> {
         place: match event.disposition {
             STITCH_DISPOSITION_BACKGROUND_TAB => Place::Behind,
             STITCH_DISPOSITION_NEW_WINDOW => Place::Peek,
+            // `ViewRequests::links_out`.
+            STITCH_DISPOSITION_CURRENT_TAB if event.name.is_empty() => Place::Peek,
             STITCH_DISPOSITION_POPUP => Place::Popup,
             STITCH_DISPOSITION_SAVE_TO_DISK => Place::Disk,
             _ => Place::Front,
         },
         user: event.user_gesture,
+        size: event.requested_size(),
         reply: event.reply?,
         url: event.url,
     })
@@ -125,6 +132,8 @@ pub struct Hosted {
     pub(super) tab: Arc<OnceLock<Id>>,
     /// The profile of a page of the app's own, which ends after it.
     pub(super) own: Option<OwnedProfile>,
+    /// What it was made with.
+    pub(super) state: ViewState,
 }
 
 impl Hosted {
@@ -149,8 +158,12 @@ impl Hosted {
             }
         })?;
         let tab = Arc::new(OnceLock::new());
-        let own = Some(profile);
-        Ok(Self { view, tab, own })
+        Ok(Self {
+            view,
+            tab,
+            own: Some(profile),
+            state: config.state,
+        })
     }
 
     pub fn new(core: &Arc<Core>, config: &ViewConfig<'_>) -> stitch_sdk::Result<Self> {
@@ -277,8 +290,12 @@ impl Hosted {
                 }
             }
         })?;
-        let own = None;
-        Ok(Self { view, tab, own })
+        Ok(Self {
+            view,
+            tab,
+            own: None,
+            state: config.state,
+        })
     }
 
     pub const fn handle(&self) -> ViewHandle {

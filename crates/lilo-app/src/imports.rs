@@ -6,7 +6,7 @@ use super::{
 use crate::words::say;
 use lilo_store::import::scan::{Source, scan};
 use std::{cell::Cell, io::Write as _, path::PathBuf, time::Duration};
-use stitch_sdk::window::Shell;
+use stitch_sdk::window::{Secrets, Shell};
 
 /// Long enough for the interface to paint a step before the next one holds the main loop.
 const PAINT: Duration = Duration::from_millis(32);
@@ -115,6 +115,17 @@ fn steps(sources: &[Source], payload: &Value<'_>) -> Vec<Step> {
     steps
 }
 
+/// The password a Chromium browser keeps in the Keychain, which asks the user before it hands it over.
+fn cookie_password(source: &Source) -> std::result::Result<String, String> {
+    let account = match source.id {
+        "edge" => "Microsoft Edge",
+        _ => source.name,
+    };
+    let found = Secrets::read(&format!("{account} Safe Storage"), account);
+    let found = found.map_err(|_| "keychain")?.ok_or("other")?;
+    String::from_utf8(found).map_err(|_| "other".into())
+}
+
 impl Import {
     /// `"sourceId", "profileId", "kind"` of a step.
     fn name(out: &mut Vec<u8>, step: &Step) {
@@ -174,7 +185,9 @@ impl Import {
         let home = app.imports.home.borrow().clone();
         target
             .core
-            .bring(&home, (source, profile), step.kind, *space, &others)
+            .bring(&home, (source, profile), step.kind, *space, &others, || {
+                cookie_password(source)
+            })
     }
 }
 

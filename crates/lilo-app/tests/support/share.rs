@@ -1,6 +1,7 @@
-//! A page that asks for the screen is offered tabs, and shares the one chosen until it is told to stop.
+//! A page that asks for the screen is offered tabs, and shares the one chosen, then another in its place, until it is told to stop.
 use super::{Browser, Result, WAIT, WindowApp, fixture, json};
 use lilo_core::{chrome::share, handler::tabs::format_id};
+use std::time::Duration;
 
 const ASKS: &str = "<title>Call</title><body style='margin:0'><button style='width:100%;height:100vh'>Share</button><script>
 document.querySelector('button').onclick = async () => {
@@ -47,6 +48,23 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     assert!(shares, "{}", title());
     assert_eq!(share::shared(), [shared]);
     let token = format!(r#"{{"token":"{}"}}"#, format_id(call));
+
+    // Another tab takes its place, then it comes back, from the capsule over the tab: the page's track goes on.
+    send("createTab", &format!(r#"{{"url":"{url}other"}}"#))?;
+    super::loaded(b, app, "/other", "Call");
+    for tab in [b.active().unwrap(), shared] {
+        let instead = format!(
+            r#"{{"token":"{}","tabId":"{}"}}"#,
+            format_id(call),
+            format_id(tab)
+        );
+        send("shareTabInstead", &instead)?;
+        assert_eq!(share::shared(), [tab]);
+        app.run_until(Duration::from_millis(300), || false);
+        assert_eq!(title(), "Shares browser", "the switch ended the track");
+    }
+    send("closeTab", "null")?;
+    send("switchTab", &format!(r#"{{"id":"{}"}}"#, format_id(call)))?;
     send("stopTabShare", &token)?;
     assert!(app.run_until(WAIT, || title() == "Ended"), "{}", title());
     assert_eq!(share::shared(), []);

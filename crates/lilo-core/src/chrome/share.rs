@@ -333,7 +333,26 @@ pub fn stop(tab: Id) -> stitch_sdk::Result<()> {
     page::view(tab).map_or(Ok(()), ViewHandle::stop_sharing)
 }
 
-/// Writes what `tab` shares for its call's card, as a field after others. Its source stays: no other can take its place.
+/// Shares `tab` in place of what the page of `call` shares last, whose track goes on. A tab the page could not be offered
+/// changes nothing.
+pub fn switch(core: &Core, call: Id, tab: Id) -> stitch_sdk::Result<()> {
+    let shares = SHARES.with_borrow(|shares| shares.iter().any(|share| share.page.tab == call));
+    let offered = shares && core.shareable(call, 0).iter().any(|&(id, ..)| id == tab);
+    let (Some(page), Some(view)) = (page::view(call), page::view(tab).filter(|_| offered)) else {
+        return Ok(());
+    };
+    page.switch_sharing(DisplaySource::Tab(view.raw()))?;
+    SHARES.with_borrow_mut(|shares| {
+        if let Some(share) = shares.iter_mut().rfind(|share| share.page.tab == call) {
+            (share.surface, share.key) = (STITCH_SURFACE_BROWSER, view.raw());
+        }
+    });
+    media::tell(None);
+    TELL.get()(News::Changed);
+    Ok(())
+}
+
+/// Writes what `tab` shares for its call's card, as a field after others.
 pub(crate) fn write(out: &mut Vec<u8>, tab: Id, title: impl Fn(Id) -> Option<String>) {
     let shared = SHARES.with_borrow(|shares| {
         let share = shares.iter().rfind(|share| share.page.tab == tab)?;
@@ -343,7 +362,7 @@ pub(crate) fn write(out: &mut Vec<u8>, tab: Id, title: impl Fn(Id) -> Option<Str
         return;
     };
     let token = format_id(tab);
-    out.extend_from_slice(format!(r#","share":{{"token":"{token}","fixed":true"#).as_bytes());
+    out.extend_from_slice(format!(r#","share":{{"token":"{token}""#).as_bytes());
     if let Some(shared) = shared {
         out.extend_from_slice(format!(r#","tabId":"{}","title":"#, format_id(shared)).as_bytes());
         json::string(out, &title(shared).unwrap_or_default());
@@ -433,7 +452,7 @@ mod tests {
             });
         };
         share(STITCH_SURFACE_WINDOW);
-        assert!(card().contains(r#""fixed":true,"surface":"window"}"#));
+        assert!(card().contains(r#"","surface":"window"}"#));
         share(STITCH_SURFACE_MONITOR);
         assert!(card().contains(r#""surface":"monitor"}"#));
         cancel(view, Some(5));

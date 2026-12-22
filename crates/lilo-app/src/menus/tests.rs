@@ -54,10 +54,13 @@ fn every_shortcut_of_the_menu_bar_runs_one_action() {
 }
 
 #[test]
-fn an_action_has_one_id() {
+fn an_action_has_one_id_and_a_command_of_its_own() {
     let mut ids = std::collections::HashSet::new();
+    let mut done = Vec::new();
     for action in actions() {
         assert!(ids.insert(action.id.clone()), "{action:?}");
+        assert!(!done.contains(&action.does), "{action:?}");
+        done.push(action.does);
     }
     assert!(ids.len() > 50);
 }
@@ -119,6 +122,8 @@ fn the_system_s_own_actions_have_their_keys() {
         ),
         (MenuAction::Delete, None),
         (MenuAction::SelectAll, Some(("a", META))),
+        (MenuAction::ShowSpelling, Some((":", META))),
+        (MenuAction::CheckSpelling, Some((";", META))),
         (MenuAction::UpperCase, None),
         (MenuAction::LowerCase, None),
         (MenuAction::Capitalize, None),
