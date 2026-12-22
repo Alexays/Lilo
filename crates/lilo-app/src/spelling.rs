@@ -4,10 +4,11 @@ use lilo_store::settings::Settings;
 use stitch_sdk::window::{Substitutions, WindowApp};
 
 /// Each choice, by its command in the menus and its setting.
-fn choices() -> [(&'static str, bool); 5] {
+fn choices() -> [(&'static str, bool); 6] {
     let on = WindowApp::substitutions();
     [
         ("checkSpellingWhileTyping", WindowApp::checks_spelling()),
+        ("checkGrammar", WindowApp::checks_grammar()),
         ("correctSpelling", on.correction),
         ("smartQuotes", on.quotes),
         ("smartDashes", on.dashes),
@@ -18,13 +19,15 @@ fn choices() -> [(&'static str, bool); 5] {
 fn apply(
     [
         (_, checks),
+        (_, grammar),
         (_, correction),
         (_, quotes),
         (_, dashes),
         (_, replacement),
-    ]: [(&str, bool); 5],
+    ]: [(&str, bool); 6],
 ) {
     WindowApp::set_checks_spelling(checks);
+    WindowApp::set_checks_grammar(grammar);
     WindowApp::set_substitutions(Substitutions {
         correction,
         quotes,
@@ -82,9 +85,10 @@ fn a_choice_is_kept_for_the_next_launch_and_the_others_follow_the_system() {
 
     // Another launch has Stitch's own state.
     WindowApp::set_checks_spelling(true);
+    WindowApp::set_checks_grammar(false);
     WindowApp::set_substitutions(Substitutions::default());
     start(settings);
-    assert!(!WindowApp::checks_spelling());
+    assert!(!WindowApp::checks_spelling() && WindowApp::checks_grammar());
     let kept = Substitutions {
         correction: !system.correction,
         quotes: !system.quotes,

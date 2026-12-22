@@ -39,9 +39,9 @@ use std::{
     time::Duration,
 };
 use stitch_sdk::{
-    AppResponse,
+    AppResponse, lzfse_decode,
     window::{
-        Clipboard, Dialog, FileDialogOptions, MenuItem, Notifications, Quit, Rect, Shell, WindowApp,
+        Clipboard, Dialog, FileDialogOptions, MenuItem, NotificationButton, Notifications, Quit, Rect, Shell, WindowApp,
     },
 };
 
@@ -91,9 +91,9 @@ pub(super) fn app() -> Option<Rc<App>> {
 pub(super) fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
     // Refused outside a bundle, where notifications are too.
-    let _ = Notifications::on_click(|id, button| {
+    let _ = Notifications::on_click(|id, button, reply| {
         if let Some(app) = self::app() {
-            app.open_notification(id, button);
+            app.open_notification(id, button, reply);
         }
     });
 }
@@ -264,11 +264,13 @@ const fn count(value: usize) -> Value<'static> {
     number(value as i64)
 }
 
-/// Where a closed terminal's screen waits.
-fn snapshot(core: &Core, id: Id) -> PathBuf {
-    core.dir()
-        .join("Terminals")
-        .join(format_id(id) + ".snapshot")
+/// The screen `file` keeps, compressed when the app before this one wrote it.
+fn kept_screen(file: &Path) -> Option<Vec<u8>> {
+    let bytes = fs::read(file).ok()?;
+    if bytes.starts_with(b"bvx") {
+        return lzfse_decode(&bytes, 256 << 20).ok();
+    }
+    Some(bytes)
 }
 
 fn snapshots_expire(folder: &Path) {
@@ -348,7 +350,7 @@ fn notification(id: Id) -> String {
 
 impl App {
     /// A button answers from where the user is; the notification itself shows its tab.
-    fn open_notification(&self, id: &str, button: Option<&str>) {
+    fn open_notification(&self, id: &str, button: Option<&str>, reply: Option<&str>) {
         if id.starts_with(consent::NOTIFICATION) {
             return self.show_lilo();
         }
@@ -362,7 +364,8 @@ impl App {
             let session = self.terminals.get(tab);
             // Its program may have gone on by itself.
             if let Some(session) = session.filter(|s| s.screen().status.asked_at > 0) {
-                session.write(button.as_bytes().to_vec());
+                let answer = reply.map_or_else(|| button.to_owned(), |reply| format!("{reply}\r"));
+                session.write(answer.into_bytes());
             }
             return;
         }
@@ -460,6 +463,12 @@ impl App {
             .or_else(|| self.front())
     }
 
+    /// Where the screen of a terminal that does not run waits: with the app, as its tab may go to another profile.
+    fn snapshot(&self, id: Id) -> PathBuf {
+        let folder = self.profiles.home.dir().join("Terminals");
+        folder.join(format_id(id) + ".snapshot")
+    }
+
     fn private(&self, core: &Core, id: Id) -> bool {
         let space = core.with_tabs(|tabs| tabs.node(id).map(|node| node.space));
         space.is_some_and(|space| self.profiles.owns(space))
@@ -470,9 +479,8 @@ impl App {
         if let Some(session) = self.terminals.get(id) {
             return Ok(session);
         }
-        let snapshot = fs::read(snapshot(core, id))
-            .ok()
-            .filter(|_| !self.private(core, id));
+        let private = self.private(core, id);
+        let snapshot = (!private).then(|| kept_screen(&self.snapshot(id))).flatten();
         let launch = Launch {
             user: self.terminals.user.borrow().clone(),
             integration: self.package.resource("Lilo/Resources/shell-integration"),
@@ -713,20 +721,18 @@ impl App {
             self.terminal_done(id);
             let _ = Notifications::withdraw(&notification(id));
             let exited = session.screen().status.state == State::Exited;
-            for profile in self.profiles.opened() {
-                let core = &profile.core;
-                // Those of a private space leave nothing: their tab is gone from every list that is saved.
-                let private = |space: Id| self.profiles.owns(space);
-                let returns = core.with_tabs(|tabs| {
-                    tabs.node(id).is_some_and(|node| !private(node.space))
-                        || closed(tabs).any(|(_, _, tab, space, _)| tab == id && !private(space))
-                });
-                let file = snapshot(core, id);
-                if returns && !exited {
-                    Self::save(&session, &file);
-                } else {
-                    let _ = fs::remove_file(file);
-                }
+            // Those of a private space leave nothing: their tab is gone from every list that is saved.
+            let private = |space: Id| self.profiles.owns(space);
+            let returns = |tabs: &Tabs| {
+                tabs.node(id).is_some_and(|node| !private(node.space))
+                    || closed(tabs).any(|(_, _, tab, space, _)| tab == id && !private(space))
+            };
+            let mut profiles = self.profiles.opened().into_iter();
+            let file = self.snapshot(id);
+            if !exited && profiles.any(|profile| profile.core.with_tabs(returns)) {
+                Self::save(&session, &file);
+            } else {
+                let _ = fs::remove_file(file);
             }
             if !exited {
                 session.end();
@@ -756,7 +762,7 @@ impl App {
             {
                 let status = session.screen().status.clone();
                 Self::keep(&profile.core, &session, &status).unwrap_or_else(Host::alert);
-                let file = snapshot(&profile.core, id);
+                let file = self.snapshot(id);
                 Self::save(&session, &file);
                 snapshots_expire(file.parent().unwrap_or(&file));
             }
@@ -817,7 +823,18 @@ fn attention(session: &Session) {
     let choices = &prompt.choices[..prompt.choices.len().min(3)];
     let lines = choices.iter().map(|(key, label)| format!("{key}. {label}"));
     let body: Vec<String> = std::iter::once(asked).chain(lines).collect();
-    let buttons: Vec<_> = choices.iter().map(|(key, _)| (&**key, &**key)).collect();
+    let reply = say("Reply");
+    let choices = choices.iter().map(|(key, _)| NotificationButton {
+        id: key,
+        title: key,
+        reply: None,
+    });
+    let mut buttons: Vec<_> = choices.collect();
+    buttons.push(NotificationButton {
+        id: "reply",
+        title: &reply,
+        reply: Some(""),
+    });
     let _ = Notifications::post(
         &notification(session.id),
         &heading,
@@ -1166,7 +1183,7 @@ impl Host {
                     ("gitBranch", text(Field::GitBranch)),
                     ("folder", string(&folder)),
                     ("closedAt", number(at)),
-                    ("hasScreen", Value::Bool(snapshot(&core, id).exists())),
+                    ("hasScreen", Value::Bool(self.app.snapshot(id).exists())),
                     ("spaceName", string(&name.unwrap_or_default())),
                 ]));
             }

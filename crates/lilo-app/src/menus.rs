@@ -238,7 +238,6 @@ pub(super) static BAR: &[Entry] = &[
                     ),
                 ],
             ),
-            // Without grammar and the substitutions' panel, which pages leave disabled.
             Menu(
                 "Spelling and Grammar",
                 Plain,
@@ -264,6 +263,12 @@ pub(super) static BAR: &[Entry] = &[
                     ),
                     Item(
                         "",
+                        "Check Grammar With Spelling",
+                        &[],
+                        Run("checkGrammar"),
+                    ),
+                    Item(
+                        "",
                         "Correct Spelling Automatically",
                         &[],
                         Run("correctSpelling"),
@@ -274,6 +279,13 @@ pub(super) static BAR: &[Entry] = &[
                 "Substitutions",
                 Plain,
                 &[
+                    Item(
+                        "",
+                        "Show Substitutions",
+                        &[],
+                        Stock(MenuAction::ShowSubstitutions),
+                    ),
+                    Line,
                     Item("", "Smart Quotes", &[], Run("smartQuotes")),
                     Item("", "Smart Dashes", &[], Run("smartDashes")),
                     Item("", "Text Replacement", &[], Run("textReplacement")),

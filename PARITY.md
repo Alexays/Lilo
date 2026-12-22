@@ -608,9 +608,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Show Spelling and Grammar | done | crates/lilo-app/src/menus/tests.rs |
 | Check Document Now | done | crates/lilo-app/src/menus/tests.rs |
 | Check Spelling While Typing | done | crates/lilo-app/tests/support/menus.rs |
-| Check Grammar With Spelling | missing | no grammar checking in Stitch: a page leaves the item disabled |
+| Check Grammar With Spelling | done | crates/lilo-app/src/spelling.rs |
 | Correct Spelling Automatically | done | crates/lilo-app/tests/support/menus.rs |
-| Show Substitutions | missing | no substitutions panel in Stitch: a page leaves the item disabled |
+| Show Substitutions | done | crates/lilo-app/src/menus/tests.rs |
 | Smart Quotes | done | crates/lilo-app/tests/support/menus.rs |
 | Smart Dashes | done | crates/lilo-app/tests/support/menus.rs |
 | Text Replacement | done | crates/lilo-app/tests/support/menus.rs |

@@ -124,6 +124,7 @@ fn the_system_s_own_actions_have_their_keys() {
         (MenuAction::SelectAll, Some(("a", META))),
         (MenuAction::ShowSpelling, Some((":", META))),
         (MenuAction::CheckSpelling, Some((";", META))),
+        (MenuAction::ShowSubstitutions, None),
         (MenuAction::UpperCase, None),
         (MenuAction::LowerCase, None),
         (MenuAction::Capitalize, None),

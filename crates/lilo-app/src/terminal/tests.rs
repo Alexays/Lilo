@@ -325,6 +325,21 @@ fn a_shell_s_marks_give_its_state_and_a_program_s_bell_waits() {
 }
 
 #[test]
+fn a_screen_is_read_as_it_is_or_compressed() {
+    let dir = std::env::temp_dir().join(format!("lilo-screens-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("closed.snapshot");
+    // One stored block of six bytes, then the end of the stream.
+    for bytes in [&b"screen"[..], b"bvx-\x06\0\0\0screenbvx$"] {
+        fs::write(&file, bytes).unwrap();
+        assert_eq!(kept_screen(&file).as_deref(), Some(&b"screen"[..]));
+    }
+    fs::write(&file, "bvx-\x06").unwrap();
+    assert_eq!(kept_screen(&file), None);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_screen_comes_back_over_a_new_shell() {
     let (session, dir) = run("kept", "printf 'before'; sleep 60", None);
     let mut page = Mirror::default();
