@@ -146,7 +146,7 @@ impl App {
                     return true;
                 }
                 let modifiers = match event {
-                    KeyEvent::Down(press) => press.modifiers,
+                    KeyEvent::Down(key) | KeyEvent::Up(key) => key.modifiers,
                     KeyEvent::Modifiers(modifiers) => *modifiers,
                 };
                 let down = modifiers & META != 0;

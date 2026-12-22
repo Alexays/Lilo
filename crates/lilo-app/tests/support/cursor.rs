@@ -85,7 +85,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<
     let context = Context::new()?;
     let mut observer = probe::watch(&context)?;
     let screen = Rc::new(Screen::default());
-    let system = outside::replace(Rc::clone(&screen) as Rc<dyn Outside>);
+    let system = outside::replace(Rc::<Screen>::clone(&screen));
     let last = || screen.0.borrow().last().copied();
     let mine = format_id(b.active().unwrap());
     let go = |tab: &str| {
@@ -157,7 +157,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<
     assert_eq!(last(), Some((view, None)), "the cursor goes with its agent");
     probe::wait(app, &mut observer, "agentActivity", |e| {
         let drivers = e.get("drivers").and_then(Value::as_object);
-        drivers.is_some_and(|drivers| drivers.is_empty())
+        drivers.is_some_and(<[_]>::is_empty)
     });
     outside::replace(system);
     Ok(())

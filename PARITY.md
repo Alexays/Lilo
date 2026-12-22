@@ -497,7 +497,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | externalLinkDefault | done | crates/lilo-app/tests/support/system.rs |
 | externalLinkRules | done | crates/lilo-app/src/links.rs |
 | folderAutoLockMinutes | missing | waits for Stitch to tell when the user leaves: `WindowApp::on_away(handler)` for the locked screen, sleep and another session, `WindowApp::idle_time() -> Duration` |
-| fullRefreshRate | missing | waits for a frame rate limit in Stitch: `full_refresh_rate: bool` in ProfileSettings, off to draw at 60 a second |
+| fullRefreshRate | untested | |
 | hiddenElements | done | crates/lilo-app/src/filters.rs |
 | hideSpaceNames | done | lilo-ui/e2e/spaceLabel.spec.ts |
 | holdToQuit | done | crates/lilo-app/src/quit.rs |
