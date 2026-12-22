@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lilo-app", "crates/lilo-core", "crates/lilo-store"]
+members = ["crates/lilo-app", "crates/lilo-core", "crates/lilo-store", "crates/lilo-terminal"]
 
 [workspace.package]
 version = "0.1.0"
