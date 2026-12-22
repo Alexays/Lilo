@@ -122,7 +122,8 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<
     let heard = || fs::read_to_string(home.join("heard")).unwrap_or_default();
     assert!(
         app.run_until(WAIT, || heard().contains("session/new")),
-        "no check"
+        "no check: {:?}",
+        heard()
     );
 
     let cwd = project.display();

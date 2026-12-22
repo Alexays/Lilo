@@ -3,6 +3,7 @@
 use super::{
     Abilities, Conversation, For, Host, Launch, News, State, Talk,
     acp::{AUTH, Connection, Reply, Trouble},
+    catalog::Source,
     config_id, failure, initialize, lock, now, readiness, spawn,
 };
 use crate::{
@@ -74,10 +75,14 @@ pub fn shell_line(command: &[String]) -> String {
 
 impl Host {
     pub(super) fn launch(&self, agent: &str) -> Result<Launch, Trouble> {
-        self.catalog.load();
-        let agent = self
-            .catalog
-            .agent(agent)
+        let own = self.catalog.agent(agent);
+        let own = own.filter(|agent| matches!(agent.source, Source::Command { .. }));
+        // Only the registry's agents wait on the network.
+        let agent = own
+            .or_else(|| {
+                self.catalog.load();
+                self.catalog.agent(agent)
+            })
             .ok_or_else(|| Failure::new("This agent is no longer in the ACP registry.", &[]))?;
         self.catalog.launch(&agent)
     }
