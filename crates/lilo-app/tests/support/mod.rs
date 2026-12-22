@@ -1,9 +1,10 @@
+pub mod access;
 pub mod addons;
 pub mod agents;
 pub mod captures;
+pub mod control;
 pub mod desk;
 pub mod devtools;
-pub mod control;
 pub mod editor;
 pub mod events;
 pub mod files;

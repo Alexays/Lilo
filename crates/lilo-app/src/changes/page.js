@@ -120,6 +120,11 @@ function marked(one, other) {
 
 const number = (n) => `<td class="number" data-n="${n || ""}"></td>`;
 const text = (kind, html) => `<td class="text ${kind}">${html || "\n"}</td>`;
+// Only its color tells a changed line apart: the words are for VoiceOver.
+const changed = (kind, key, html, at, line) =>
+	`<td class="text ${kind}" aria-label="${escape(say(key, at, line.slice(0, LONGEST))).replaceAll('"', "&quot;")}">${html || "\n"}</td>`;
+const out = (html, [, old, , line]) => changed("del", "Removed line %d: %@", html, old, line);
+const into = (html, [, , now, line]) => changed("add", "Added line %d: %@", html, now, line);
 
 function table(lines) {
 	const rows = [];
@@ -131,28 +136,28 @@ function table(lines) {
 			rows.push(split ? `<tr>${number(old)}${text("", html)}${number(now)}${text("", html)}</tr>` : `<tr>${number(old)}${number(now)}${text("", html)}</tr>`);
 		} else {
 			// The lines a change takes out, then those it puts in their place.
-			const [out, into] = [[], []];
-			for (; lines[at]?.[0] === "-"; at++) out.push(lines[at]);
-			for (; lines[at]?.[0] === "+"; at++) into.push(lines[at]);
+			const [gone, come] = [[], []];
+			for (; lines[at]?.[0] === "-"; at++) gone.push(lines[at]);
+			for (; lines[at]?.[0] === "+"; at++) come.push(lines[at]);
 			at--;
-			const pairs = Array.from({ length: Math.max(out.length, into.length) }, (_, i) => {
-				if (out[i] && into[i]) return marked(out[i][3], into[i][3]);
-				return [out[i], into[i]].map((line) => (line ? escape(line[3].slice(0, LONGEST)) : undefined));
+			const pairs = Array.from({ length: Math.max(gone.length, come.length) }, (_, i) => {
+				if (gone[i] && come[i]) return marked(gone[i][3], come[i][3]);
+				return [gone[i], come[i]].map((line) => (line ? escape(line[3].slice(0, LONGEST)) : undefined));
 			});
 			if (split) {
 				pairs.forEach(([a, b], i) => {
-					const before = a === undefined ? '<td class="none"></td><td class="none"></td>' : number(out[i][1]) + text("del", a);
-					const after = b === undefined ? '<td class="none"></td><td class="none"></td>' : number(into[i][2]) + text("add", b);
+					const before = a === undefined ? '<td class="none"></td><td class="none"></td>' : number(gone[i][1]) + out(a, gone[i]);
+					const after = b === undefined ? '<td class="none"></td><td class="none"></td>' : number(come[i][2]) + into(b, come[i]);
 					rows.push(`<tr>${before}${after}</tr>`);
 				});
 			} else {
-				out.forEach((line, i) => rows.push(`<tr class="del">${number(line[1])}${number(0)}${text("del", pairs[i][0])}</tr>`));
-				into.forEach((line, i) => rows.push(`<tr class="add">${number(0)}${number(line[2])}${text("add", pairs[i][1])}</tr>`));
+				gone.forEach((line, i) => rows.push(`<tr class="del">${number(line[1])}${number(0)}${out(pairs[i][0], line)}</tr>`));
+				come.forEach((line, i) => rows.push(`<tr class="add">${number(0)}${number(line[2])}${into(pairs[i][1], line)}</tr>`));
 			}
 		}
 	}
 	const columns = split ? '<colgroup><col style="width:5ch"><col><col style="width:5ch"><col></colgroup>' : "";
-	return `<table>${columns}<tbody>${rows.join("")}</tbody></table>`;
+	return `<table role="presentation">${columns}<tbody>${rows.join("")}</tbody></table>`;
 }
 
 function image(file, old) {
@@ -189,9 +194,18 @@ const near = new IntersectionObserver(
 const NAMES = { A: "New File", D: "Deleted", R: "Renamed", M: "Modified" };
 const stat = ({ plus, minus }) => {
 	const out = make("span", "stat", make("span", "plus", `+${plus}`), " ", make("span", "minus", `-${minus}`));
-	out.setAttribute("aria-label", say("%d added, %d removed", plus, minus));
+	out.role = "img";
+	out.ariaLabel = say("%d added, %d removed", plus, minus);
 	return out;
 };
+
+// The keyboard stays on the control that takes the place of the one it was on, or on the box's first.
+function redraw(box, ...children) {
+	const at = [...box.querySelectorAll("button")].indexOf(document.activeElement);
+	box.replaceChildren(...children);
+	const now = box.querySelectorAll("button");
+	if (at >= 0) (now[at] ?? now[0]).focus({ preventScroll: true });
+}
 
 function draw(section) {
 	const { file } = section;
@@ -212,7 +226,10 @@ function draw(section) {
 		body.textContent = file.binary ? say("Binary file, not shown") : say(GENERATED.test(file.path) ? "Generated file, %d lines folded. Click to show." : "%d lines folded. Click to show.", file.lines.length);
 		body.onclick = button.onclick;
 	} else body.style.minHeight = `calc(${file.lines.length} * var(--h))`;
-	section.replaceChildren(make("header", "", button), body);
+	const header = make("header", "", button);
+	header.role = "heading";
+	header.ariaLevel = "2";
+	redraw(section, header, body);
 	near.unobserve(section);
 	near.observe(section);
 }
@@ -244,7 +261,11 @@ function show() {
 		}
 		const button = make("button", file.status, make("span", "", file.path.slice(cut)), stat(file));
 		button.title = file.path;
-		button.onclick = () => go(at);
+		button.onclick = (event) => {
+			go(at);
+			// The keyboard follows into the file.
+			if (event.detail === 0) $("diff").children[at].querySelector("button").focus({ preventScroll: true });
+		};
 		rows.push(button);
 	});
 	$("files").replaceChildren(...rows);
@@ -271,11 +292,13 @@ function follow() {
 
 function pick(box, label, names, chosen, choose) {
 	box.ariaLabel = label;
-	box.replaceChildren(
+	redraw(
+		box,
 		...names.map((name, at) => {
 			const button = make("button", "", say(name));
 			button.role = "radio";
 			button.ariaChecked = String(at === chosen);
+			button.tabIndex = at === chosen ? 0 : -1;
 			button.onclick = () => choose(at);
 			return button;
 		}),
@@ -332,8 +355,23 @@ async function load(tree) {
 	else if (branch) empty(say("No changes on this branch"), say("Nothing differs from %@.", diff.base), other);
 	else empty(say("No uncommitted changes"), say("The working tree matches the last commit."), other);
 	$("diff").scrollTop = at;
+	$("files").ariaLabel = say("%@ files", files.length);
+	$("said").textContent = document.querySelector(".empty strong")?.textContent ?? `${say("%@ files", files.length)}, ${say("%d added, %d removed", all.plus, all.minus)}`;
+	// The control the keyboard was on may be gone.
+	if (document.activeElement === document.body) $("diff").focus();
 }
 
+for (const box of [$("mode"), $("layout")]) {
+	box.onkeydown = (event) => {
+		const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+		if (!step) return;
+		event.preventDefault();
+		const all = [...box.children];
+		const next = all.at((all.indexOf(event.target) + step) % all.length);
+		next.focus();
+		next.click();
+	};
+}
 $("trees").onchange = () => load($("trees").value);
 $("split").textContent = say("Open in Split");
 $("close").textContent = say("Close");
@@ -362,7 +400,7 @@ addEventListener("keydown", (event) => {
 // A diff grows old out of sight, where git runs for nobody.
 addEventListener("focus", () => load());
 document.addEventListener("visibilitychange", () => document.hidden || load());
-document.title = say("Changes");
+document.title = $("diff").ariaLabel = say("Changes");
 document.documentElement.lang = words.language;
 $("diff").focus();
 load();

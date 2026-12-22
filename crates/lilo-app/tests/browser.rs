@@ -60,6 +60,10 @@ fn main() -> Result<()> {
     if runs("visibility") {
         support::visibility::exercise(&b, &app, &url)?;
     }
+    // Before a step takes the interface's events: it follows the keys with what it knows of the tabs.
+    if runs("access") {
+        support::access::exercise(&b, &app, &url, &root)?;
+    }
     if runs("menus") {
         support::menus::exercise(&b, &app, &url)?;
     }
