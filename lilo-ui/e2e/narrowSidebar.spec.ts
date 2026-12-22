@@ -58,7 +58,8 @@ test("at its minimum with the address in the sidebar, the history buttons keep t
 		const conversation = { tabId: "tab-agent", agentId: "agent", title: "Example task", state: "idle", unread: false, spaceId: "space-1", spaceName: "Work", running: false };
 		window.__lilo!.receive({ event: "conversationsChanged", conversations: [conversation] });
 	});
-	await agents.click();
+	// A click of Playwright may scroll the pager of the Spaces to the next one first.
+	await agents.press("Enter");
 	await expect(page.locator(".float-popover")).toBeVisible();
 });
 
