@@ -1643,7 +1643,8 @@ fn handle_webstore_call(profile: u64, reply_raw: u64, method: &str, args: &[Valu
                     let _ = answer_reply(reply_raw, true, "\"already_installed\"");
                     return Vec::new();
                 }
-                if state.webstore_pending.contains_key(id) {
+                // One agreed to whose page left before it asked for the package starts over.
+                if state.webstore_pending.get(id).is_some_and(|p| !p.approved) {
                     drop(profiles);
                     let _ = answer_reply(reply_raw, true, "\"install_in_progress\"");
                     return Vec::new();
@@ -2571,6 +2572,13 @@ mod tests {
         assert!(!begin_again.is_empty());
         assert!(webstore_confirm(profile, id, 0, true));
         assert!(has_webstore_approval(profile, id));
+        // The page left before it asked for the package: another one asks anew.
+        let store = "chrome-webstore";
+        let begin = "webstorePrivate.beginInstallWithManifest3";
+        let anew = handle_event(profile, None, false, 0, store, begin, &begin_args, -1);
+        assert!(!anew.is_empty());
+        assert!(!has_webstore_approval(profile, id));
+        assert!(webstore_confirm(profile, id, 0, true));
         let complete = handle_event(
             profile,
             None,
