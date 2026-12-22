@@ -1,6 +1,6 @@
 //! What the system says of the app and asks of it: the default browser, its hints on looks and power, the Dock's menu,
 //! and the keys heard outside pages.
-use super::{App, Cell, Host, Rc, Value, WindowApp, chrome, json, onboarding::INVITED, words::say};
+use super::{App, Cell, Host, Rc, WindowApp, chrome, json, onboarding::INVITED, words::say};
 use lilo_core::outside::outside;
 use lilo_store::settings::Settings;
 use stitch_sdk::window::{KeyEvent, META, MenuItem, SystemHints};
