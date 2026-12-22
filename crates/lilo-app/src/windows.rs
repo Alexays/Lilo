@@ -1,6 +1,7 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
     Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, addons,
+    agents::Agents,
     chrome,
     diagnostics::Diagnostics,
     folder,
@@ -45,6 +46,7 @@ pub(super) struct App {
     pub diagnostics: Diagnostics,
     pub launch: Launch,
     pub imports: Imports,
+    pub agents: Agents,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -94,6 +96,7 @@ impl App {
             diagnostics,
             launch,
             imports: Imports::new(),
+            agents: Agents::default(),
         });
         addons::listen(&app);
         app.listen(runtime)?;
@@ -108,6 +111,7 @@ impl App {
                 (number, parse_frame(&w.frame), Self::reopening(&w))
             });
         app.add_window(number, opening, frame)?;
+        app.follow_agents().unwrap_or_else(Host::alert);
         if saved.len() > 0 {
             // The first window is on screen before the others start.
             let weak = Rc::downgrade(&app);
@@ -304,6 +308,7 @@ impl App {
 
     /// Shows in every window what a change made in one of them left behind, and drops what it no longer has.
     pub fn settle(&self) -> Result<()> {
+        self.mark_agents();
         let mut result = Ok(());
         for window in self.windows() {
             if window.panes.stale(&window) {
@@ -366,6 +371,7 @@ impl App {
         if self.closed.replace(true) {
             return;
         }
+        self.stop_agents();
         let windows = self.windows.take();
         for window in &windows {
             window.record();

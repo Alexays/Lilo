@@ -74,6 +74,7 @@ impl Host {
         if !home.removable(id, heir) {
             return Ok(());
         }
+        self.app.return_agents(id)?;
         for space in home.profile_spaces(id) {
             if profiles.owns(space) {
                 self.delete_space(space)?;
@@ -92,7 +93,7 @@ impl Host {
     }
 
     /// Windows on the space take another first, so that its pages end off screen.
-    fn delete_space(&self, id: Id) -> Result<()> {
+    pub(super) fn delete_space(&self, id: Id) -> Result<()> {
         let profiles = &self.app.profiles;
         let private = profiles.owns(id);
         let (Some(owner), Some(next)) = (

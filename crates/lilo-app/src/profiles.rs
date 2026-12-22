@@ -4,7 +4,7 @@ use super::{
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
 use std::sync::Arc;
-use std::{cell::RefCell, collections::HashMap, io, path::Path, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, io, path::{Path, PathBuf}, rc::Rc};
 use stitch_sdk::ProfileEvent;
 
 pub(super) type Key = Box<dyn Fn(&Path) -> io::Result<[u8; 32]>>;
@@ -20,13 +20,15 @@ pub(super) struct Profiles {
     pub home: Arc<AppCore>,
     key: Key,
     engine: EngineHandle,
+    /// Where the programs Lilo comes with are.
+    pub helpers: PathBuf,
     open: RefCell<Vec<Rc<Profile>>>,
     private: RefCell<HashMap<Id, (Arc<Core>, OwnedProfile)>>,
 }
 
 impl Profiles {
     pub fn open(home: Arc<AppCore>, key: Key) -> Result<Self> {
-        let helpers = match std::env::var_os("LILO_HELPERS") {
+        let helpers: PathBuf = match std::env::var_os("LILO_HELPERS") {
             Some(path) => path.into(),
             None => std::env::current_exe()?.with_file_name(""),
         };
@@ -41,6 +43,7 @@ impl Profiles {
             home,
             key,
             engine,
+            helpers,
             open: RefCell::default(),
             private: RefCell::default(),
         })
@@ -148,7 +151,18 @@ impl Profiles {
         Ok(profile)
     }
 
-    fn start(&self, core: &Arc<Core>) -> Result<Id> {
+    /// The session of `profile`, or of its private space.
+    pub fn session(&self, profile: &Profile, private: Option<Id>) -> stitch_sdk::Result<ProfileHandle> {
+        let Some(space) = private else {
+            return Ok(profile.web.handle());
+        };
+        let open = self.private.borrow();
+        let session = open.get(&space).map(|(_, profile)| profile.handle());
+        session.ok_or(stitch_sdk::Error::Invalid)
+    }
+
+    /// Opens the session of a new private space.
+    pub fn start(&self, core: &Arc<Core>) -> Result<Id> {
         let id = core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
         let owner = Arc::downgrade(core);
         let profile = Self::create(core, &self.engine, None, &[], move |mut event| {
@@ -203,13 +217,7 @@ impl Host {
 
     /// The session of the window's profile, or of its private space.
     pub(super) fn session(&self, private: Option<Id>) -> stitch_sdk::Result<ProfileHandle> {
-        let Some(space) = private else {
-            return Ok(self.profile.borrow().web.handle());
-        };
-        let open = self.app.profiles.private.borrow();
-        open.get(&space)
-            .map(|(_, profile)| profile.handle())
-            .ok_or(stitch_sdk::Error::Invalid)
+        self.app.profiles.session(&self.profile.borrow(), private)
     }
 
     /// The window shows a space of `next` now.
