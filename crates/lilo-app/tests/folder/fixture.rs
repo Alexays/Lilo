@@ -8,7 +8,7 @@ use lilo_store::{
     favicons::{self, Favicons, Put},
     history::History,
     settings::Settings,
-    tabs::{Field, Folder, Id, Section, SpaceProps, Tab, Tabs},
+    tabs::{Field, Folder, Id, Insert, Layout, Section, SpaceProps, Tab, Tabs},
     zoom::Zoom,
 };
 use std::{fs, path::Path, time::SystemTime};
@@ -42,7 +42,7 @@ fn folder(name: &str, lock: Option<bool>) -> Folder {
     }
 }
 
-fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64) -> Result<()> {
+fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64, released: bool) -> Result<()> {
     fs::create_dir_all(dir)?;
     let mut tabs = Tabs::open(dir, now)?;
     for space in spaces {
@@ -55,6 +55,8 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64) -> Result<()> {
             (4, "draft", Section::Unpinned),
             (5, "forgotten", Section::Unpinned),
             (6, "closed", Section::Unpinned),
+            (7, "left", Section::Unpinned),
+            (8, "right", Section::Unpinned),
         ] {
             // The forgotten tab is due for the archive.
             let seen = if n == 5 { now - 48 * HOUR } else { now };
@@ -65,9 +67,21 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64) -> Result<()> {
             (20, "Trips", None, None),
             (21, "Autumn", None, Some(at(20))),
             (22, "Secret", Some(false), None),
+            (23, "Both", None, None),
         ] {
             tabs.create_folder(space.id, at(n), folder(name, lock), Section::Pinned, parent)?;
         }
+        for n in [8, 7] {
+            tabs.move_item(at(n), Some(at(23)), Section::Pinned, Insert::Index(0), now)?;
+        }
+        tabs.edit_folder(at(23), |folder| {
+            folder.split = Some(Layout::Split {
+                vertical: false,
+                ratio: 0.25,
+                first: Box::new(Layout::Pane(at(7))),
+                second: Box::new(Layout::Pane(at(8))),
+            });
+        })?;
         tabs.rename(at(2), Some("Agenda"))?;
         tabs.archive_tabs(space.id, &[at(6)], true, now - HOUR);
         tabs.activate(1, space.id, at(4), now)?;
@@ -76,17 +90,19 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64) -> Result<()> {
         fs::create_dir_all(&states)?;
         fs::write(states.join(format_id(at(1))), b"a made-up history")?;
     }
-    let id = spaces[0].id * 1000 + 7;
-    let shut = tab("shut", false);
-    tabs.create_tab(spaces[0].id, id, shut, Section::Unpinned, None, now)?;
-    tabs.close(id, true, &[], now)?;
-    tabs.finish(now)?;
+    if !released {
+        let id = spaces[0].id * 1000 + 9;
+        let shut = tab("shut", false);
+        tabs.create_tab(spaces[0].id, id, shut, Section::Unpinned, None, now)?;
+        tabs.close(id, true, &[], now)?;
+        tabs.finish(now)?;
+        let data = dir.join("Stitch/extensions").join(NOTES);
+        fs::create_dir_all(&data)?;
+        fs::write(data.join("storage-local.json"), r#"{"note":"kept"}"#)?;
+        // One database of a site, which only its folder's name shows.
+        fs::create_dir_all(dir.join("Stitch/indexed-db/00112233445566778899aabbccddeeff"))?;
+    }
     drop(tabs);
-    let data = dir.join("Stitch/extensions").join(NOTES);
-    fs::create_dir_all(&data)?;
-    fs::write(data.join("storage-local.json"), r#"{"note":"kept"}"#)?;
-    // One database of a site, which only its folder's name shows.
-    fs::create_dir_all(dir.join("Stitch/indexed-db/00112233445566778899aabbccddeeff"))?;
 
     let mut history = History::open(dir)?;
     for n in 0..60 {
@@ -101,7 +117,7 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64) -> Result<()> {
     bookmarks.create(recipes, None, "Soup", Some(&soup), now)?;
     drop(bookmarks);
     #[expect(clippy::cast_precision_loss, reason = "a date in ms")]
-    let started = (now - HOUR) as f64;
+    let started = (now - HOUR) as f64 / 1000.;
     let mut downloads = Downloads::open(dir, started)?;
     for (name, state) in [("report.pdf", "complete"), ("disk.zip", "inProgress")] {
         downloads.insert(Download {
@@ -128,16 +144,23 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64) -> Result<()> {
         icon_url: "",
         checked: now,
     };
-    Favicons::open(dir)?.put(&favicons::key(None, "127.0.0.1"), &icon)?;
+    Favicons::open(dir)?.put(&favicons::key(None, "127.0.0.1:9"), &icon)?;
     Zoom::open(dir)?.set("reader.example", Some(1.25));
     let permissions = Settings::open(dir, "permissions")?.0;
     permissions.set("geolocation https://maps.example", Some("allow 1"));
+    let extensions = Settings::open(dir, "extension-settings")?.0;
+    extensions.set(&format!("{NOTES} pinned"), Some("true"));
     Ok(())
 }
 
-pub fn create(root: &Path) -> Result<()> {
+/// Whole seconds, which every format of a date holds exactly.
+pub fn now() -> Result<i64> {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
-    let now = i64::try_from(now.as_millis())?;
+    Ok(i64::try_from(now.as_secs())? * 1000)
+}
+
+/// With `released`, less what Lilo 0.21.0 did not keep in its folder: the tabs closed, and what WebKit held.
+pub fn create(root: &Path, now: i64, released: bool) -> Result<()> {
     fs::create_dir_all(root)?;
     let profiles: [(Id, &str); 2] = [(0xA1, "Personal"), (0xB2, "Work")];
     let spaces: Vec<_> = [
@@ -191,7 +214,7 @@ pub fn create(root: &Path) -> Result<()> {
         let (id, own) = (format_id(id), format!("{id:X}"));
         let default = own == "A1";
         let value = format!(
-            r##"{{"name":"{name}","color":"#92a8ff","isDefault":{default},"createdAt":1,"modifiedAt":1}}"##
+            r##"{{"name":"{name}","isDefault":{default},"color":"#92a8ff","createdAt":1,"modifiedAt":1}}"##
         );
         state.set(&format!("profile {id}"), Some(&value));
         let dir = root.join("Profiles").join(&id);
@@ -210,11 +233,20 @@ pub fn create(root: &Path) -> Result<()> {
         "app lastActiveProfileId",
         Some(&format!("\"{}\"", format_id(0xA1))),
     );
+    for (id, space) in [(0xA1, 12), (0xB2, 13)] {
+        let last = format!("\"{}\"", format_id(space));
+        state.set(&format!("{} lastActiveSpaceId", format_id(id)), Some(&last));
+    }
     for (id, _) in profiles {
         let mine: Vec<_> = spaces.iter().filter(|space| space.profile == id).collect();
-        profile(&root.join("Profiles").join(format_id(id)), &mine, now)?;
+        profile(
+            &root.join("Profiles").join(format_id(id)),
+            &mine,
+            now,
+            released,
+        )?;
     }
-    for name in ["Terminals/closed.json", "Agents/registry.json"] {
+    for name in ["Terminals/closed.snapshot", "Agents/registry.json"] {
         let path = root.join(name);
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(path, "[]")?;

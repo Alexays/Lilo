@@ -11,7 +11,7 @@ use folder::{
     census::{Census, KINDS},
     fixture,
     reasons::{self, Done},
-    steps,
+    released, steps,
 };
 use lilo_app::Result;
 use lilo_store::settings::Settings;
@@ -35,7 +35,14 @@ fn main() -> Result<()> {
     if let Some(root) = path("LILO_FOLDER_ROOT") {
         let report = path("LILO_FOLDER_REPORT").ok_or("no report")?;
         let step = env::var_os("LILO_FOLDER_STEP").unwrap_or_default();
+        if step == "take" {
+            return steps::take_over(&root);
+        }
         return steps::run(&root, &report, step == "kill", step == "recover");
+    }
+    // Without them no page loads, and what a page would lose goes unseen.
+    if !path("LILO_HELPERS").is_some_and(|dir| dir.join("stitch-helper").is_file()) {
+        return Err("LILO_HELPERS does not hold Stitch's programs".into());
     }
     if let Some(copy) = path("LILO_FOLDER_COPY") {
         let real = path("LILO_FOLDER_REAL").ok_or("LILO_FOLDER_REAL names the folder copied")?;
@@ -45,20 +52,110 @@ fn main() -> Result<()> {
             io::stdout(),
             "{moved} extension records re-pointed to the copy"
         )?;
-        return check(&copy, true);
+        if copy.join("global.db").exists() {
+            return Err(
+                "a folder of 0.21.0: open it first, the check counts lilo-core's stores".into(),
+            );
+        }
+        let before = Census::take(&copy, &copy.with_file_name("census"))?;
+        return check(&copy, &before, true);
     }
     if let Some(made) = path("LILO_FOLDER_MAKE") {
-        return fixture::create(&made);
+        return fixture::create(&made, fixture::now()?, false);
     }
     let run = env::temp_dir().join(format!("lilo-folder-{}", std::process::id()));
     fs::create_dir(&run)?;
     let root = run.join("Lilo-Copy");
-    fixture::create(&root)?;
-    let checked = Census::take(&root, &run.join("census"))
-        .and_then(|census| Ok(reasons::catches(&census)?))
-        .and_then(|()| check(&root, false));
+    let checked = both(&run, &root);
     fs::remove_dir_all(run)?;
     checked
+}
+
+/// Checks a made-up folder of this Lilo, then the same data as Lilo 0.21.0 keeps it.
+fn both(run: &Path, root: &Path) -> Result<()> {
+    let mut out = io::stdout();
+    let scratch = run.join("census");
+    let now = fixture::now()?;
+    fixture::create(root, now, false)?;
+    let before = Census::take(root, &scratch)?;
+    reasons::catches(&before)?;
+    writeln!(out, "a folder of this Lilo")?;
+    check(root, &before, false)?;
+
+    fs::remove_dir_all(root)?;
+    fixture::create(root, now, true)?;
+    let before = Census::take(root, &scratch)?;
+    released::release(root, now)?;
+    writeln!(out, "\na folder of Lilo 0.21.0")?;
+    let kills = interrupted(run, root, &before)?;
+    writeln!(
+        out,
+        "taken over whole after a kill at each of {kills} moments"
+    )?;
+    check(root, &before, false)
+}
+
+fn copy(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let to = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy(&entry.path(), &to)?;
+        } else {
+            fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Kills the take-over of a fresh copy a little later each time, until one ends by itself. The next must complete each,
+/// with nothing lost and nothing twice. Returns how many were killed.
+fn interrupted(run: &Path, released: &Path, before: &Census) -> Result<usize> {
+    let report = run.join("report");
+    // The records of the extensions name the folder, so each copy takes its place.
+    let kept = run.join("kept");
+    fs::rename(released, &kept)?;
+    let mut kills = 0;
+    let mut partial = 0;
+    loop {
+        let _ = fs::remove_dir_all(released);
+        copy(&kept, released)?;
+        let mut child = start(released, "take", &report, false)?;
+        std::thread::sleep(Duration::from_millis(kills as u64));
+        let ended = child.try_wait()?;
+        child.kill()?;
+        child.wait()?;
+        if ended.is_some_and(|status| !status.success()) {
+            return Err("the take-over failed".into());
+        }
+        let whole = released::taken(released)?;
+        partial += usize::from(!whole && released.join("settings.log").exists());
+        if !start(released, "take", &report, false)?.wait()?.success() {
+            return Err(format!("the take-over killed after {kills} ms does not complete").into());
+        }
+        if !released::taken(released)? {
+            return Err("the take-over left databases".into());
+        }
+        let after = Census::take(released, &run.join("census"))?;
+        let found = reasons::compare(before, &after, &Done::default());
+        if let Some((what, _)) = found.first_key_value() {
+            let count = found.len();
+            return Err(
+                format!("killed after {kills} ms: {count} differences, first {what:?}").into(),
+            );
+        }
+        if ended.is_some() {
+            break;
+        }
+        kills += 1;
+    }
+    if partial == 0 {
+        return Err("no kill fell in the middle of a take-over".into());
+    }
+    fs::remove_dir_all(released)?;
+    fs::rename(&kept, released)?;
+    Ok(kills)
 }
 
 /// Refuses to go on unless the system itself keeps the run away from all that is the user's.
@@ -183,12 +280,11 @@ fn cookies(root: &Path) -> Vec<u64> {
     sizes.map(|file| file.len()).collect()
 }
 
-fn check(root: &Path, quiet: bool) -> Result<()> {
+fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
     let mut out = io::stdout();
     let (scratch, report) = (root.with_file_name("census"), root.with_file_name("report"));
     let salt = RandomState::new();
     let signed_in = cookies(root);
-    let before = Census::take(root, &scratch)?;
     let mut done = Done::default();
     let mut taken = Vec::new();
     let mut unexplained = 0;
@@ -222,7 +318,7 @@ fn check(root: &Path, quiet: bool) -> Result<()> {
                 sum(&report, "deep"),
             ));
         }
-        for ((kind, what, why), count) in reasons::compare(&before, &after, &done) {
+        for ((kind, what, why), count) in reasons::compare(before, &after, &done) {
             unexplained += usize::from(why.is_none()) * count;
             let why = why.unwrap_or("UNEXPLAINED");
             told.push(format!("{name}: {kind}, {count} {what}: {why}"));
@@ -237,7 +333,7 @@ fn check(root: &Path, quiet: bool) -> Result<()> {
     writeln!(out)?;
     for kind in KINDS {
         write!(out, "{kind:<16}")?;
-        for census in [&before].into_iter().chain(&taken) {
+        for census in [before].into_iter().chain(&taken) {
             let count = census.rows(kind).len();
             write!(out, " {count:>6} {:016x} ", census.digest(kind, &salt))?;
         }
@@ -250,6 +346,15 @@ fn check(root: &Path, quiet: bool) -> Result<()> {
         out,
         "apart, not carried over: the cookie files, {signed_in:?} bytes before, {:?} after",
         cookies(root)
+    )?;
+    let screens = fs::read_dir(root.join("Terminals")).into_iter().flatten();
+    writeln!(
+        out,
+        "apart, kept but not shown: the screens of {} closed terminals, compressed in a way Stitch cannot read yet",
+        screens
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|e| e == "snapshot"))
+            .count()
     )?;
     if unexplained > 0 {
         return Err(format!("{unexplained} differences are not explained").into());

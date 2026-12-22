@@ -3,16 +3,17 @@ use crate::{Result, json, probe};
 use lilo_app::Browser;
 use lilo_core::{
     chrome,
-    handler::{app::AppCore, tabs::format_id},
+    handler::{Core, app::AppCore, tabs::format_id},
 };
 use lilo_store::app::App;
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Write},
+    io::{self, BufRead, BufReader, Write},
     net::TcpListener,
     path::Path,
     rc::Rc,
+    sync::Arc,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     time::Duration,
 };
@@ -33,15 +34,18 @@ const PAGE: &[u8] =
 fn serve() -> Result<String> {
     let server = TcpListener::bind("127.0.0.1:0")?;
     let origin = format!("http://{}/", server.local_addr()?);
+    // A connection opened ahead may stay idle: none waits for another.
     std::thread::spawn(move || {
-        let mut waiting = Vec::new();
         for mut stream in server.incoming().flatten() {
-            if STALLED.load(Ordering::Relaxed) {
-                waiting.push(stream);
-                continue;
-            }
-            let _ = stream.read(&mut [0; 2048]);
-            let _ = stream.write_all(PAGE);
+            std::thread::spawn(move || {
+                // Closing on a request half read would reset the connection.
+                let lines = BufReader::new(&stream).lines().map_while(io::Result::ok);
+                lines.take_while(|line| !line.is_empty()).for_each(drop);
+                while STALLED.load(Ordering::Relaxed) {
+                    std::thread::park();
+                }
+                let _ = stream.write_all(PAGE);
+            });
         }
     });
     Ok(origin)
@@ -49,6 +53,19 @@ fn serve() -> Result<String> {
 
 fn id(name: &'static str, id: &str) -> Value<'static> {
     Value::Object(vec![(name.into(), Value::String(id.to_owned().into()))])
+}
+
+/// Takes over all of a folder of Lilo 0.21.0, as the launch and the first window on each profile do.
+pub fn take_over(root: &Path) -> Result<()> {
+    let home = Arc::new(AppCore::open(root)?);
+    home.move_in()?;
+    let mut profiles: Vec<_> = home.index().spaces().iter().map(|s| s.profile).collect();
+    profiles.dedup();
+    for profile in profiles {
+        Core::open_profile(&home, profile, |_| {})?;
+    }
+    lilo_store::drain();
+    Ok(())
 }
 
 /// Opens the folder, goes through every space, and quits; with `use_it`, works in it until it is killed.
@@ -162,21 +179,26 @@ pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> 
         for (page, action) in ["createTab", "navigate"].into_iter().enumerate() {
             let ask = format!(r#"{{"url":"{origin}{page}"}}"#);
             b.command(action, &json::parse(&ask)?)?;
+            // A page not begun has an entry too, which the next one would replace.
             let there = || {
                 b.view().is_some_and(|v| {
-                    v.state()
-                        .is_ok_and(|s| !s.loading() && s.history_count() == page + 1)
+                    v.state().is_ok_and(|s| {
+                        !s.loading() && s.title() == "Check" && s.history_count() == page + 1
+                    })
                 })
             };
             if !app.run_until(Duration::from_secs(10), there) {
-                let (loading, entries) = b
-                    .view()
-                    .and_then(|v| v.state().ok())
-                    .map_or((false, 0), |s| (s.loading(), s.history_count()));
-                writeln!(
-                    report,
-                    "stuck page {page}, loading {loading}, {entries} entries"
-                )?;
+                if let Some(state) = b.view().and_then(|v| v.state().ok()) {
+                    writeln!(
+                        report,
+                        "stuck page {page}, ours {}, loading {}, {} entries, error {} {}",
+                        state.url().starts_with(&origin),
+                        state.loading(),
+                        state.history_count(),
+                        state.error_domain(),
+                        state.error_code(),
+                    )?;
+                }
                 return Err("the check's page did not load".into());
             }
         }

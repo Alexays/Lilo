@@ -107,11 +107,7 @@ fn gained(
     match kind {
         "tabs" if done.owns(row.get("url")) => Some("opened by the check"),
         "last viewed" | "tab histories" if done.owns(tab) => Some("opened by the check"),
-        "history" if done.owns(Some(&key.to_owned())) => Some("opened by the check"),
-        // An icon is kept by host: one of another local server serves the check's pages too.
-        "site icons" if !done.origins.is_empty() && key.ends_with(" 127.0.0.1") => {
-            Some("the check opens pages of this host")
-        }
+        "history" | "site icons" if done.owns(Some(&key.to_owned())) => Some("opened by the check"),
         "last viewed" | "tab histories" if done.shown.contains(key) => Some("shown by the check"),
         "tab order" => {
             let ours = |id: &str| {

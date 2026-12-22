@@ -6,7 +6,7 @@ use lilo_store::{
     bookmarks::Bookmarks,
     downloads::Downloads,
     favicons::{self, Favicons},
-    history::History,
+    history::{History, site_host},
     settings::Settings,
     tabs::{Field, Kind, Tab, Tabs},
     zoom::Zoom,
@@ -63,13 +63,6 @@ fn one(name: &str, value: &(impl ToString + ?Sized)) -> Fields {
 fn tab_fields(tab: &Tab) -> impl Iterator<Item = (String, String)> + '_ {
     tab.fields()
         .map(|(field, value)| (field.name().to_owned(), value.to_owned()))
-}
-
-/// The host an icon is kept under.
-fn site(url: &str) -> Option<String> {
-    let host = url.split_once("://")?.1.split(['/', '?', '#']).next()?;
-    let host = host.rsplit('@').next()?.split(':').next()?;
-    Some(host.strip_prefix("www.").unwrap_or(host).to_lowercase())
 }
 
 /// The files under `dir`, by path, with a digest of each.
@@ -184,7 +177,7 @@ impl Census {
         self.tabs(profile, &Tabs::open(dir, 0)?, &mut sites);
 
         for entry in History::open(dir)?.recent_entries(usize::MAX) {
-            sites.extend(site(&entry.url));
+            sites.insert(site_host(&entry.url));
             let fields = row([
                 ("title", entry.title),
                 ("visits", entry.visit_count.to_string()),
@@ -252,7 +245,7 @@ impl Census {
                 ]);
                 let kind = match &node.kind {
                     Kind::Tab(tab) => {
-                        sites.extend(tab.get(Field::Url).and_then(site));
+                        sites.extend(tab.get(Field::Url).map(site_host));
                         fields.extend(tab_fields(tab));
                         "tabs"
                     }
