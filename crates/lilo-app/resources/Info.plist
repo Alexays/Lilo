@@ -25,10 +25,7 @@
     <key>CFBundleExecutable</key>
     <string>Lilo</string>
     <key>CFBundleIdentifier</key>
-    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-    <!-- YES only for make's test host (.tests): launched by the hundreds, it never takes the front or the menu bar. -->
-    <key>LSUIElement</key>
-    <string>$(LILO_UI_ELEMENT$(LILO_BUNDLE_ID_SUFFIX:identifier))</string>
+    <string>$(ID)</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <!-- malloc's large cache keeps freed blocks dirty and counted against Lilo (tens to hundreds of MB after a filter
@@ -39,9 +36,9 @@
         <string>0</string>
     </dict>
     <key>CFBundleName</key>
-    <string>$(LILO_APP_NAME)</string>
+    <string>$(NAME)</string>
     <key>CFBundleDisplayName</key>
-    <string>$(LILO_APP_NAME)</string>
+    <string>$(NAME)</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -104,38 +101,25 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>$(MARKETING_VERSION)</string>
+    <string>$(VERSION)</string>
     <key>CFBundleVersion</key>
-    <string>$(CURRENT_PROJECT_VERSION)</string>
+    <string>$(BUILD)</string>
     <key>LiloStitchCommit</key>
     <string>$(STITCH_COMMIT)</string>
-    <key>SUFeedURL</key>
-    <string>https://github.com/Alexays/Lilo/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>
-    <string>$(SPARKLE_PUBLIC_ED_KEY)</string>
-    <!-- Checks and downloads in the background from the first launch, without Sparkle's permission prompt. -->
-    <key>SUEnableAutomaticChecks</key>
-    <true/>
-    <key>SUAutomaticallyUpdate</key>
-    <true/>
-    <!-- Hourly, Sparkle's minimum: a release reaches the sidebar's update card within the hour. -->
-    <key>SUScheduledCheckInterval</key>
-    <integer>3600</integer>
+    <string>$(UPDATE_KEY)</string>
     <key>SURequireSignedFeed</key>
     <true/>
-    <!-- Sparkle refuses to start a signed-feed updater without it. -->
-    <key>SUVerifyUpdateBeforeExtraction</key>
-    <true/>
     <key>LSMinimumSystemVersion</key>
-    <string>26.0</string>
+    <string>$(MACOS)</string>
     <key>NSAppleScriptEnabled</key>
     <true/>
     <key>OSAScriptingDefinition</key>
     <string>Lilo.sdef</string>
-    <key>NSPrincipalClass</key>
-    <string>Lilo.LiloApplication</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>$(ICON_NAME)</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 Alexis Rouillard. MIT License.</string>
     <key>NSCameraUsageDescription</key>
@@ -165,9 +149,5 @@
             </dict>
         </dict>
     </dict>
-    <key>NSUserActivityTypes</key>
-    <array>
-        <string>NSUserActivityTypeBrowsingWeb</string>
-    </array>
 </dict>
 </plist>

@@ -42,7 +42,7 @@ done
 ditto lilo-ui/public/password-managers "$RESOURCES/chrome-ui/password-managers"
 # Stitch maps ICU's data from here (sdk/README.md of Stitch).
 install -m 644 "$PROGRAMS/icudtl.dat" "$RESOURCES/icudtl.dat"
-install -m 644 LICENSE THIRD-PARTY-NOTICES.md "$RESOURCES/"
+install -m 644 LICENSE THIRD-PARTY-NOTICES.md "$SOURCE/Lilo.sdef" "$RESOURCES/"
 for language in "$SOURCE/"*.lproj; do
     mkdir "$RESOURCES/${language##*/}"
     install -m 644 "$language/InfoPlist.strings" "$RESOURCES/${language##*/}/"
@@ -63,21 +63,12 @@ for icon in "$RESOURCES/AppIcons/halloween/"*.png; do
 done
 
 PLIST="$APP/Contents/Info.plist"
-sed -e "s|\$(LILO_APP_NAME)|$NAME|; s|\$(PRODUCT_BUNDLE_IDENTIFIER)|$ID|; s|\$(MARKETING_VERSION)|$VERSION|" \
-    -e "s|\$(CURRENT_PROJECT_VERSION)|$BUILD|; s|\$(STITCH_COMMIT)|$STITCH_COMMIT|; s|\$(SPARKLE_PUBLIC_ED_KEY)|$UPDATE_KEY|" \
+sed -e "s|\$(NAME)|$NAME|; s|\$(ID)|$ID|; s|\$(ICON_NAME)|$ICON_NAME|; s|\$(VERSION)|$VERSION|; s|\$(BUILD)|$BUILD|" \
+    -e "s|\$(MACOS)|$MACOS|; s|\$(STITCH_COMMIT)|$STITCH_COMMIT|; s|\$(UPDATE_KEY)|$UPDATE_KEY|" \
     "$SOURCE/Info.plist" > "$PLIST"
-# AppleScript's dictionary, with Stitch's class and method in place of the Swift app's.
-sed -e 's/LiloScriptTab/StitchScriptItem/; s/handle[A-Za-z]*ScriptCommand:/runScriptCommand:/' \
-    "$SOURCE/Lilo.sdef" > "$RESOURCES/Lilo.sdef"
-# What only the Swift app has: its classes, Handoff and Sparkle.
-for key in LSUIElement NSPrincipalClass NSUserActivityTypes SUFeedURL \
-    SUAutomaticallyUpdate SUEnableAutomaticChecks SUScheduledCheckInterval SUVerifyUpdateBeforeExtraction; do
-    plutil -remove "$key" "$PLIST"
-done
-plutil -insert CFBundleIconName -string "$ICON_NAME" "$PLIST"
 if [ "$NAME" = Lilo ]; then
-    # Info.plist keeps SUPublicEDKey, which the Swift app's Sparkle checks on the app it installs, and
-    # SURequireSignedFeed, without which generate_appcast leaves the feed unsigned and every Lilo refuses it.
+    # SUPublicEDKey is what Lilo 0.21 and before check on the app they install. Without SURequireSignedFeed,
+    # generate_appcast leaves the feed unsigned and every Lilo refuses it.
     UPDATES=",\"feed\":\"$UPDATE_FEED\",\"key\":\"$UPDATE_KEY\""
 else
     # Lilo's feed would replace a Nightly with Lilo.

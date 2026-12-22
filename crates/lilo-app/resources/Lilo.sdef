@@ -25,7 +25,7 @@
         </class-extension>
 
         <class name="tab" code="LiTb" plural="tabs" description="A browser tab.">
-            <cocoa class="LiloScriptTab"/>
+            <cocoa class="StitchScriptItem"/>
             <property name="id" code="ID  " type="text" access="r" description="The tab's unique identifier.">
                 <cocoa key="uniqueID"/>
             </property>
@@ -39,16 +39,16 @@
                 <cocoa key="scriptLoading"/>
             </property>
             <responds-to command="close">
-                <cocoa method="handleCloseScriptCommand:"/>
+                <cocoa method="runScriptCommand:"/>
             </responds-to>
             <responds-to command="reload">
-                <cocoa method="handleReloadScriptCommand:"/>
+                <cocoa method="runScriptCommand:"/>
             </responds-to>
             <responds-to command="go back">
-                <cocoa method="handleGoBackScriptCommand:"/>
+                <cocoa method="runScriptCommand:"/>
             </responds-to>
             <responds-to command="go forward">
-                <cocoa method="handleGoForwardScriptCommand:"/>
+                <cocoa method="runScriptCommand:"/>
             </responds-to>
         </class>
 
