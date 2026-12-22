@@ -1,6 +1,6 @@
 # Parity
 
-What lilo-app has to do before it replaces the Swift app. `crates/lilo-app/tests/parity.rs` checks the commands and events against the interface and the sources.
+What the interface asks of the app, what the app sends it, its menus, shortcuts and features, each with the test that proves it. `crates/lilo-app/tests/parity.rs` checks the commands and events against the interface and the sources.
 
 States: `done` names the test that covers it, `untested` is written without one, `missing` is not written, with the Stitch API it waits for if there is one, `dropped` was given up with the maintainer's agreement.
 
@@ -275,8 +275,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | togglePinActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | toggleReader | done | crates/lilo-app/tests/support/tools.rs |
 | toggleSidebar | done | crates/lilo-app/tests/support/menus.rs |
-| traceSpaceDnd | missing | proposed as dropped, needs approval: sent only when the Swift app traces, which no setting turns on here |
-| traceSpaceSwipe | missing | proposed as dropped, needs approval: sent only when the Swift app traces, which no setting turns on here |
+| traceSpaceDnd | missing | proposed as dropped, needs approval: sent only while tracing, which no setting turns on |
+| traceSpaceSwipe | missing | proposed as dropped, needs approval: sent only while tracing, which no setting turns on |
 | translatePage | done | crates/lilo-app/tests/support/tools.rs |
 | unbookmarkTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | undoConversationFile | untested | |
@@ -402,11 +402,11 @@ States: `done` names the test that covers it, `untested` is written without one,
 | runningApps | done | crates/lilo-app/src/system.rs |
 | screenColorSampled | untested | |
 | screenshotCaptured | untested | |
-| screenshotCapturing | missing | nothing to do: the Swift app never sends it either |
+| screenshotCapturing | missing | nothing to do: nothing needs it |
 | screenshotError | untested | |
 | screenshotSaved | untested | |
 | searchSuggestions | untested | |
-| sessionRestoreDegraded | missing | proposed as dropped, needs approval: the Swift app never sends it |
+| sessionRestoreDegraded | missing | proposed as dropped, needs approval: nothing needs it |
 | settingsActionCompleted | done | crates/lilo-app/tests/support/events.rs |
 | settingsLoaded | done | crates/lilo-core/src/handler/tabs.rs |
 | shortcutConflict | done | crates/lilo-app/src/shortcuts.rs |
@@ -564,7 +564,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | --- | --- | --- |
 | About Lilo | done | crates/lilo-app/src/menus/tests.rs |
 | Check for Updates... | done | crates/lilo-app/examples/update.rs |
-| Re-import from Lilo... | missing | proposed as dropped, needs approval: only the Swift Nightly has it, to copy the data of Lilo again. The Rust Nightly starts from its own folder and imports in the onboarding, LILO_PROFILE opens a copy, and a repeated copy would replace what the Nightly kept |
+| Re-import from Lilo... | missing | proposed as dropped, needs approval: it copied the data of Lilo into the Nightly again. The Nightly starts from its own folder and imports in the onboarding, LILO_PROFILE opens a copy, and a repeated copy would replace what the Nightly kept |
 | Settings... | done | crates/lilo-app/tests/support/events.rs |
 | Hide Lilo | done | crates/lilo-app/src/menus/tests.rs |
 | Hide Others | done | crates/lilo-app/src/menus/tests.rs |
@@ -689,7 +689,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Import and Relaunch | missing | proposed as dropped, needs approval: the button of Re-import from Lilo... |
 | Cancel | missing | proposed as dropped, needs approval: the other button of Re-import from Lilo... |
 
-## Menus of AgentBackgroundHost.swift
+## Menu of the agents' item in the menu bar
 
 | Name | State | Proof |
 | --- | --- | --- |
@@ -697,7 +697,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Show Lilo | done | crates/lilo-app/src/status.rs |
 | Quit Lilo | done | crates/lilo-app/src/status.rs |
 
-## Menus of AppDelegate.swift
+## Menu of the Dock and the quit dialog
 
 | Name | State | Proof |
 | --- | --- | --- |
@@ -705,20 +705,20 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Quit | untested | |
 | Cancel | untested | |
 
-## Menus of KeepAwakeStatusItem.swift
+## Menu of the keep-awake item in the menu bar
 
 | Name | State | Proof |
 | --- | --- | --- |
 | Let sleep | done | crates/lilo-app/src/status.rs |
 
-## Menus of StitchTabHost+Extensions.swift
+## Dialog of an extension's removal
 
 | Name | State | Proof |
 | --- | --- | --- |
 | Remove | untested | |
 | Cancel | untested | |
 
-## Menus of TerminalView+Input.swift
+## Menu and paste dialog of a terminal
 
 | Name | State | Proof |
 | --- | --- | --- |
@@ -728,7 +728,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Select All | untested | |
 | Clear Screen | untested | |
 
-## Menus of MainWindowController+ContextMenus.swift
+## Context menus of the sidebar
 
 | Name | State | Proof |
 | --- | --- | --- |
@@ -758,18 +758,18 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | missing | unproven: extensions, which wait for `unpack_extension(crx)` |
 | Fully custom keyboard shortcuts, with the Lilo and Arc presets, and a `Ctrl+Tab` switcher in recent order | untested | |
 | Onboarding with browser import and password manager install | missing | unproven: the password manager install, which waits for `unpack_extension(crx)` |
-| Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | missing | |
+| Chrome MV3 extensions with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | missing | |
 | Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer | untested | |
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | untested | |
 | Tab lifecycle and memory management, process manager and diagnostics | done | crates/lilo-app/tests/support/system.rs |
 | Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | missing | |
 | Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | untested | |
-| Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | done | crates/lilo-app/tests/support/terminal.rs |
+| Terminal tabs (libghostty-vt core, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | done | crates/lilo-app/tests/support/terminal.rs |
 | Split view, page translation | missing | |
 | Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | done | crates/lilo-app/tests/support/share.rs |
 | Multiple windows over shared Spaces, with per-window selection and windows restored on relaunch | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
-| Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast | missing | |
+| Accessibility: VoiceOver in the Changes view, the terminal and the other pages, full keyboard reach, Reduce motion and Increase contrast | missing | |
 | Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese | done | crates/lilo-app/src/words.rs |
 | Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | untested | release.yml has not run: it needs a tag, the Apple secrets and STITCH_TOKEN |
 | AppleScript dictionary | done | crates/lilo-app/tests/support/services.rs |
