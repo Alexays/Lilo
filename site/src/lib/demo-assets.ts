@@ -1,7 +1,6 @@
 import type { ImageMetadata } from "astro";
 import { getImage } from "astro:assets";
 
-import bitwarden from "../../../lilo-ui/public/password-managers/nngceckbapebfimnlniiiahkandclblb.png?inline";
 import blueprint from "../../../crates/lilo-app/resources/AppIcons/blueprint.png";
 import clay from "../../../crates/lilo-app/resources/AppIcons/clay.png";
 import frost from "../../../crates/lilo-app/resources/AppIcons/frost.png";
@@ -12,6 +11,7 @@ import pixel from "../../../crates/lilo-app/resources/AppIcons/pixel.png";
 import pride from "../../../crates/lilo-app/resources/AppIcons/pride.png";
 import riso from "../../../crates/lilo-app/resources/AppIcons/riso.png";
 import spring from "../../../crates/lilo-app/resources/AppIcons/spring.png";
+import bitwarden from "../../../lilo-ui/public/password-managers/nngceckbapebfimnlniiiahkandclblb.png?inline";
 import alexays from "../assets/demo/alexays.jpg";
 import board from "../assets/demo/board.svg?url";
 import browser from "../assets/demo/browser.svg?url";

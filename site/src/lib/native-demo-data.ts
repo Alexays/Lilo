@@ -1,8 +1,8 @@
+import menus from "../../../crates/lilo-app/src/menus.rs?raw";
+import terminal from "../../../crates/lilo-app/src/terminal/theme.rs?raw";
 import type { BridgeTerminalTheme } from "../../../lilo-ui/src/lib/bridge/protocol";
 import en from "../../../lilo-ui/src/lib/i18n/locales/en.json?raw";
 import fr from "../../../lilo-ui/src/lib/i18n/locales/fr.json?raw";
-import menus from "../../../crates/lilo-app/src/menus.rs?raw";
-import terminal from "../../../crates/lilo-app/src/terminal/theme.rs?raw";
 import type { NativeCatalogs } from "../demo/native-copy";
 import type { NativeShortcutAction } from "../demo/settings-state";
 import { readActions, readTable } from "./native-sources";

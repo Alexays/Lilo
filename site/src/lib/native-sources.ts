@@ -53,17 +53,17 @@ export const readTable = (
   };
 
   const value = (): RustValue => {
-    const raw = take(/^r#"([\s\S]*?)"#/u);
+    const raw = take(/^r#"(?<text>[\s\S]*?)"#/u);
 
-    if (raw) {
-      return raw[1];
+    if (raw?.groups) {
+      return raw.groups.text;
     }
 
-    const text = take(/^"((?:[^"\\]|\\.)*)"/u);
+    const quoted = take(/^"(?<text>(?:[^"\\]|\\.)*)"/u);
 
-    if (text) {
-      return text[1].replaceAll(
-        /\\(?:u\{([\dA-Fa-f]+)\}|([\s\S]))/gu,
+    if (quoted?.groups) {
+      return quoted.groups.text.replaceAll(
+        /\\(?:u\{(?<code>[\dA-Fa-f]+)\}|(?<char>[\s\S]))/gu,
         (escape: string, code?: string, char?: string) => {
           if (code) {
             return String.fromCodePoint(Number.parseInt(code, 16));
@@ -98,19 +98,19 @@ export const readTable = (
       return collect(/^\)/u);
     }
 
-    const path = take(/^(?:\w+::)*(\w+)!?/u) ?? fail("not a literal");
+    const path = take(/^(?:\w+::)*(?<name>\w+)!?/u) ?? fail("not a literal");
     const fields: Record<string, RustValue> = {};
 
     if (take(/^\(/u)) {
       collect(/^\)/u);
     } else if (take(/^\{/u)) {
       list(/^\}/u, () => {
-        const field = take(/^(\w+):/u) ?? fail("expected a field");
-        fields[field[1]] = value();
+        const field = take(/^(?<name>\w+):/u) ?? fail("expected a field");
+        fields[field.groups?.name ?? ""] = value();
       });
     }
 
-    return { args: items, fields, name: path[1] };
+    return { args: items, fields, name: path.groups?.name ?? "" };
   };
 
   if (!declared) {
@@ -141,10 +141,13 @@ export type NativeMenuEntry =
       title: string;
     };
 
-const strings = (value: RustValue | undefined) =>
-  (Array.isArray(value) ? value : [value]).filter(
-    (item): item is string => typeof item === "string"
-  );
+const isText = (value: RustValue): value is string => typeof value === "string";
+
+const isCall = (value: RustValue): value is RustCall =>
+  typeof value === "object" && !Array.isArray(value);
+
+const strings = (value: RustValue) =>
+  (Array.isArray(value) ? value : [value]).filter(isText);
 
 /** The menu bar of `crates/lilo-app/src/menus.rs`, the Spaces menu included. */
 export const readMenus = (
@@ -153,47 +156,57 @@ export const readMenus = (
 ): NativeMenuEntry[] => {
   const entries = (values: RustValue[]): NativeMenuEntry[] =>
     values.flatMap((entry): NativeMenuEntry[] => {
-      if (typeof entry !== "object" || Array.isArray(entry)) {
+      if (!isCall(entry)) {
         throw new TypeError(`${file}: a menu holds something that is no entry`);
       }
 
       const { args, name } = entry;
+
       const [first = "", second = "", third = "", fourth = ""] = args.map(
-        (arg) => (typeof arg === "string" ? arg : "")
+        (arg) => (isText(arg) ? arg : "")
       );
+
       const inner = args.find((arg) => Array.isArray(arg)) ?? [];
 
       switch (name) {
         case "Line": {
           return [{ separator: true }];
         }
+
         case "Developer": {
           return entries(inner);
         }
+
         case "Item": {
           return [{ id: first, keys: strings(inner), title: second }];
         }
+
         case "Keys": {
           return [
             { hidden: true, id: first, keys: strings(inner), title: second },
           ];
         }
+
         case "Digits": {
           return Array.from({ length: 9 }, (_, index) => {
             const ordinal = index + 1;
             const last = ordinal === 9 && third !== "";
 
-            return {
+            const digit = {
               id: `${first}${ordinal}`,
               keys: [`${fourth}${ordinal}`],
-              ...(last ? {} : { ordinal }),
-              title: last ? third : second,
             };
+
+            return last
+              ? { ...digit, title: third }
+              : { ...digit, ordinal, title: second };
           });
         }
+
         case "Menu": {
           return [{ children: entries(inner), id: "", keys: [], title: first }];
         }
+
         case "Filled": {
           if (second !== "spaces") {
             return [{ filled: true, id: "", keys: [], title: first }];
@@ -211,6 +224,7 @@ export const readMenus = (
             },
           ];
         }
+
         default: {
           throw new Error(`${file}: a menu entry of an unknown kind: ${name}`);
         }
@@ -230,10 +244,7 @@ export interface NativeAction {
 
 /** What Settings lists under Shortcuts, in its order. */
 export const readActions = (source: string, file?: string): NativeAction[] => {
-  const walk = (
-    category: string,
-    entries: NativeMenuEntry[]
-  ): NativeAction[] =>
+  const walk = (category: string, entries: NativeMenuEntry[]): NativeAction[] =>
     entries.flatMap((entry) => {
       if ("separator" in entry) {
         return [];
@@ -245,17 +256,13 @@ export const readActions = (source: string, file?: string): NativeAction[] => {
 
       const { id, keys, ordinal, title } = entry;
 
-      return id
-        ? [
-            {
-              category,
-              defaults: keys,
-              id,
-              ...(ordinal ? { ordinal } : {}),
-              title,
-            },
-          ]
-        : [];
+      if (!id) {
+        return [];
+      }
+
+      const action = { category, defaults: keys, id, title };
+
+      return [ordinal ? { ...action, ordinal } : action];
     });
 
   return walk("", readMenus(source, file));
