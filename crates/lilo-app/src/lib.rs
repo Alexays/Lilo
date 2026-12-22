@@ -7,6 +7,7 @@ mod folder;
 mod history;
 mod menus;
 mod overlays;
+mod package;
 mod pages;
 mod profiles;
 mod saved;
@@ -41,6 +42,8 @@ use stitch_sdk::{
 };
 use surfaces::Surface;
 use windows::App;
+
+pub use package::Package;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;

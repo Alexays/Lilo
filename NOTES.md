@@ -921,6 +921,22 @@ Private spaces have no Move to Space. Folders locked with a password offer only 
 Missing, each with its own lot: items for terminals, agents, captures, extensions, extensions' context menus, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
 Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
 
+## Packaging and updates
+
+docs/RELEASING.md lists the Makefile targets. package.rs finds what ships with Lilo: ../Resources beside the program when it holds package.json, else build/ in the source tree. Nothing else in Lilo knows it is packaged. A file another lane needs at run time (the shell integration, the DevTools front end) goes to Resources in scripts/package-app-rs.sh and is read from Package::resources.
+lilo-helpers holds no code: a program of a git dependency is built only when a workspace member depends on it. It is not a default member, so checks skip it. app-rs-deps could build the debug helpers the same way and drop its own 7 GB target directory.
+lilo_core::update is the engine of the updater. Installed::check verifies the feed, reads the newest release this system runs, and Installed::accepts verifies the download. The format is Sparkle's: the last comment of the feed signs what precedes it, and each enclosure carries the signature of its file. A build without a feed, the Nightly, has no Installed. Deltas are ignored: they patch with Sparkle's own format.
+
+What remains is the system's work. Lilo needs from Stitch, in this order:
+- verify_ed25519(key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool, from the aws-lc-rs it already links.
+- A download without a profile: fetch(url, to: &Path, done), HTTPS only, following redirects, for the feed and the image.
+- system_version() -> String, as in 26.1.
+- install_update(archive: &Path, done): opens the image without showing it, copies the app beside the running one, checks its code signature is valid and of the same team and identifier, then exchanges the two in one step (renamex_np with RENAME_SWAP on macOS). It asks for an administrator when the folder is not writable, and refuses a read-only or translocated app. On failure the running app is untouched.
+- relaunch(): starts the installed app once this process has ended, so that Lilo.lock is free. Lilo calls it after its usual shutdown.
+Lilo then checks once at launch and at most once an hour while it is in use, with no timer at idle, downloads into the data folder, and installs at quit or when asked.
+
+Links and files opened from other apps are not handled yet: Info.plist declares them, WindowApp::on_open_urls is not wired.
+
 ## Sleep, archive and media
 
 A page nobody sees stays loaded until more than 12 are hidden (24 conservative, 4 aggressive, which also ends one unseen for 10 minutes). The longest unseen goes first; its history is saved and it loads again when shown, as a tab not opened yet. Never asleep: sound, capture, an edited field, a load in progress, Never Sleep, private spaces.
@@ -942,7 +958,7 @@ Not checked on screen: the open panel, a real hang, the lock placeholder, the fi
 
 ## Data folder
 
-lilo-app opens the Swift app's folder as it is: settings.log, state.log and app.log at the root, one folder per profile in Profiles/<id>. The stores need no conversion. LILO_PROFILE names the root and defaults to ~/.lilo. A new folder gets the same layout.
+lilo-app opens the Swift app's folder as it is: settings.log, state.log and app.log at the root, one folder per profile in Profiles/<id>. The stores need no conversion. LILO_PROFILE names the root and defaults to the package's data folder, or ~/.lilo from the source tree. A new folder gets the same layout.
 Both apps lock Lilo.lock with flock, so a folder has one writer. lilo-app refuses to start on a folder in use.
 app.log is the one list of spaces, for every profile and, in memory only, the private ones. A space command edits it, and a profile copies its own rows from it when it is shown. Opening alone must not change it: home_folder.rs checks that.
 A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits. A closed one costs nothing. A profile sends downloads and extensions to the windows on its spaces. On a copy of a real folder (3 profiles, 5 spaces), opening the stores of another profile took 4 to 16 ms, one run, without its Stitch session.
