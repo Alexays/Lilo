@@ -55,7 +55,8 @@ fn terminals(b: &Browser, app: &WindowApp, desk: &Desk<'_>, root: &Path) -> Resu
     let press = "dispatchEvent(new KeyboardEvent('keydown', {key: '\u{222b}', code: 'KeyB', altKey: true}))";
     ask(app, b.view().unwrap(), press)?;
     answer(one, r"\r")?;
-    printed(b, app, "\u{222b}");
+    // The line cat gives back, not the terminal's own echo of the key.
+    printed(b, app, "M-^H");
     desk.set("terminalOptionAsMeta", "both");
     has("--size:13px")?;
     ask(app, b.view().unwrap(), press)?;
