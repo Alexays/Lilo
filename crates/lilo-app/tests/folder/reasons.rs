@@ -99,9 +99,6 @@ fn lost(
         "cookies" if !row["partition"].is_empty() && row["secure"] == "false" => Some(
             "kept apart under a site without being Secure, which Stitch refuses as Chrome does",
         ),
-        "cookies" if row["partition"].starts_with("chrome-extension://") => Some(
-            "NOT CARRIED OVER: of a site inside an extension's page, which Stitch does not import",
-        ),
         "cookies" => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
             let expires = row["expires"].parse::<u64>().ok()?;
