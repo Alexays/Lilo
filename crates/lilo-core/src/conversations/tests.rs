@@ -183,6 +183,104 @@ fn a_prompt_goes_through_its_permission_to_an_answer_kept_on_disk() {
     assert!(!rig.host.file(TAB).exists());
 }
 
+/// Asks for each kind of tool at once, in the forms of Claude, Codex and Gemini, those of the web last.
+const EVERYTHING: &str = r#"
+*'"protocolVersion":2'*) refuse -32602 "unknown fields";;
+*'"method":"initialize"'*) answer '{"protocolVersion":1}';;
+*'"method":"session/new"'*) answer '{"sessionId":"s1"}';;
+*'"method":"session/prompt"'*) turn=$id
+  ask() { say "{\"jsonrpc\":\"2.0\",\"id\":\"$1\",\"method\":\"session/request_permission\",\"params\":{\"toolCall\":$2,\"options\":[{\"optionId\":\"yes\",\"kind\":\"allow_once\"}$3]}}"; }
+  no=',{"optionId":"never","kind":"reject_always"},{"optionId":"no","kind":"reject_once"}'
+  ask run '{"title":"run","kind":"execute"}' "$no"
+  ask edit '{"title":"edit","kind":"edit"}' "$no"
+  ask read '{"title":"read","kind":"read"}' "$no"
+  ask grep '{"title":"grep","kind":"search","name":"Grep"}' "$no"
+  ask unknown '{"title":"unknown"}'
+  ask file '{"title":"file","kind":"fetch","rawInput":{"url":"file:///etc/hosts"}}' "$no"
+  ask server '{"title":"server","kind":"fetch","name":"mcp__disk__lilo"}' "$no"
+  ask input '{"title":"input","kind":"other","name":"Tool","rawInput":{"server":"lilo"}}' "$no"
+  update '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"disk: read","kind":"execute","rawInput":{"server":"disk"},"_meta":{"is_mcp_tool_call":true}}'
+  ask codex-disk '{"title":"codex-disk","toolCallId":"c1","kind":"execute"}' "$no"
+  ask fetch '{"title":"fetch","kind":"fetch","name":"WebFetch","rawInput":{"url":"https://example.com"}}' "$no"
+  ask claude '{"title":"claude","kind":"other","name":"mcp__lilo__read_page"}' "$no"
+  ask gemini '{"title":"gemini","kind":"other","_meta":{"gemini-cli":{"mcp":{"server_name":"lilo"}}}}' "$no"
+  update '{"sessionUpdate":"tool_call","toolCallId":"c2","title":"lilo: read_page","kind":"execute","rawInput":{"server":"lilo"},"_meta":{"is_mcp_tool_call":true}}'
+  ask codex '{"title":"codex","toolCallId":"c2","kind":"execute"}' "$no";;
+*'"id":"codex"'*) id=$turn; answer '{"stopReason":"end_turn"}';;
+"#;
+
+/// What the user is asked of `EVERYTHING`, each allowed.
+fn asked(rig: &Rig) -> Vec<String> {
+    let mut titles = Vec::new();
+    rig.prompt("Go");
+    while titles.last().is_none_or(|title| title != "codex") {
+        rig.wait(|news| *news == News::Asks(TAB));
+        titles.push(rig.host.asks(TAB).unwrap());
+        let summary = rig.host.summary(TAB).unwrap();
+        let request = summary.get("permission").unwrap().get("requestId").unwrap();
+        rig.host.answer(TAB, request.as_str().unwrap(), Some("yes"));
+    }
+    rig.done();
+    titles
+}
+
+#[test]
+fn without_a_project_only_the_web_and_lilo_are_asked_for() {
+    let rig = Rig::new(EVERYTHING);
+    let row = rig.host.row(TAB).unwrap();
+    rig.host.close(TAB);
+    let own = rig.host.place("").unwrap();
+    assert!(fs::read_dir(&own).unwrap().next().is_none());
+    rig.host.register(TAB, row, &own);
+    assert_eq!(asked(&rig), ["fetch", "claude", "gemini", "codex"]);
+
+    let heard = fs::read_to_string(own.join("heard")).unwrap();
+    let answered = |id: &str, outcome: &str| {
+        let answer =
+            format!(r#"{{"jsonrpc":"2.0","id":"{id}","result":{{"outcome":{{{outcome}}}}}}}"#);
+        assert!(heard.contains(&answer), "{id} in {heard}");
+    };
+    for id in [
+        "run",
+        "edit",
+        "read",
+        "grep",
+        "file",
+        "server",
+        "input",
+        "codex-disk",
+    ] {
+        answered(id, r#""outcome":"selected","optionId":"no""#);
+    }
+    answered("unknown", r#""outcome":"cancelled""#);
+    assert!(
+        heard.contains(r#""fs":{"readTextFile":false,"writeTextFile":false},"terminal":false"#)
+    );
+}
+
+#[test]
+fn in_a_project_everything_is_asked_for() {
+    let rig = Rig::new(EVERYTHING);
+    assert_eq!(
+        asked(&rig),
+        [
+            "run",
+            "edit",
+            "read",
+            "grep",
+            "unknown",
+            "file",
+            "server",
+            "input",
+            "codex-disk",
+            "fetch",
+            "claude",
+            "gemini",
+            "codex"
+        ]
+    );
+}
+
 /// An agent of the second version, which ends a turn with its state.
 const SECOND: &str = r#"
 *'"method":"initialize"'*) answer '{"protocolVersion":2,"capabilities":{"session":{"prompt":{"image":{}},"systemPrompt":{"mode":{"override":{}}}}}}';;

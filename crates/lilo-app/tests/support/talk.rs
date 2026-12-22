@@ -83,7 +83,11 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
             break;
         }
     }
-    reaches(b, app, "busy", true);
+    // Without a project, Lilo refuses the command by itself.
+    let refused = r#""id":"may","result":{"outcome":{"outcome":"cancelled"}}"#;
+    let refuses = app.run_until(WAIT, || heard(&fake).contains(refused));
+    assert!(refuses, "not refused: {:?}", b.conversations());
+    reaches(b, app, "idle", false);
     let said = heard(&fake);
     assert!(said.contains("count the trees") && said.contains("Apple and pear"));
     assert_eq!(b.active(), Some(source), "the page stays under its card");

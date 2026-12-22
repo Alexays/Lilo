@@ -992,6 +992,12 @@ lilo_core::conversations::Host holds them, each behind a lock of its own, and sp
 An agent starts at its conversation's first use and stops after 10 minutes without work, unless it cannot take a session back. Threads are in Agents/Conversations, readiness in Agents/readiness.json, in the Swift app's format.
 In the tree a conversation is a folder that its agent tab heads, then the pages its agent opens. Closing the tab closes them first, so that reopening brings the conversation back before its pages. Its thread stays on disk until Lilo quits.
 A local picture of a thread is asked for at ./conversation-file/<path>, which the interface's page has no file for: conversations::local_image answers with pictures of the open conversations' folders alone.
+A conversation without a project runs in an empty folder of its own (Agents/Folders/<name>). Lilo declares neither files nor terminals to any agent, and in such a folder Host::asked refuses by itself every permission but a web search, a web fetch and Lilo's own tools, which are still asked. A request it cannot tell is refused, so an agent that names its tools in another way loses them there. The folder decides, not the setting: in a project everything is asked.
+Limit: Lilo refuses only what an agent asks, and an agent is a program with the user's rights and the user's own configuration (allow rules, hooks, servers, modes). Read in the packages, not run:
+- Claude (claude-agent-acp 0.119.0) loads the user's settings, so what they allow, or a mode that asks less, runs unasked. Its session options can leave out every tool but the web's (`_meta.claudeCode.options.tools`), which Lilo does not use.
+- Codex (codex-acp 2.16.1) starts by default in a mode where its own reviewer approves, in a sandbox that writes in its folder and the temporary ones: commands and edits inside it are not asked. Its full access mode asks nothing.
+- Gemini (gemini-cli 0.74.1) reads, lists and searches files by a rule of its own, and its yolo mode allows everything.
+- Copilot, the registry's others and the user's own commands: not read. The form of their requests is unknown, so Lilo's tools may be refused there.
 A sign-in on a terminal runs on a session no tab shows, wide enough for a link, whose screen the thread draws. It can move to a terminal tab.
 Changes opens over a conversation on what it changed since its first prompt, untracked files included.
 Limits: Changes kept in a tab lose the comparison with the first prompt. A file opens by its extension, any other is shown in the Finder.
