@@ -212,8 +212,22 @@ fn duration(seconds: f64) -> String {
     }
 }
 
-/// What quitting stops.
-fn quitting(commands: &[String]) -> String {
+/// What quitting stops, one line each for the commands and the downloads; none when nothing runs.
+fn quitting(commands: &[String], downloads: usize) -> Option<String> {
+    let mut lines = Vec::new();
+    if !commands.is_empty() {
+        lines.push(stopped(commands));
+    }
+    if downloads > 0 {
+        lines.push(say_count(
+            "%d downloads are in progress and will be paused until Lilo opens again.",
+            downloads,
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn stopped(commands: &[String]) -> String {
     let named: Vec<&str> = commands
         .iter()
         .map(|command| &**command)
@@ -382,14 +396,15 @@ impl App {
         }
     }
 
-    /// Whether Lilo may quit: the user is asked when commands still run.
+    /// Whether Lilo may quit: the user is asked when commands or downloads still run.
     pub fn may_quit(&self) -> bool {
         let sessions = self.terminals.sessions().into_iter();
         let commands: Vec<_> = sessions.filter_map(|session| session.running()).collect();
-        if commands.is_empty() {
+        let profiles = self.profiles.opened().into_iter();
+        let downloads = profiles.map(|profile| profile.core.running_downloads());
+        let Some(why) = quitting(&commands, downloads.sum()) else {
             return true;
-        }
-        let why = quitting(&commands);
+        };
         Dialog::confirm(&say("Quit Lilo?"), &why, &say("Quit"), &say("Cancel")).unwrap_or(true)
     }
 

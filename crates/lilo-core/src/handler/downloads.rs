@@ -242,6 +242,13 @@ mod tests {
         assert_eq!(ids(&core, r#"{"partition":"space"}"#), "1");
         call(&core, "downloads.delete", r#"{"partition":"space","id":1}"#);
         assert_eq!(ids(&core, r#"{"partition":"space"}"#), "");
+
+        assert_eq!(core.running_downloads(), 0, "a paused one waits already");
+        let running = row("https://example.com/r", "/d/r", "inProgress", 10);
+        insert(&core, r#""partition":"space","#, &running);
+        assert_eq!(insert(&core, "", &running), "4");
+        assert_eq!(core.running_downloads(), 2);
+        call(&core, "downloads.delete", r#"{"id":4}"#);
         drop(core);
 
         let core = Core::open(&dir, |_| {}).unwrap();
