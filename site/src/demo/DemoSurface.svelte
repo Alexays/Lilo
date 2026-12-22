@@ -385,7 +385,6 @@ export const requestFolderDeletion = (id: string) => {
   </div>
   <div
     class="sample-content"
-    onpointerdown={() => host.emit("contentInteraction", { isMouseDown: true })}
     role="region"
     aria-label={snapshot.tabs.find((tab) => tab.id === snapshot.activeTabId)?.title ?? "Lilo"}
     tabindex="-1"

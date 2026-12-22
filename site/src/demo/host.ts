@@ -459,9 +459,6 @@ export const createDemoHost = (
       states,
       transitionId,
     });
-    emit("splitPanesChanged", {
-      panes: splitPaneFrames(),
-    });
     onChange?.();
   };
 
@@ -2919,19 +2916,13 @@ export const createDemoHost = (
   };
 
   const passive = new Set<BridgeCommandName>([
-    "getTabMemory",
     "reload",
     "stopLoading",
-    "updateExtensionPopupAnchor",
-    "updateWindowBackground",
-    "setPageBarColor",
     "ready",
     "requestWhatsNew",
     "initialStateApplied",
     "startupMark",
     "chromeVisualReady",
-    "registerInteractiveZones",
-    "removeInteractiveZone",
     "setSidebarCollapseLocked",
     "sidebarOverlayChanged",
     "startWindowDrag",
