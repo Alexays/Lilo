@@ -1141,6 +1141,30 @@ The offscreen probe checks the chrome message contract. Verify the actual drawer
 The open page missed live:prompt at 7974bf8906 and receives it without reloading on 24cfb3e726. ProfileHandle::update_permission passed profile and port isolation. Stitch validation stopped on the previously recorded Canvas differences.
 The old SQLite table now imports directly into Settings. A fixture verifies case normalization, exact timestamps and preservation of existing decisions. Verify active device shutdown on revocation separately from PermissionStatus changes.
 
+## Rust and Swift apps compared
+
+scripts/compare_apps.swift measures builds of Lilo from outside, the same way for each, and prints the median and the lowest and highest pass:
+
+    swift -O scripts/compare_apps.swift rust=<path>.app swift=<path>.app [--passes 5] [--switches 20] [--settle 30] [--idle 60]
+
+Folder: each app makes its own by the same steps, as the released Swift app keeps SQLite databases that lilo-app does not import (nothing in lilo-app calls legacy.moveIn: such a folder opens on the welcome screen, with a new profile). Onboarding is done, the content blocker off so that nothing is downloaded, and the conservative sleep preset keeps 20 tabs awake in both. The app then opens 20 local pages and quits, uncounted. Every pass starts from a copy of that folder. The apps take turns and their order alternates. The pages come from a server in the script, each on a site of its own (page0.localhost, page1.localhost and so on) and in a plain color of its own.
+
+What is on screen is read from the frames macOS says it displayed (ScreenCaptureKit, at the display's rate, a quarter of the size), over a plain backdrop, each with the time it was displayed:
+
+- Start to first drawn window: from the request to open the app (NSWorkspace, as the Dock does) to the first frame where something covers a further 8 % of the backdrop. The window may still be empty.
+- Start to first page shown: from the same request to the first frame where the color of the restored tab's page covers over 15 %.
+- Tab switch to drawn: from the key press (Option-Command-Right or Left, sent to the app) to the first frame with the other page's color. Median of the pass's switches between two loaded tabs.
+- Memory with 20 loaded tabs: 19 more pages are opened as links from another app, each waited for on screen. After the settle time, the physical footprint (the figure of Activity Monitor) summed over the app, its descendants and the processes macOS says it is responsible for, which is how WebKit's are found. Each page keeps a request to the server open, so the script counts the pages still loaded at that moment and prints it: under 20, the memory is not that of 20 tabs. Tabs restored but not loaded are in the folder of both apps.
+- Idle CPU: user and system time of those same processes over the idle time, as a share of one core. The recording is stopped. A process that starts and ends within it is missed, and what WindowServer does for the app is not counted.
+
+Needs: an unlocked screen nobody uses, Screen Recording, and for the tab switches Accessibility, both allowed for the app that runs the script. Without Accessibility the switches are left out, and said so. It refuses apps in an Applications folder, the bundle ids of Lilo and Lilo Nightly, and an app already running. Neither app touches the keychain: the folder holds a made-up stitch-cookie-key, which lilo-app reads as the Swift app does.
+
+Apps to give it, each with a bundle id of its own:
+
+- Rust: make app-rs-nightly.
+- Swift, as released: Lilo.app copied out of the release's DMG, then with plutil -replace a CFBundleIdentifier of its own and SUEnableAutomaticChecks and SUAutomaticallyUpdate off, then codesign -f -s -. 0.21.0 is the last one on SQLite and WebKit alone.
+- Swift, from this tree: make vt-build stitch-build devtools-frontend, then scripts/bench_startup.sh --build-only, which writes .derived.noindex/bench/Build/Products/Release/Lilo.app with the id fr.arouillard.lilo.bench. Its engine library alone takes about 14 GB.
+
 ## Verification
 - 85ca7c6af (+40) and a2f6d3263 (−2) initially missed all events. Register the probe at document start (618f1b52a, −3). Without the route only the control event arrived. The test attaches a capture page at shutdown before and after relaunch. Only the current default profile is available. Count confirmed session extensions in constant time by excluding the only possible outstanding load at the tail (2277806c9, +24). At f212a027e (−1) make core-test passed 142 tests and the offscreen journey (two loaded, zero after relaunch), before directory restoration.
 
