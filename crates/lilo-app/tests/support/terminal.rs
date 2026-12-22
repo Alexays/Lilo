@@ -3,7 +3,7 @@ use super::{Browser, Result, WAIT, WindowApp, json};
 use lilo_core::handler::tabs::format_id;
 use lilo_store::tabs::Id;
 use std::{fs, path::Path, process::Command};
-use stitch_sdk::window::MenuItem;
+use stitch_sdk::{ViewHandle, window::MenuItem};
 
 fn send(b: &Browser, action: &str, payload: &str) -> Result<()> {
     b.command(action, &json::parse(payload)?)
@@ -50,7 +50,14 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     }));
     // The page takes the keys by itself.
     let view = b.view().unwrap();
-    assert!(app.run_until(WAIT, || view.state().is_ok_and(|state| !state.loading())));
+    let drawn = |view: ViewHandle, title: &str| {
+        let shows = || {
+            let state = view.state();
+            state.is_ok_and(|s| !s.loading() && s.title() == title && s.error_domain() == 0)
+        };
+        assert!(app.run_until(WAIT, shows), "{title} did not load");
+    };
+    drawn(view, "Terminal");
     b.window().dispatch_ui_key_text(b.child(), 0, "a")?;
     printed(b, app, "a");
     let to = |text: &str| format!(r#"{{"tabId":"{}","text":"{text}"}}"#, format_id(first));
@@ -119,11 +126,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     // Changes over the terminal, then kept beside it.
     b.choose("showChanges");
     let changes = b.peek().unwrap();
-    assert!(app.run_until(WAIT, || {
-        changes
-            .state()
-            .is_ok_and(|state| state.title() == "Changes")
-    }));
+    drawn(changes, "Changes");
     send(b, "showChanges", "{}")?;
     assert_eq!(b.peek(), None);
     send(b, "showChanges", "{}")?;

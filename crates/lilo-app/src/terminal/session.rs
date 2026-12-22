@@ -3,7 +3,7 @@
 use super::super::words::say;
 use super::{
     super::changes::git,
-    frame::{Search, Sent},
+    frame::{Search, Sent, Waiting},
     theme::{Look, home},
 };
 use lilo_store::{settings::Settings, tabs::Id};
@@ -111,15 +111,16 @@ pub struct Screen {
     hears_focus: bool,
 }
 
-/// What wakes the page's request.
+/// What there is to draw, and the page's request for it.
 #[derive(Default)]
 pub struct News {
     /// Grows with every change there is to draw.
     pub seq: u64,
-    /// Grows with every request: the one before gives up.
-    pub asked: u64,
     /// Whether the last output was cut by the size of a read.
     pub full: bool,
+    pub waiting: Option<Waiting>,
+    /// When a timer draws next.
+    pub due: Option<Instant>,
 }
 
 pub struct Session {
@@ -355,12 +356,16 @@ impl Session {
     }
 
     /// The page's next frame has something to draw.
-    pub fn stir(&self, full: bool) {
+    pub fn stir(self: &Arc<Self>, full: bool) {
         let mut news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
         news.seq += 1;
         news.full = full;
+        let waits = news.waiting.is_some();
         drop(news);
         self.stirred.notify_all();
+        if waits {
+            self.draw();
+        }
     }
 
     fn print(self: &Arc<Self>, bytes: &[u8]) {
@@ -539,7 +544,17 @@ impl Session {
         self.write(bytes);
     }
 
-    pub fn resize(&self, size: PtySize) {
+    /// Pastes, after a question when it would run commands by itself.
+    pub fn insert(self: &Arc<Self>, text: &str) {
+        let risky = self.screen().terminal.risky_paste(text);
+        if risky {
+            super::confirm_paste(self, text.to_owned());
+        } else {
+            self.paste(text);
+        }
+    }
+
+    pub fn resize(self: &Arc<Self>, size: PtySize) {
         let mut screen = self.screen();
         if screen.size == size {
             return;
@@ -554,7 +569,7 @@ impl Session {
     }
 
     /// Takes the look the settings give, in the colors the system wants and on the space's.
-    pub fn restyle(&self, dark: bool, tint: Option<Rgb>) {
+    pub fn restyle(self: &Arc<Self>, dark: bool, tint: Option<Rgb>) {
         let look = Look::read(&self.settings, &home(), dark, tint);
         let mut screen = self.screen();
         if screen.look == look {
@@ -571,17 +586,19 @@ impl Session {
     }
 
     /// Sends an event to the page, kept until one is there.
-    pub fn ask(&self, event: String) {
+    pub fn ask(self: &Arc<Self>, event: String) {
         self.screen().asks.push(event);
         self.stir(false);
     }
 
-    /// Lets go of the page's request: the page is gone.
+    /// Lets go of the page's request: the page is gone, or asks again.
     pub fn leave(&self) {
         let mut news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
-        news.asked += 1;
+        let waiting = news.waiting.take();
         drop(news);
-        self.stirred.notify_all();
+        if let Some(waiting) = waiting {
+            (waiting.answer)(None);
+        }
     }
 
     /// The command that runs, by its line or its program; None at the shell's prompt.

@@ -39,8 +39,6 @@ pub(super) struct Profiles {
     engine: EngineHandle,
     /// Where the programs Lilo comes with are.
     pub helpers: PathBuf,
-    /// The pages of the app's own.
-    pub pages: served::Pages,
     open: RefCell<Vec<Rc<Profile>>>,
     private: RefCell<HashMap<Id, (Arc<Core>, OwnedProfile)>>,
 }
@@ -63,7 +61,6 @@ impl Profiles {
             key,
             engine,
             helpers,
-            pages: served::Pages::default(),
             open: RefCell::default(),
             private: RefCell::default(),
         })
@@ -194,13 +191,8 @@ impl Profiles {
         ProfileHandle::create_with(&self.engine, &ProfileConfig::default(), |_| {})
     }
 
-    pub fn own_page(
-        &self,
-        id: Id,
-        served: served::Served,
-        state: ViewState,
-    ) -> Result<page::Hosted> {
-        self.pages.open(&self.engine, id, served, state)
+    pub fn own_page(&self, served: served::Served, state: ViewState) -> Result<page::Hosted> {
+        served::open(&self.engine, served, state)
     }
 
     /// Opens the session of a new private space.
@@ -248,7 +240,6 @@ impl Profiles {
             result = result.and(saved);
         }
         page::clear();
-        self.pages.clear();
         let spaces: Vec<Id> = self.private.borrow().keys().copied().collect();
         for space in spaces {
             self.retire(space);

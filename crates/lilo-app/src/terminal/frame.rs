@@ -1,16 +1,16 @@
 //! What a terminal's page asks for and sends. A request for a frame waits for something to draw and gets the rows that
 //! changed since the last one; the page asks again once it has drawn, so a flood costs one drawing per frame.
-use super::session::{News, Session, State};
+use super::session::{Session, State};
 use lilo_terminal::{ALT, Extent, Key, Mouse, Palette};
 use std::{
     fmt::Write as _,
     sync::{Arc, PoisonError},
-    thread,
     time::{Duration, Instant},
 };
 use stitch_sdk::{
     json::{self, Value},
     pty::PtySize,
+    window::WindowApp,
 };
 
 /// A program that holds the screen while it draws gets no longer than this.
@@ -33,6 +33,15 @@ pub struct Sent {
     /// The number of the last command marked.
     command: u64,
     pub style: bool,
+}
+
+/// The page's request for a frame.
+pub struct Waiting {
+    /// What the page has drawn, None for nothing yet.
+    seen: Option<u64>,
+    /// Since when there is something to draw.
+    since: Option<Instant>,
+    pub answer: Box<dyn FnOnce(Option<String>) + Send>,
 }
 
 /// Where a search stands.
@@ -210,13 +219,13 @@ impl super::session::Screen {
 }
 
 impl Session {
-    /// The next frame, once there is one to draw. None when a later request took its place.
-    pub fn frame(&self, ask: &Value<'_>) -> Option<String> {
-        let mut news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
-        news.asked += 1;
-        let mine = news.asked;
-        drop(news);
-        self.stirred.notify_all();
+    /// Gives `answer` the next frame, once there is one to draw. None when a later request takes its place.
+    pub fn frame(
+        self: &Arc<Self>,
+        ask: &Value<'_>,
+        answer: impl FnOnce(Option<String>) + Send + 'static,
+    ) {
+        self.leave();
         let side = |key| u16::try_from(integer(ask, key)).unwrap_or(u16::MAX);
         if integer(ask, "cols") > 0 && integer(ask, "rows") > 0 {
             self.resize(PtySize {
@@ -233,37 +242,59 @@ impl Session {
         if was != dark {
             self.restyle(dark, tint);
         }
-        // Less than 0 for a page that has nothing yet.
-        let seen = u64::try_from(integer(ask, "seen")).ok();
-        let idle = |news: &mut News| news.asked == mine && Some(news.seq) == seen;
-        let full = self
-            .stirred
-            .wait_while(
-                self.news.lock().unwrap_or_else(PoisonError::into_inner),
-                idle,
-            )
-            .unwrap_or_else(PoisonError::into_inner)
-            .full;
-        if full {
-            thread::sleep(SETTLE);
+        let mut news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
+        news.waiting = Some(Waiting {
+            seen: u64::try_from(integer(ask, "seen")).ok(),
+            since: None,
+            answer: Box::new(answer),
+        });
+        drop(news);
+        self.draw();
+    }
+
+    /// Answers the request that waits when there is something to draw, or has a timer do it when the program is not done.
+    pub fn draw(self: &Arc<Self>) {
+        let mut screen = self.screen();
+        let mut news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
+        let (seq, full) = (news.seq, news.full);
+        let Some(waiting) = news.waiting.as_mut().filter(|w| w.seen != Some(seq)) else {
+            return;
+        };
+        let hold = if screen.terminal.mode(2026) {
+            HELD
+        } else if full {
+            SETTLE
+        } else {
+            Duration::ZERO
+        };
+        let now = Instant::now();
+        let due = *waiting.since.get_or_insert(now) + hold;
+        if due > now {
+            if news.due.is_none_or(|at| due < at) {
+                news.due = Some(due);
+                drop((news, screen));
+                let session = Arc::clone(self);
+                WindowApp::post(move || {
+                    let _ = WindowApp::after(
+                        due.saturating_duration_since(Instant::now()),
+                        move || {
+                            let mut news =
+                                session.news.lock().unwrap_or_else(PoisonError::into_inner);
+                            news.due = None;
+                            drop(news);
+                            session.draw();
+                        },
+                    );
+                });
+            }
+            return;
         }
-        let held = Instant::now() + HELD;
-        loop {
-            let mut screen = self.screen();
-            let news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
-            if news.asked != mine {
-                return None;
-            }
-            let left = held.saturating_duration_since(Instant::now());
-            if left.is_zero() || !screen.terminal.mode(2026) {
-                let seq = news.seq;
-                drop(news);
-                return Some(screen.frame(seq, seen.is_none()));
-            }
+        let waiting = news.waiting.take();
+        drop(news);
+        if let Some(Waiting { seen, answer, .. }) = waiting {
+            let frame = screen.frame(seq, seen.is_none());
             drop(screen);
-            let seq = news.seq;
-            let same = |news: &mut News| news.asked == mine && news.seq == seq;
-            let _ = self.stirred.wait_timeout_while(news, left, same);
+            answer(Some(frame));
         }
     }
 
@@ -376,7 +407,11 @@ impl Session {
 
     /// Finds `query`, or the last one again, and has the page show the match after the last one, or before it. Gives the
     /// number of matches and which one this is, from 0.
-    pub fn find(&self, query: Option<(&str, bool)>, backward: bool) -> (String, usize, usize) {
+    pub fn find(
+        self: &Arc<Self>,
+        query: Option<(&str, bool)>,
+        backward: bool,
+    ) -> (String, usize, usize) {
         let mut search = self.search.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((query, case)) = query {
             *search = Search {

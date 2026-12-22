@@ -4,6 +4,7 @@ use crate::handler::{Core, media, session::Checkpoint, tabs::format_id};
 use lilo_store::{import::host, tabs::Id};
 use std::{
     cell::Cell,
+    path::PathBuf,
     sync::{Arc, OnceLock},
 };
 use stitch_embed::{
@@ -13,7 +14,9 @@ use stitch_embed::{
     STITCH_DISPOSITION_NEW_WINDOW, STITCH_DISPOSITION_POPUP, STITCH_DISPOSITION_SAVE_TO_DISK,
     STITCH_EVENT_CLOSE, STITCH_EVENT_NEW_VIEW, STITCH_EVENT_PAGE_ASK, STITCH_PAGE_ASK_CLOSE,
 };
-use stitch_sdk::{HostEvent, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json};
+use stitch_sdk::{
+    HostEvent, OwnedProfile, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json,
+};
 
 const METADATA: u32 = STITCH_CHANGED_ERROR
     | STITCH_CHANGED_HISTORY
@@ -120,14 +123,24 @@ pub struct Hosted {
     view: OwnedView,
     // Peek can acquire a tab after creation without replacing the document.
     pub(super) tab: Arc<OnceLock<Id>>,
-    pub(super) own: bool,
+    /// The profile of a page of the app's own, which ends after it.
+    pub(super) own: Option<OwnedProfile>,
 }
 
 impl Hosted {
-    /// A page of the app's own, which holds `keep` until it ends.
-    pub fn own(config: &ViewConfig<'_>, keep: impl Send + 'static) -> stitch_sdk::Result<Self> {
+    /// A page of the app's own, alone in `profile`, which hands `dropped` the files dropped on it.
+    pub fn own(
+        config: &ViewConfig<'_>,
+        profile: OwnedProfile,
+        dropped: impl Fn(Vec<PathBuf>) + Send + 'static,
+    ) -> stitch_sdk::Result<Self> {
         let view = ViewHandle::create_with(config, move |event| {
-            let _ = &keep;
+            for event in &event.events {
+                let files = event.dropped_files();
+                if !files.is_empty() {
+                    dropped(files);
+                }
+            }
             let page = ViewHandle::from_raw(event.view);
             if event.changed & STITCH_CHANGED_FIND != 0
                 && let Ok(state) = page.state()
@@ -136,7 +149,7 @@ impl Hosted {
             }
         })?;
         let tab = Arc::new(OnceLock::new());
-        let own = true;
+        let own = Some(profile);
         Ok(Self { view, tab, own })
     }
 
@@ -264,7 +277,7 @@ impl Hosted {
                 }
             }
         })?;
-        let own = false;
+        let own = None;
         Ok(Self { view, tab, own })
     }
 

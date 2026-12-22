@@ -64,7 +64,7 @@ pub fn attach(tab: Id, owned: Hosted) -> ViewHandle {
         view: owned.handle(),
         before_load: None,
         left_at: now_ms(),
-        own: owned.own,
+        own: owned.own.is_some(),
     };
     PAGES.with_borrow_mut(|pages| pages.insert(tab, (owned, page)));
     page.view

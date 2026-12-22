@@ -1,19 +1,11 @@
-//! Pages of the app's own in a tab: a terminal, a repository's changes. A profile that keeps nothing serves them from
-//! memory, apart from every web page.
+//! Pages of the app's own in a tab: a terminal, a repository's changes. Each is served from memory by a profile of its
+//! own that keeps nothing, apart from every web page.
 use super::{
-    EngineHandle, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result, Value, WindowApp,
-    changes, json, page, terminal::session::Session,
+    EngineHandle, ProfileConfig, ProfileHandle, Result, Value, WindowApp, changes, json, page,
+    terminal::session::Session,
 };
-use lilo_core::handler::tabs::{format_id, parse_id};
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    sync::{Arc, Mutex, PoisonError},
-};
-use stitch_sdk::{AppRequest, AppResponse, ViewConfig, ViewState};
-
-/// A terminal's page always has a request waiting, on one of the eight threads a profile answers with.
-const VIEWS: usize = 6;
+use std::{sync::Arc, thread};
+use stitch_sdk::{AppReply, AppRequest, AppResponse, ViewConfig, ViewState};
 
 #[derive(Clone)]
 pub enum Served {
@@ -22,31 +14,14 @@ pub enum Served {
 }
 
 /// A page's hold on what it shows.
-struct Viewer {
-    served: Served,
-    _place: Arc<()>,
-}
+struct Viewer(Served);
 
 impl Drop for Viewer {
     fn drop(&mut self) {
-        if let Served::Terminal(session) = &self.served {
+        if let Served::Terminal(session) = &self.0 {
             session.leave();
         }
     }
-}
-
-struct Site {
-    profile: OwnedProfile,
-    origin: String,
-    places: Arc<()>,
-}
-
-type Table = Arc<Mutex<HashMap<Id, Served>>>;
-
-#[derive(Default)]
-pub struct Pages {
-    table: Table,
-    sites: RefCell<Vec<Site>>,
 }
 
 pub fn response(kind: &str, body: impl Into<Vec<u8>>) -> AppResponse {
@@ -66,93 +41,148 @@ pub fn empty(status: u16) -> AppResponse {
     answer
 }
 
-fn answer(table: &Table, request: &AppRequest) -> AppResponse {
+/// Answers a page, on the one thread that hears it: what takes time answers later, from another.
+fn answer(served: &Served, request: &AppRequest, reply: AppReply) {
     let (path, query) = request.path.split_once('?').unwrap_or((&request.path, ""));
     let script = "text/javascript; charset=utf-8";
     let style = "text/css; charset=utf-8";
-    match path {
-        "/terminal.js" => return response(script, include_str!("terminal/page.js")),
-        "/terminal.css" => return response(style, include_str!("terminal/page.css")),
-        "/changes.js" => return response(script, include_str!("changes/page.js")),
-        "/changes.css" => return response(style, include_str!("changes/page.css")),
-        _ => {}
+    let file = match path {
+        "/terminal.js" => Some((script, include_str!("terminal/page.js"))),
+        "/terminal.css" => Some((style, include_str!("terminal/page.css"))),
+        "/changes.js" => Some((script, include_str!("changes/page.js"))),
+        "/changes.css" => Some((style, include_str!("changes/page.css"))),
+        _ => None,
+    };
+    if let Some((kind, text)) = file {
+        return reply.answer(response(kind, text));
     }
-    let mut parts = path.trim_start_matches('/').splitn(2, '/');
-    let id = parts.next().and_then(parse_id);
-    let route = parts.next().unwrap_or_default();
-    let table = table.lock().unwrap_or_else(PoisonError::into_inner);
-    let served = id.and_then(|id| table.get(&id).cloned());
-    drop(table);
+    let route = path.trim_start_matches('/');
     let ask = json::parse(&request.body).unwrap_or(Value::Null);
     match served {
-        Some(Served::Terminal(session)) => super::terminal::answer(&session, route, &ask),
-        Some(Served::Changes(changes)) => changes.answer(route, query, &ask),
-        None => empty(404),
+        Served::Terminal(session) if route == "frame" => session.frame(&ask, |frame| {
+            let frame = frame.map(|frame| response("application/json", frame));
+            reply.answer(frame.unwrap_or_else(|| empty(204)));
+        }),
+        Served::Terminal(session) => {
+            reply.answer(super::terminal::answer(session, route, &ask));
+        }
+        // Git takes its time.
+        Served::Changes(changes) => {
+            let (route, query, ask) = (route.to_owned(), query.to_owned(), ask.into_owned());
+            let changes = Arc::clone(changes);
+            thread::spawn(move || reply.answer(changes.answer(&route, &query, &ask)));
+        }
     }
 }
 
-impl Pages {
-    /// The page of `served`, to go in the tab `id`.
-    pub fn open(
-        &self,
-        engine: &EngineHandle,
-        id: Id,
-        served: Served,
-        state: ViewState,
-    ) -> Result<page::Hosted> {
-        let mut sites = self.sites.borrow_mut();
-        let free = |site: &Site| Arc::strong_count(&site.places) <= VIEWS;
-        let at = if let Some(at) = sites.iter().position(free) {
-            at
-        } else {
-            sites.push(self.site(engine)?);
-            sites.len() - 1
-        };
-        let site = &sites[at];
-        let url = format!("{}/{}", site.origin, format_id(id));
-        let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
-        table.insert(id, served.clone());
-        drop(table);
-        let viewer = Viewer {
-            served,
-            _place: Arc::clone(&site.places),
-        };
-        let config = ViewConfig::new(site.profile.handle(), &url, state);
-        Ok(page::Hosted::own(&config, viewer)?)
-    }
-
-    fn site(&self, engine: &EngineHandle) -> Result<Site> {
-        let languages = WindowApp::languages();
-        let tags: Vec<&str> = languages.iter().map(String::as_str).collect();
-        let mut config = ProfileConfig {
-            languages: &tags,
-            ..ProfileConfig::default()
-        };
-        config.options.remote = true;
-        config.options.incognito = true;
-        let profile = ProfileHandle::create_with(engine, &config, |_| {})?;
-        let table = Arc::clone(&self.table);
-        let origin = profile.serve_app(move |request| answer(&table, &request))?;
-        Ok(Site {
-            profile,
-            origin,
-            places: Arc::new(()),
-        })
-    }
-
-    pub fn forget(&self, id: Id) {
-        let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
-        table.remove(&id);
-    }
-
-    /// Ends the profiles, their pages being gone.
-    pub fn clear(&self) {
-        let table = std::mem::take(&mut *self.table.lock().unwrap_or_else(PoisonError::into_inner));
-        for served in table.into_values() {
-            if let Served::Terminal(session) = served {
-                session.leave();
-            }
+/// The page of `served`, alone in its profile: an engine serves an app's origin to one page.
+pub fn open(engine: &EngineHandle, served: Served, state: ViewState) -> Result<page::Hosted> {
+    let languages = WindowApp::languages();
+    let tags: Vec<&str> = languages.iter().map(String::as_str).collect();
+    // An incognito profile serves no app. Without a folder this one keeps nothing either.
+    let mut config = ProfileConfig {
+        languages: &tags,
+        ..ProfileConfig::default()
+    };
+    config.options.remote = true;
+    let profile = ProfileHandle::create_with(engine, &config, |_| {})?;
+    let shown = served.clone();
+    let origin =
+        profile.serve_app_deferred(move |request, reply| answer(&shown, &request, reply))?;
+    let url = format!("{origin}/");
+    let config = ViewConfig::new(profile.handle(), &url, state);
+    let viewer = Viewer(served);
+    let dropped = move |files: Vec<std::path::PathBuf>| {
+        if let Served::Terminal(session) = &viewer.0 {
+            session.insert(&super::terminal::typed(&files));
         }
-        self.sites.take();
+    };
+    Ok(page::Hosted::own(&config, profile, dropped)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{changes::git, terminal::session::Launch, words};
+    use lilo_store::settings::Settings;
+    use std::time::{Duration, Instant};
+    use stitch_sdk::{DispatchMode, EngineConfig, PageStateExt as _, window::Shell};
+
+    #[test]
+    #[ignore = "needs Stitch's helpers in LILO_HELPERS; tells what a profile costs"]
+    #[expect(clippy::print_stdout, reason = "the cost is for who runs it")]
+    fn each_page_loads_and_asks_for_what_it_shows() {
+        let helpers = std::path::PathBuf::from(std::env::var_os("LILO_HELPERS").unwrap());
+        let [web, media, rtc, gpu] =
+            ["helper", "media", "rtc", "gpu"].map(|name| helpers.join(format!("stitch-{name}")));
+        let config = EngineConfig::new(&web, &media, &rtc, &gpu).dispatch(DispatchMode::Inline);
+        let engine = EngineHandle::create(&config).unwrap();
+        words::speak(Some("en"));
+        let root = git::tests::repository("served");
+        let dir = root.join("settings");
+        std::fs::create_dir(&dir).unwrap();
+        let settings = Arc::new(Settings::open(&dir, "settings").unwrap().0);
+        let session = || {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args(["-c", "printf ready; sleep 60"]);
+            let launch = Launch {
+                folder: root.clone(),
+                ..Launch::default()
+            };
+            Session::run(1, command, "sh".into(), launch, Arc::clone(&settings)).unwrap()
+        };
+        let state = ViewState::new(800., 600., 2.);
+        let wait = |view: stitch_sdk::ViewHandle, ready: &dyn Fn() -> bool| {
+            let late = Instant::now() + Duration::from_secs(20);
+            while !ready() || view.state().unwrap().loading() {
+                let state = view.state().unwrap();
+                let found = (state.title(), state.url(), state.failure().message);
+                assert!(Instant::now() < late, "{found:?}");
+                thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(view.state().unwrap().error_domain(), 0);
+        };
+        let changes = changes::Changes::new(1, root.clone(), &settings, None, false, None);
+        let page = open(&engine, Served::Changes(changes), state).unwrap();
+        let view = page.handle();
+        wait(view, &|| view.state().unwrap().title() == "Changes");
+
+        // Two at once, each on its own shell, in the size their page asks for.
+        let sessions = [session(), session()];
+        let pages = sessions.each_ref().map(|session| {
+            let served = Served::Terminal(Arc::clone(session));
+            open(&engine, served, state).unwrap()
+        });
+        for (session, page) in sessions.iter().zip(&pages) {
+            let view = page.handle();
+            wait(view, &|| {
+                let screen = session.screen();
+                view.state().unwrap().title() == "Terminal" && screen.size.width > 0
+            });
+        }
+        drop(pages);
+
+        let memory = || Shell::process_usage(std::process::id()).unwrap().footprint;
+        let before = memory();
+        let mut times = Vec::new();
+        let profiles: Vec<_> = std::iter::repeat_with(|| {
+            let start = Instant::now();
+            let config = ProfileConfig::default();
+            let profile = ProfileHandle::create_with(&engine, &config, |_| {}).unwrap();
+            profile.serve_app_deferred(|_, _| {}).unwrap();
+            times.push(start.elapsed());
+            profile
+        })
+        .take(40)
+        .collect();
+        let bytes = memory().saturating_sub(before) / profiles.len() as u64;
+        times.sort_unstable();
+        let (median, last) = (times[times.len() / 2], times[times.len() - 1]);
+        println!("a profile: {median:?}, at most {last:?}, {bytes} bytes");
+        drop(profiles);
+        for session in sessions {
+            session.end();
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
