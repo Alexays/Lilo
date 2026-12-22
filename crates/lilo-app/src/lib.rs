@@ -198,6 +198,9 @@ impl Drop for Browser {
     }
 }
 
+/// Takes the errors shown to the user, for who has no one to close an alert.
+pub static ALERT: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
 impl Host {
     fn active(&self) -> Option<Id> {
         self.core()
@@ -277,7 +280,11 @@ impl Host {
     }
 
     fn alert(error: impl std::fmt::Display) {
-        let _ = stitch_sdk::window::Dialog::alert("Lilo", &error.to_string());
+        let text = error.to_string();
+        match ALERT.get() {
+            Some(alert) => alert(&text),
+            None => drop(stitch_sdk::window::Dialog::alert("Lilo", &text)),
+        }
     }
 
     /// Runs a command, then lets every window catch up with what it changed.
