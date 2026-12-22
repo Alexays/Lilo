@@ -12,6 +12,7 @@ use lilo_core::{
         checkpoints::plain,
     },
     handler::conversations::heading,
+    outside::outside,
 };
 use lilo_store::tabs::{Field, Node, Tabs};
 use std::{
@@ -20,7 +21,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use stitch_sdk::window::{Dialog, FileDialogOptions, Shell};
+use stitch_sdk::window::FileDialogOptions;
 
 /// Projects offered, the home folder aside.
 const PROJECTS: usize = 7;
@@ -160,9 +161,9 @@ impl Host {
                 let file = plain(&folder.join(expand(without_line(text("path")))));
                 if file.exists() {
                     if opens(&file) && !given("reveal") {
-                        Shell::open_path(&file)?;
+                        outside().open_path(&file)?;
                     } else {
-                        Shell::reveal(&file)?;
+                        outside().reveal(&file)?;
                     }
                 }
             }
@@ -172,7 +173,7 @@ impl Host {
     }
 
     fn choose_project(&self) -> Result<()> {
-        let chosen = Dialog::open_file(&FileDialogOptions {
+        let chosen = outside().open_file(&FileDialogOptions {
             can_choose_directories: true,
             ..FileDialogOptions::default()
         })?;

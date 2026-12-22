@@ -392,6 +392,13 @@ fn titles_times_and_paths_read_as_one_writes_them() {
     assert_eq!(session::decoded("/50%"), PathBuf::from("/50%"));
     let files = ["/tmp/a b's.txt", "/tmp/\u{e9}-1.txt"].map(PathBuf::from);
     assert_eq!(typed(&files), "/tmp/a\\ b\\'s.txt /tmp/\u{e9}-1.txt ");
+    crate::words::speak(Some("en"));
     let items = context_menu(false);
     assert!(matches!(&items[0], MenuItem::Item { enabled: false, .. }));
+    let title = |item: &MenuItem| match item {
+        MenuItem::Item { title, .. } => title.clone(),
+        _ => "-".into(),
+    };
+    let titles: Vec<_> = items.iter().map(title).collect();
+    assert_eq!(titles, ["Copy", "Paste", "Select All", "-", "Clear Screen"]);
 }

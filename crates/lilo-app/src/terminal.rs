@@ -24,7 +24,10 @@ use super::{
 };
 use awake::Awake;
 use complete::Completions;
-use lilo_core::handler::{Core, tabs::format_id};
+use lilo_core::{
+    handler::{Core, tabs::format_id},
+    outside::outside,
+};
 use lilo_store::tabs::{Field, MAX_PANES, Node, Section, Tab, Tabs};
 use lilo_terminal::Rgb;
 use session::{Launch, QUIET, Session, State, Status, User, now};
@@ -41,7 +44,8 @@ use std::{
 use stitch_sdk::{
     AppResponse, lzfse_decode,
     window::{
-        Clipboard, Dialog, FileDialogOptions, MenuItem, NotificationButton, Notifications, Quit, Rect, Shell, WindowApp,
+        FileDialogOptions, MenuItem, NotificationButton, Notifications, Quit, Rect, Shell,
+        WindowApp,
     },
 };
 
@@ -111,7 +115,8 @@ fn confirm_paste(session: &Arc<Session>, text: String) {
     WindowApp::post(move || {
         let title = say("Paste text with line breaks?");
         let why = say("Each line will run as a command as soon as it is pasted.");
-        if Dialog::confirm(&title, &why, &say("Paste"), &say("Cancel")).unwrap_or(false) {
+        let asked = outside().confirm(&title, &why, &say("Paste"), &say("Cancel"));
+        if asked.unwrap_or(false) {
             session.paste(&text);
         }
     });
@@ -442,7 +447,9 @@ impl App {
         let Some(why) = quitting(&commands, downloads.sum()) else {
             return true;
         };
-        Dialog::confirm(&say("Quit Lilo?"), &why, &say("Quit"), &say("Cancel")).unwrap_or(true)
+        outside()
+            .confirm(&say("Quit Lilo?"), &why, &say("Quit"), &say("Cancel"))
+            .unwrap_or(true)
     }
 
     /// The open profile with the open tab `id`.
@@ -783,7 +790,7 @@ impl App {
                     say("%@ is still running and will be stopped.").replace("%@", &command)
                 };
                 let title = say("Close this terminal?");
-                if !Dialog::confirm(&title, &why, &say("Close"), &say("Cancel"))? {
+                if !outside().confirm(&title, &why, &say("Close"), &say("Cancel"))? {
                     continue;
                 }
             }
@@ -873,7 +880,7 @@ impl Host {
                 Ok(session) => Served::Terminal(session),
                 Err(error) => {
                     let why = say("Close the tab and try again.");
-                    let _ = Dialog::alert(
+                    let _ = outside().alert(
                         &say("The terminal could not start."),
                         &format!("{why}\n{error}"),
                     );
@@ -1243,7 +1250,7 @@ impl Host {
     }
 
     fn import_theme(&self) -> Result<()> {
-        let chosen = Dialog::open_file(&FileDialogOptions {
+        let chosen = outside().open_file(&FileDialogOptions {
             can_choose_files: true,
             ..FileDialogOptions::default()
         })?;
@@ -1255,7 +1262,7 @@ impl Host {
             let why = say(
                 "Lilo reads iTerm2 color presets, VS Code color themes and Ghostty theme files.",
             );
-            Dialog::alert(&say("This file is not a theme Lilo can read."), &why)?;
+            outside().alert(&say("This file is not a theme Lilo can read."), &why)?;
             return Ok(());
         };
         theme::add(&self.app.profiles.home.settings, theme);
@@ -1272,7 +1279,7 @@ impl Host {
                 let url = text("url");
                 if let Some(path) = url.strip_prefix("file://") {
                     // Shown and never opened: a program must not run by a click on what another printed.
-                    Shell::reveal(&session::decoded(path))?;
+                    outside().reveal(&session::decoded(path))?;
                 } else if url.starts_with("mailto:") {
                     Shell::open_external(url)?;
                 } else {
@@ -1280,7 +1287,7 @@ impl Host {
                     self.run("peekURL", &payload)?;
                 }
             }
-            "copyAll" => Clipboard::write(&tabs::plain(&session.text()))?,
+            "copyAll" => outside().copy(&tabs::plain(&session.text()))?,
             "menu" => {
                 let point = |key| ask.get(key).and_then(Value::as_f64).unwrap_or_default();
                 let at = WindowApp::flip(Rect::new(point("x"), point("y"), 0., 0.))?;
@@ -1289,11 +1296,11 @@ impl Host {
                 let (x, y) = (at.x - frame.x, height - (at.y - frame.y));
                 let (copied, all) = (text("text"), ask.get("all").is_some_and(Value::truthy));
                 let items = context_menu(all || !copied.is_empty());
-                match self.window.popup_menu(&items, x, y)?.as_deref() {
-                    Some("copy") if all => Clipboard::write(&tabs::plain(&session.text()))?,
-                    Some("copy") => Clipboard::write(&tabs::plain(copied))?,
+                match outside().popup_menu(&self.window, &items, x, y)?.as_deref() {
+                    Some("copy") if all => outside().copy(&tabs::plain(&session.text()))?,
+                    Some("copy") => outside().copy(&tabs::plain(copied))?,
                     Some("paste") => {
-                        let items = Clipboard::read(true)?;
+                        let items = outside().paste()?;
                         let plain = items.iter().find(|(kind, ..)| kind == "text/plain");
                         let pasted = plain.map(|(_, bytes, _)| String::from_utf8_lossy(bytes));
                         session.insert(&pasted.unwrap_or_default());
@@ -1315,6 +1322,7 @@ impl super::Browser {
     pub fn terminals_in(&self, shell: &Path, home: &Path) {
         let (shell, home) = (shell.to_owned(), home.to_owned());
         self.app.terminals.user.replace(User { shell, home });
+        self.app.terminals.completions.take();
     }
 
     /// The text of the terminal in a tab.

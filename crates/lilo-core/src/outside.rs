@@ -61,6 +61,12 @@ pub trait Outside {
     fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
         Cow::Borrowed(url)
     }
+    fn paste(&self) -> Result<Vec<(String, Vec<u8>, String)>> {
+        Clipboard::read(true)
+    }
+    fn alert(&self, title: &str, text: &str) -> Result<()> {
+        Dialog::alert(title, text)
+    }
 }
 
 struct System;

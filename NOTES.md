@@ -964,7 +964,7 @@ terminal/awake.rs holds the machine awake while a command prints or has been sil
 Secure input is on while the shown terminal has the keys and its program reads a line without showing it. Output is told to VoiceOver once per line, after the cursor leaves it, from an aria-live region of its own: a redraw says nothing. The hidden field always holds a space, or the menu bar's Select All would not reach the page.
 Limits: the automatic theme takes the space's base color, not what the time, the page or the wallpaper adds to it, which only the interface knows. A crash loses the screens. Diffs over 12 MB are not shown. A notification has a button for each of a menu's first three choices; Stitch has none that takes text. Keeping awake with the lid closed needs a helper with more rights: the interface leaves its settings out. The question before quitting is not asked at logout or shutdown, which it would hold. It counts the commands and the downloads. The list of fonts is read on the main thread, only for the settings, not measured.
 Stitch lacks: a folder's changes.
-Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening, and has not run yet.
+Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening with a shell that tells nothing. tests/support/terminals.rs runs zsh with Lilo's integration: exit codes, which waiting terminal comes next, completions, themes, the page's context menu, closed terminals. `login` sets HOME back to the user's own, so its shell is a script that sets the test's again.
 
 ## Agents and conversations
 
@@ -991,7 +991,7 @@ A sign-in on a terminal runs on a session no tab shows, wide enough for a link, 
 Changes opens over a conversation on what it changed since its first prompt, untracked files included.
 Limits: Changes kept in a tab lose the comparison with the first prompt. A file opens by its extension, any other is shown in the Finder.
 Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe, and a PNG decoder.
-Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. It has not run.
+Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. tests/support/control.rs is an agent on the socket: refused, let in, asked before it deletes, logged, revoked. It connects without `lilo-mcp`, so it has no name Lilo can check. tests/support/talk.rs types in the Ask bar, then has a conversation in a repository: its card, questions, options, files, undo, sign-ins and changes.
 
 ## Screen shares
 
@@ -1061,6 +1061,9 @@ Profiles and New Space: profilesModel.test.ts, profiles.spec.ts, spaceEditorMode
 Command palette: commandBarRanking.test.ts, commandBarSearch.test.ts, commandBar.spec.ts, lilo-core/src/handler/search.rs.
 Localization: translate.test.ts (same keys and placeholders), nativeStrings.test.ts, localization.spec.ts (the system's language and the choice kept).
 Import, proven but for its unproven claims: lilo-store/src/import, lilo-core/src/handler/browsers.rs, tests/support/onboarding.rs. Onboarding: onboarding.rs, onboarding.spec.ts, tests/support/onboarding.rs.
+Terminals, agents and conversations: tests/support/terminals.rs, control.rs, talk.rs.
+
+What Lilo asks of the desktop goes through lilo_core::outside, whose place tests/support/outside.rs takes: it answers questions and menus as told and notes the rest. The clipboard, the panels, the context menus as macOS draws them, and the Finder are never reached. Notifications are refused outside a bundle.
 
 What acts on a page: tests/support/captures.rs, files.rs, guard.rs (history menus, metrics, Process Manager, blocker, suggestions, certificates), hang.rs (30 s, Stitch's limit, so it starts first and is awaited last) and devtools.rs, which needs `make devtools-frontend`. Reader and media: tools.rs and events.rs.
 lilo_core::outside is the one way to the clipboard, the panels, Finder, Quick Look, drags, sharing, printing, the certificate sheet, the color picker and the address of Lilo's own requests. tests/support/desk.rs stands in for it and keeps what each call was given, so those last calls themselves are not run.

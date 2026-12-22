@@ -227,10 +227,12 @@ impl AppCore {
         self.index().space(space).map(|s| s.profile)
     }
 
-    /// The first regular space but `except`, of any profile.
+    /// The first space of the user's but `except`, of any profile: neither a private one nor the agents'.
     pub fn other_space(&self, except: Id) -> Option<Id> {
+        let agents = self.agents_spaces();
         let app = self.index();
-        let other = |s: &&IndexedSpace| s.id != except && !s.props.private;
+        let other =
+            |s: &&IndexedSpace| s.id != except && !s.props.private && !agents.contains(&s.id);
         app.spaces().iter().find(other).map(|s| s.id)
     }
 
