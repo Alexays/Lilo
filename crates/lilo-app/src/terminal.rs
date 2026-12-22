@@ -90,7 +90,7 @@ fn app() -> Option<Rc<App>> {
 pub(super) fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
     // Refused outside a bundle, where notifications are too.
-    let _ = Notifications::on_click(|id| {
+    let _ = Notifications::on_click(|id, _| {
         if let Some(app) = self::app()
             && let Some(tab) = ["terminal.", super::conversations::NOTIFICATION]
                 .iter()
@@ -590,7 +590,7 @@ impl App {
                 let body = say("%@ finished in %@.").replacen("%@", &status.command, 1);
                 ("Command finished", body.replacen("%@", &took, 1))
             };
-            let _ = Notifications::post(&notification(id), &say(heading), &body, true);
+            let _ = Notifications::post(&notification(id), &say(heading), &body, true, &[]);
         }
         Ok(())
     }
@@ -784,7 +784,13 @@ fn attention(session: &Session) {
     let choices = prompt.choices.iter().take(3);
     let choices = choices.map(|(key, label)| format!("{key}. {label}"));
     let body: Vec<String> = std::iter::once(asked).chain(choices).collect();
-    let _ = Notifications::post(&notification(session.id), &heading, &body.join("\n"), true);
+    let _ = Notifications::post(
+        &notification(session.id),
+        &heading,
+        &body.join("\n"),
+        true,
+        &[],
+    );
 }
 
 impl Host {
