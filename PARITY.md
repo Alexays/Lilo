@@ -532,9 +532,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | terminalFontSize | done | crates/lilo-app/tests/support/choices.rs |
 | terminalLidBatteryFloor | done | crates/lilo-app/tests/support/choices.rs |
 | terminalLidClosed | done | crates/lilo-app/tests/support/choices.rs |
-| terminalLidFreezeApps | dropped | agreed on 2026-12-22: stopping the other apps takes a helper that signals their processes as root |
 | terminalLidMaxHours | done | crates/lilo-app/tests/support/choices.rs |
-| terminalLidNeverFreeze | dropped | agreed on 2026-12-22: stopping the other apps takes a helper that signals their processes as root |
 | terminalNotifyLongCommands | done | crates/lilo-app/tests/support/choices.rs |
 | terminalOptionAsMeta | done | crates/lilo-app/tests/support/choices.rs |
 | terminalPreventSleep | done | crates/lilo-app/tests/support/choices.rs |
