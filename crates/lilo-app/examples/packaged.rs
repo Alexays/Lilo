@@ -22,7 +22,7 @@ fn main() -> Result<()> {
     let url = std::env::var("PACKAGED_URL")?;
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
     let context = Box::leak(Box::new(Context::new()?));
-    let browser = Browser::open(&app, context, &dir, offscreen, |_| Ok([42; 32]))?;
+    let browser = Browser::open(&app, context, &dir, offscreen, |_| Ok([42; 32]), None)?;
     assert!(app.run_until(WAIT, || browser.ready()), "no interface");
     browser.command("completeOnboarding", &json::Value::Null)?;
     browser.command("createTab", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;

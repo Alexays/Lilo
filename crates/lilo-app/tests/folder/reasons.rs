@@ -14,6 +14,20 @@ pub struct Done {
 }
 
 impl Done {
+    /// Whether the check opened this new tab, or an extension did: with no network, no page can. An address that a tab
+    /// had before would be a tab doubled.
+    fn opened(&self, tab: &Fields, before: &Census) -> Option<&'static str> {
+        let url = tab.get("url");
+        if self.owns(url) {
+            return Some("opened by the check");
+        }
+        let mut had = ["tabs", "archived tabs"]
+            .into_iter()
+            .flat_map(|kind| before.rows(kind).values());
+        let new = url.is_some_and(|url| !url.is_empty()) && !had.any(|tab| tab.get("url") == url);
+        new.then_some("opened by an extension that ran")
+    }
+
     fn owns(&self, url: Option<&String>) -> bool {
         url.is_some_and(|url| {
             self.origins
@@ -82,9 +96,28 @@ fn lost(
                 (full.count() >= ARCHIVE_MAX).then_some("the archive of a space keeps 200 tabs")
             }
         }
+        "cookies" if !row["partition"].is_empty() && row["secure"] == "false" => Some(
+            "kept apart under a site without being Secure, which Stitch refuses as Chrome does",
+        ),
+        "cookies" if row["partition"].starts_with("chrome-extension://") => Some(
+            "NOT CARRIED OVER: of a site inside an extension's page, which Stitch does not import",
+        ),
+        "cookies" => {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+            let expires = row["expires"].parse::<u64>().ok()?;
+            (expires <= now.as_secs()).then_some("expired")
+        }
         "settings" if key == "lastQuitAt" => Some("says when Lilo quit"),
         "tab histories" if archive.contains_key(key) => {
             Some("archived after its space's delay, which keeps the page and not its history")
+        }
+        "tab histories" if row["restores"] == "no page" => Some("a history without a page"),
+        "tab histories" if row["restores"] == "no tab" => Some("of a tab gone before the check"),
+        "tab histories" if row["restores"] == "stands elsewhere" => {
+            Some("one no Lilo restores: it stands on another address than its tab")
+        }
+        "tab histories" if row["pages"].split(' ').count() == 2 => {
+            Some("one page alone, which the tab itself holds")
         }
         "tab histories" => {
             let tab = after.rows("tabs").get(key)?;
@@ -100,22 +133,17 @@ fn gained(
     key: &str,
     row: &Fields,
     before: &Census,
-    after: &Census,
     done: &Done,
 ) -> Option<&'static str> {
-    let tab = after.rows("tabs").get(key).and_then(|tab| tab.get("url"));
+    let new = |id: &str| !had(before, id);
     match kind {
-        "tabs" if done.owns(row.get("url")) => Some("opened by the check"),
-        "last viewed" | "tab histories" if done.owns(tab) => Some("opened by the check"),
+        "tabs" => done.opened(row, before),
+        "last viewed" | "tab histories" if new(key) => Some("of a tab opened since"),
         "history" | "site icons" if done.owns(Some(&key.to_owned())) => Some("opened by the check"),
         "last viewed" | "tab histories" if done.shown.contains(key) => Some("shown by the check"),
         "tab order" => {
-            let ours = |id: &str| {
-                let tab = after.rows("tabs").get(id);
-                done.owns(tab.and_then(|tab| tab.get("url")))
-            };
-            let all = row["tabs"].split(' ').all(ours);
-            all.then_some("opened by the check")
+            let all = row["tabs"].split(' ').all(new);
+            all.then_some("of tabs opened since")
         }
         "archived tabs" if before.rows("tabs").contains_key(key) => {
             Some("archived after its space's delay")
@@ -123,6 +151,8 @@ fn gained(
         "settings" | "app state" => changed(kind, key, "value", None, row.get("value"), done),
         "site storage" => Some("made by the engine for a page or an extension that ran"),
         "extension data" => Some("written by an extension that ran"),
+        // With no network, no page of theirs loads.
+        "cookies" => Some("set by an extension that ran"),
         "windows" => Some("the check opens a window"),
         _ => None,
     }
@@ -155,7 +185,7 @@ fn changed(
         }
         ("windows", _) => Some("the check goes through every space, in a window out of sight"),
         ("last viewed", _) if number(to) > number(from) => Some("shown by the check"),
-        ("tab histories", _) if done.shown.contains(key) => Some("shown by the check"),
+        ("tab histories", "titles") if done.shown.contains(key) => Some("shown by the check"),
         ("tabs", "title" | "pageColor" | "faviconDominantColor")
             if done.shown.contains(key) && to.is_some_and(|to| !to.is_empty()) =>
         {
@@ -166,13 +196,17 @@ fn changed(
     }
 }
 
-/// Whether the list is the same but for the tabs archived and those of the check.
-fn same_order(from: &str, to: &str, after: &Census, done: &Done) -> bool {
+fn had(before: &Census, id: &str) -> bool {
+    ["tabs", "folders"]
+        .iter()
+        .any(|kind| before.rows(kind).contains_key(id))
+}
+
+/// Whether the list is the same but for the tabs archived and the new ones, which show among the tabs.
+fn same_order(from: &str, to: &str, before: &Census, after: &Census) -> bool {
     let archived = after.rows("archived tabs");
-    let tabs = after.rows("tabs");
     let left = from.split(' ').filter(|id| !archived.contains_key(*id));
-    let ours = |id: &&str| !done.owns(tabs.get(*id).and_then(|tab| tab.get("url")));
-    left.eq(to.split(' ').filter(ours))
+    left.eq(to.split(' ').filter(|id| had(before, id)))
 }
 
 pub fn compare(before: &Census, after: &Census, done: &Done) -> Differences {
@@ -197,8 +231,8 @@ pub fn compare(before: &Census, after: &Census, done: &Done) -> Differences {
                 }
                 let why = match (kind, field.as_str()) {
                     ("tab order", _) => {
-                        let same = same_order(&row[field], &now[field], after, done);
-                        same.then_some("less the archived tabs, with those of the check")
+                        let same = same_order(&row[field], &now[field], before, after);
+                        same.then_some("less the archived tabs, with those opened since")
                     }
                     ("tabs", "url") => {
                         let home = to.is_some() && to == now.get("homeURL");
@@ -220,7 +254,7 @@ pub fn compare(before: &Census, after: &Census, done: &Done) -> Differences {
                 "settings" => format!("gained {}", plain(key)),
                 _ => "gained".into(),
             };
-            add(what, gained(kind, key, row, before, after, done));
+            add(what, gained(kind, key, row, before, done));
         }
     }
     found

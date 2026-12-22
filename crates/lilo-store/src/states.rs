@@ -4,6 +4,7 @@
 mod checkpoint;
 mod removal;
 mod transfer;
+mod webkit;
 use crate::log::Log;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
@@ -56,12 +57,18 @@ impl States {
         Ok(self.dir.join(space).join(tab))
     }
 
+    /// One WebKit saved comes back as Stitch's.
     pub fn read(&mut self, space: &str, tab: &str) -> io::Result<Option<Vec<u8>>> {
         let path = self.path(space, tab)?;
         self.writers.remove(&path);
         let bytes = not_found_is_none(std::fs::read(&path))?;
         self.written.insert(path, bytes.as_deref().map(hash));
-        Ok(bytes)
+        Ok(bytes.map(|bytes| {
+            let archive = bytes
+                .starts_with(b"bplist00")
+                .then(|| webkit::convert(&bytes));
+            archive.flatten().unwrap_or(bytes)
+        }))
     }
 
     /// Update one history without touching unloaded siblings.

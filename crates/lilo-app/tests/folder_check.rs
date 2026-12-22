@@ -38,7 +38,7 @@ fn main() -> Result<()> {
         if step == "take" {
             return steps::take_over(&root);
         }
-        return steps::run(&root, &report, step == "kill", step == "recover");
+        return steps::run(&root, &report, &step.to_string_lossy());
     }
     // Without them no page loads, and what a page would lose goes unseen.
     if !path("LILO_HELPERS").is_some_and(|dir| dir.join("stitch-helper").is_file()) {
@@ -57,7 +57,17 @@ fn main() -> Result<()> {
                 "a folder of 0.21.0: open it first, the check counts lilo-core's stores".into(),
             );
         }
-        let before = Census::take(&copy, &copy.with_file_name("census"))?;
+        // They are sealed under a key of the Keychain, which the run is kept from. WebKit's own stand in for them.
+        let sealed = files(&copy)
+            .into_iter()
+            .filter(|file| fs::remove_file(file).is_ok())
+            .count();
+        writeln!(
+            io::stdout(),
+            "{sealed} profiles have sign-ins in Stitch already, which Lilo opens with its key and this check cannot"
+        )?;
+        let mut before = Census::take(&copy, &copy.with_file_name("census"))?;
+        before.webkit_cookies(&steps::webkit(&copy));
         return check(&copy, &before, true);
     }
     if let Some(made) = path("LILO_FOLDER_MAKE") {
@@ -77,14 +87,16 @@ fn both(run: &Path, root: &Path) -> Result<()> {
     let scratch = run.join("census");
     let now = fixture::now()?;
     fixture::create(root, now, false)?;
-    let before = Census::take(root, &scratch)?;
+    let mut before = Census::take(root, &scratch)?;
+    before.webkit_cookies(&steps::webkit(root));
     reasons::catches(&before)?;
     writeln!(out, "a folder of this Lilo")?;
     check(root, &before, false)?;
 
     fs::remove_dir_all(root)?;
     fixture::create(root, now, true)?;
-    let before = Census::take(root, &scratch)?;
+    let mut before = Census::take(root, &scratch)?;
+    before.webkit_cookies(&steps::webkit(root));
     released::release(root, now)?;
     writeln!(out, "\na folder of Lilo 0.21.0")?;
     let kills = interrupted(run, root, &before)?;
@@ -92,6 +104,11 @@ fn both(run: &Path, root: &Path) -> Result<()> {
         out,
         "taken over whole after a kill at each of {kills} moments"
     )?;
+    // Killed with the cookies brought in but not on disk yet: the open that follows has to bring them all again.
+    step(root, "cut", &run.join("report"), false)?;
+    if !files(root).is_empty() {
+        return Err("the kill came after the cookies were on disk".into());
+    }
     check(root, &before, false)
 }
 
@@ -137,7 +154,9 @@ fn interrupted(run: &Path, released: &Path, before: &Census) -> Result<usize> {
         if !released::taken(released)? {
             return Err("the take-over left databases".into());
         }
-        let after = Census::take(released, &run.join("census"))?;
+        let mut after = Census::take(released, &run.join("census"))?;
+        // This step opens no session.
+        after.0.insert("cookies", before.rows("cookies").clone());
         let found = reasons::compare(before, &after, &Done::default());
         if let Some((what, _)) = found.first_key_value() {
             let count = found.len();
@@ -167,6 +186,11 @@ fn isolated(real: &Path, copy: &Path) -> Result<()> {
         (
             fs::read_dir(real).is_err_and(|e| e.kind() == refused),
             "the real folder",
+        ),
+        (
+            env::var_os("LILO_FOLDER_WEBKIT")
+                .is_some_and(|dir| fs::read_dir(dir).is_err_and(|e| e.kind() == refused)),
+            "WebKit's stores",
         ),
         (remote.is_err_and(|e| e.kind() == refused), "the network"),
         (
@@ -248,11 +272,17 @@ fn sum(report: &Path, name: &str) -> usize {
 fn step(root: &Path, step: &str, report: &Path, quiet: bool) -> Result<()> {
     let mut child = start(root, step, report, quiet)?;
     let since = Instant::now();
+    let killed = matches!(step, "kill" | "cut");
     let failed = loop {
         if let Some(status) = child.try_wait()? {
-            break !status.success() || step == "kill";
+            break !status.success() || killed;
         }
-        if step == "kill" && !lines(report, "kept").is_empty() {
+        let until = match step {
+            "kill" => "kept",
+            "cut" => "waits",
+            _ => "",
+        };
+        if killed && !lines(report, until).is_empty() {
             std::thread::sleep(Duration::from_millis(250));
             child.kill()?;
             child.wait()?;
@@ -273,18 +303,19 @@ fn step(root: &Path, step: &str, report: &Path, quiet: bool) -> Result<()> {
     Ok(())
 }
 
-fn cookies(root: &Path) -> Vec<u64> {
+/// The files Stitch keeps the cookies of each profile in.
+fn files(root: &Path) -> Vec<PathBuf> {
     let profiles = fs::read_dir(root.join("Profiles")).into_iter().flatten();
-    let size = |entry: fs::DirEntry| fs::metadata(entry.path().join("Stitch/cookies")).ok();
-    let sizes = profiles.flatten().filter_map(size);
-    sizes.map(|file| file.len()).collect()
+    let files = profiles
+        .flatten()
+        .map(|entry| entry.path().join("Stitch/cookies"));
+    files.filter(|file| file.exists()).collect()
 }
 
 fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
     let mut out = io::stdout();
     let (scratch, report) = (root.with_file_name("census"), root.with_file_name("report"));
     let salt = RandomState::new();
-    let signed_in = cookies(root);
     let mut done = Done::default();
     let mut taken = Vec::new();
     let mut unexplained = 0;
@@ -293,7 +324,11 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
         step(root, name, &report, quiet)?;
         done.origins.extend(lines(&report, "origin"));
         done.shown.extend(lines(&report, "shown"));
-        let after = Census::take(root, &scratch)?;
+        let mut after = Census::take(root, &scratch)?;
+        for told in lines(&report, "cookies") {
+            let (profile, answer) = told.split_once(' ').ok_or("no cookies told")?;
+            after.told_cookies(profile, answer)?;
+        }
         for kept in lines(&report, "kept") {
             if !after.rows("tabs").contains_key(&kept) {
                 unexplained += 1;
@@ -301,7 +336,8 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
             }
         }
         for tab in lines(&report, "stack") {
-            if !after.rows("tab histories").contains_key(&tab) {
+            let kept = after.rows("tab histories").get(&tab);
+            if kept.is_none_or(|history| history["restores"] != "yes") {
                 unexplained += 1;
                 told.push(format!(
                     "{name}: quitting during a load lost the tab's history"
@@ -342,10 +378,15 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
     for line in told {
         writeln!(out, "{line}")?;
     }
+    let restorable = |census: &Census| {
+        let rows = census.rows("tab histories").values();
+        rows.filter(|row| row["restores"] == "yes").count()
+    };
     writeln!(
         out,
-        "apart, not carried over: the cookie files, {signed_in:?} bytes before, {:?} after",
-        cookies(root)
+        "tab histories that can be restored: {} before, {:?} after",
+        restorable(before),
+        taken.iter().map(restorable).collect::<Vec<_>>()
     )?;
     let screens = fs::read_dir(root.join("Terminals")).into_iter().flatten();
     writeln!(

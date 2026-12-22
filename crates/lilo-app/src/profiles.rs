@@ -37,6 +37,8 @@ pub(super) struct Profiles {
     pub home: Arc<AppCore>,
     key: Key,
     engine: EngineHandle,
+    /// The stores WebKit kept for the profiles of this folder.
+    webkit: Option<PathBuf>,
     /// Where the programs Lilo comes with are.
     pub helpers: PathBuf,
     open: RefCell<Vec<Rc<Profile>>>,
@@ -44,7 +46,7 @@ pub(super) struct Profiles {
 }
 
 impl Profiles {
-    pub fn open(home: Arc<AppCore>, key: Key) -> Result<Self> {
+    pub fn open(home: Arc<AppCore>, key: Key, webkit: Option<PathBuf>) -> Result<Self> {
         let helpers: PathBuf = match std::env::var_os("LILO_HELPERS") {
             Some(path) => path.into(),
             None => std::env::current_exe()?.with_file_name(""),
@@ -59,6 +61,7 @@ impl Profiles {
         Ok(Self {
             home,
             key,
+            webkit,
             engine,
             helpers,
             open: RefCell::default(),
@@ -66,7 +69,8 @@ impl Profiles {
         })
     }
 
-    fn open_one(home: &Arc<AppCore>, key: &Key, engine: &EngineHandle, id: Id) -> Result<Profile> {
+    fn open_one(&self, id: Id) -> Result<Profile> {
+        let home = &self.home;
         let core = Arc::new(Core::open_profile(home, id, move |change| {
             tell_saved(change);
             if change.starts_with(br#"{"bookmarks":"#) {
@@ -74,13 +78,15 @@ impl Profiles {
             }
         })?);
         let session = core.dir().join("Stitch");
-        let cookie_key = key(&session)?;
+        // Stitch replaces this file whole and synced, even when all is cleared: until it is there, nothing was kept.
+        let unused = matches!(session.join("cookies").try_exists(), Ok(false));
+        let cookie_key = (self.key)(&session)?;
         let addons = RefCell::new(addons::Catalog::open(home, id));
         let owner = Arc::downgrade(&core);
         let web = Self::create(
             &core,
             home.dir(),
-            engine,
+            &self.engine,
             Some(&session),
             &cookie_key,
             move |mut event| {
@@ -89,6 +95,9 @@ impl Profiles {
                 addons::receive(event);
             },
         )?;
+        if let Some(stores) = self.webkit.as_deref().filter(|_| unused) {
+            core.bring_webkit_cookies(stores);
+        }
         Ok(Profile { core, web, addons })
     }
 
@@ -102,7 +111,7 @@ impl Profiles {
         if let Some(profile) = self.open.borrow().iter().find(known) {
             return Ok(Rc::clone(profile));
         }
-        let profile = Rc::new(Self::open_one(&self.home, &self.key, &self.engine, id)?);
+        let profile = Rc::new(self.open_one(id)?);
         if resume {
             self.sync_addons(&profile, true);
             spotlight::look(id);

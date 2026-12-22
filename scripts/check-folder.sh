@@ -38,13 +38,27 @@ for try in 1 2 3 4 5 6; do
 	[ "$before" != "$(state)" ] || break
 done
 
+# WebKit's cookies for these profiles, of the build the folder belongs to. It replaces its file whole.
+case "$(basename "$real")" in
+Lilo) stores=$HOME/Library/WebKit/fr.arouillard.lilo/WebsiteDataStore ;;
+Lilo-Nightly) stores=$HOME/Library/WebKit/fr.arouillard.lilo.nightly/WebsiteDataStore ;;
+*) stores=$run/none ;;
+esac
+for profile in "$run/copy/Profiles"/*; do
+	id=$(basename "$profile" | tr '[:upper:]' '[:lower:]')
+	[ -f "$stores/$id/Cookies/Cookies.binarycookies" ] || continue
+	to=$run/home/Library/WebKit/fr.arouillard.lilo/WebsiteDataStore/$id/Cookies
+	mkdir -p "$to"
+	/bin/cp -c "$stores/$id/Cookies/Cookies.binarycookies" "$to" 2>/dev/null || { echo "a cookie file cannot be copied" >&2; exit 1; }
+done
+
 [ ! -e "$real/Chromium" ] || echo "left out, read by neither app: the user data of a Chromium engine"
-mkdir "$run/home" "$run/tmp" "$run/helpers"
+mkdir -p "$run/home" "$run/tmp" "$run/helpers"
 # Stitch links its programs under other names. A file linked from elsewhere too could run under a path the sandbox denies.
 /bin/cp -c "$helpers"/{stitch-helper,stitch-media,stitch-gpu,icudtl.dat} "$run/helpers"
 # The one of calls is the only one that reaches the network by itself: nothing runs in its place.
 : >"$run/helpers/stitch-rtc"
 env -i PATH=/usr/bin:/bin HOME="$run/home" CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" LANG=en_US.UTF-8 \
-	LILO_HELPERS="$run/helpers" LILO_FOLDER_COPY="$run/copy" LILO_FOLDER_REAL="$real" \
-	/usr/bin/sandbox-exec -D RUN="$run" -D REAL="$real" -D KEYS="$HOME/Library/Keychains" \
+	LILO_HELPERS="$run/helpers" LILO_FOLDER_COPY="$run/copy" LILO_FOLDER_REAL="$real" LILO_FOLDER_WEBKIT="$HOME/Library/WebKit" \
+	/usr/bin/sandbox-exec -D RUN="$run" -D REAL="$real" -D WEBKIT="$HOME/Library/WebKit" -D KEYS="$HOME/Library/Keychains" \
 	-D CHECK="$check" -f "$(dirname "$(realpath "$0")")/check-folder.sb" "$check"
