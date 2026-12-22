@@ -1033,6 +1033,7 @@ The reader runs the Swift app's scripts in the page's isolated world. A page wit
 View Page Source fills a blank tab by script, so it is blank after a relaunch. The QR code opens in Quick Look from a temporary file.
 DevTools is Chromium's front end from Vendor/devtools-frontend (make devtools-frontend), shipped in the package, served to a private profile in a window of its own, never docked. Without that folder the commands say so.
 Responsive Design Mode clips a device larger than the room, it does not scale it. A split has none.
+Opening DevTools starts the devtools_page of each extension (lilo-core extensions.rs). The panels they add are pages of the inspected profile, mounted in place of the front end: a bar (lilo-ui/panels.html) names them, there as long as there is one. Their sidebar panes, status bar buttons and recorder views are not shown, and onShown gives a panel no window.
 A page's window opens as a tab beside its opener, one asked for with a size as a Little window. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
 The desktop picture is read again when the window takes the focus: nothing tells that it changes.
 Translate Page runs translate.js in the page once asked, and never before: it hands over 64 texts at a time, then waits for those the page adds. A second choice, or a refused language download, gives the page its own text back. A page already in the user's language does nothing. The system's translator is not tested, since it can ask for a download.
@@ -1215,7 +1216,7 @@ scripts/compare_apps.swift measures builds of Lilo from outside, the same way fo
 
     swift -O scripts/compare_apps.swift rust=<path>.app swift=<path>.app [--passes 5] [--switches 20] [--settle 30] [--idle 60]
 
-Folder: each app makes its own by the same steps, as the released Swift app keeps SQLite databases that lilo-app does not import (nothing in lilo-app calls legacy.moveIn: such a folder opens on the welcome screen, with a new profile). Onboarding is done, the content blocker off so that nothing is downloaded, and the conservative sleep preset keeps 20 tabs awake in both. The app then opens 20 local pages and quits, uncounted. Every pass starts from a copy of that folder. The apps take turns and their order alternates. The pages come from a server in the script, each on a site of its own (page0.localhost, page1.localhost and so on) and in a plain color of its own.
+Folder: each app makes its own by the same steps, so that no import is measured. Onboarding is done, the content blocker off so that nothing is downloaded, and the conservative sleep preset keeps 20 tabs awake in both. The app then opens 20 local pages and quits, uncounted. Every pass starts from a copy of that folder. The apps take turns and their order alternates. The pages come from a server in the script, each on a site of its own (page0.localhost, page1.localhost and so on) and in a plain color of its own.
 
 What is on screen is read from the frames macOS says it displayed (ScreenCaptureKit, at the display's rate, a quarter of the size), over a plain backdrop, each with the time it was displayed:
 

@@ -144,6 +144,10 @@ impl App {
                 Some("sidePanel.close") => caller.close_panel(),
                 _ => Ok(None),
             },
+            "devtoolsNotice" => {
+                self.follow_panels();
+                Ok(None)
+            }
             "managementUninstall" => {
                 let confirm = directive.get("showConfirmDialog") == Some(&Value::Bool(true));
                 caller.uninstall(confirm)

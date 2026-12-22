@@ -54,7 +54,7 @@ const CASCADE: f64 = 24.;
 pub(super) struct App {
     /// Held until exit, so that two Lilos never write one folder.
     _lock: std::fs::File,
-    context: &'static Context,
+    pub context: &'static Context,
     pub(super) create: Create,
     pub package: Package,
     runtime: Weak<WindowApp>,
@@ -76,7 +76,7 @@ pub(super) struct App {
     pub imports: Imports,
     pub agents: Agents,
     pub conversations: Conversations,
-    pub devtools: RefCell<Vec<tools::DevTools>>,
+    pub devtools: RefCell<Vec<Rc<tools::DevTools>>>,
     pub terminals: Terminals,
     pub updates: RefCell<Updates>,
     /// The tabs that run out of sight for the page that shares them.

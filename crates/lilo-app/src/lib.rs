@@ -203,6 +203,10 @@ impl Browser {
     pub fn devtools(&self) -> Vec<ViewHandle> {
         self.app.devtools_views()
     }
+    /// The bar DevTools has for the panels of extensions, and the page of the one it shows.
+    pub fn devtools_panel(&self) -> Option<(Rc<Window>, ChildId, Option<ViewHandle>)> {
+        self.app.devtools_panel()
+    }
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
         self.app.choose(command);
