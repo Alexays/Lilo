@@ -122,7 +122,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | littleReady | untested | |
 | loadAgentCatalog | untested | |
 | loadArchivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
-| loadBypassingContentBlocker | untested | |
+| loadBypassingContentBlocker | done | crates/lilo-app/tests/support/system.rs |
 | loadConversationCommands | untested | |
 | loadConversations | untested | |
 | loadHistoryDiff | done | crates/lilo-core/src/handler.rs |
@@ -233,7 +233,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | setWallpaperColorWatch | done | crates/lilo-app/tests/support/tools.rs |
 | shareTabInstead | missing | waits for `ViewHandle::switch_sharing(DisplaySource)`, which changes the source without ending the track |
 | showBackHistoryMenu | untested | |
-| showCachedCopy | missing | waits for a `STITCH_COMMIT` holding 682bbf8b37 (`Navigate::Cached`) |
+| showCachedCopy | done | crates/lilo-app/tests/support/system.rs |
 | showChanges | untested | |
 | showConversation | untested | |
 | showDownloadContextMenu | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |

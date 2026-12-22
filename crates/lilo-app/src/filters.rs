@@ -1,7 +1,6 @@
 //! The content blocker's lists: fetched into `filter-lists` of the data folder, which every session blocks from.
 //! A list that cannot be fetched keeps its last copy, over a short list built in.
-use super::{Host, Rc, Result, Value, addons, chrome, history::host_of, json, tabs, windows::App};
-use lilo_core::session;
+use super::{Host, Rc, Result, Value, addons, chrome, json, tabs, windows::App};
 use lilo_store::settings::Settings;
 use std::{
     cell::Cell,
@@ -11,7 +10,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
-use stitch_sdk::{Consent, Navigate, ProfileHandle, window::WindowApp};
+use stitch_sdk::{Consent, ProfileHandle, window::WindowApp};
 
 /// The settings that choose the lists, and those that change what is made of them.
 pub(super) const CHOICES: [&str; 5] = [
@@ -489,22 +488,11 @@ impl App {
 }
 
 impl Host {
-    pub(super) fn filter_lists(&self, action: &str) -> Result<()> {
+    pub(super) fn filter_lists(&self, action: &str) {
         match action {
             "updateFilterLists" => self.app.update_lists(),
-            // The site stays unfiltered until Lilo quits or a site policy changes.
-            "loadBypassingContentBlocker" => {
-                if let Some(view) = self.page().view()
-                    && let Some(site) = host_of(view.state()?.url())
-                {
-                    let profile = self.session(self.private_space())?.raw();
-                    session::leave_unfiltered(profile, &site)?;
-                    view.navigate(Navigate::Reload)?;
-                }
-            }
             _ => self.app.tell_lists(),
         }
-        Ok(())
     }
 }
 

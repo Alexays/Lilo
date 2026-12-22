@@ -92,13 +92,6 @@ pub fn allow_certificate(
     })
 }
 
-/// The content blocker leaves the site alone until its session ends or the site policies change.
-pub fn leave_unfiltered(profile: u64, host: &str) -> stitch_sdk::Result<()> {
-    update_site(profile, host, |policy| {
-        policy.content_filter = PolicyToggle::Off;
-    })
-}
-
 pub(crate) fn zoom(profile: u64, host: &str) -> Option<u32> {
     let sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
     let percent = sessions

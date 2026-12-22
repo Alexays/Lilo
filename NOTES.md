@@ -1007,7 +1007,6 @@ Responsive Design Mode clips a device larger than the room, it does not scale it
 A page's window opens as a tab beside its opener, one asked for with a size as a Little window. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
 The desktop picture is read again when the window takes the focus: nothing tells that it changes.
 Translate Page runs translate.js in the page once asked, and never before: it hands over 64 texts at a time, then waits for those the page adds. A second choice, or a refused language download, gives the page its own text back. A page already in the user's language does nothing. The system's translator is not tested, since it can ask for a download.
-Waiting for a STITCH_COMMIT that holds 682bbf8b37: Navigate::Cached (showCachedCopy).
 tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture and copies no address, since that replaces the clipboard, and asks no search engine. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. Recording a shortcut and the switcher's keys need key presses the app itself hears, which Stitch cannot simulate. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
 Not checked on screen: the open panel, a real hang, the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
 
@@ -1157,7 +1156,7 @@ macOS may ask before giving a differently signed build the Swift app's item. Not
 filters.rs fetches the lists into `filter-lists` of the data folder, and every session gets them before its first page, private ones too. A short built-in list is always under them, so ads are blocked before the first fetch and offline. Only uBlock's own lists are trusted. The elements the user hid and the domains never blocked make a last list.
 Lists are fetched when they are four hours old, by one timer, only while the blocker is on. A failure is tried again after ten minutes. Only main.rs starts this, so a test never reaches the network. Sessions take the lists again only when one changed.
 Reading the lists happens on the main thread at the opening of each session: about 25 files. Its time was not measured. Stitch compiles them on its own thread and keeps the result.
-Going past a blocked page leaves its site unfiltered until Lilo quits or a site policy changes; the Swift app does so for one load.
+Going past a blocked page loads it once without the lists.
 The lists of the Swift app are in its HTTP cache and are fetched again once. Low Data Mode is not respected.
 The count of blocked requests goes to the window that selects the tab, as it changes and when another tab is selected.
 Not checked on screen: the status in Settings, an ad blocked on a real page.

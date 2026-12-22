@@ -380,9 +380,7 @@ impl Host {
             "allowCertificateException" | "showTabSecurityInfo" => {
                 self.certificate(action, payload)?;
             }
-            "getContentBlockerStatus" | "updateFilterLists" | "loadBypassingContentBlocker" => {
-                self.filter_lists(action)?;
-            }
+            "getContentBlockerStatus" | "updateFilterLists" => self.filter_lists(action),
             "beginTabFolderLockSetup"
             | "setTabFolderLock"
             | "changeTabFolderPassword"
