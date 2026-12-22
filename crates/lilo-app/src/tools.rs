@@ -9,14 +9,14 @@ use super::{Host, Id, Result, addons, parse_id, web_url, words::say};
 pub(super) use captures::stamp;
 use captures::with_image;
 pub(super) use devtools::DevTools;
-use lilo_core::chrome;
+use lilo_core::{chrome, outside::outside};
 use lilo_store::import::host;
 pub(super) use popups::listen;
 use std::cell::{Cell, RefCell};
 use stitch_sdk::{
     Navigate, SaveFormat, ViewHandle,
     json::{self, Value},
-    window::{Dialog, FileDialogOptions, ItemState, Rect, ShareItem, Shell, WindowApp},
+    window::{FileDialogOptions, ItemState, Rect, WindowApp},
 };
 
 /// The page laid out as on a device: its size in CSS pixels and its density, 0 for the screen's.
@@ -144,19 +144,19 @@ impl Host {
                 if let Some((_, url)) = self.web_page() {
                     // The sheet drops from the middle of the top edge.
                     let middle = Rect::new(self.window.content_size().0 / 2., 0., 1., 1.);
-                    self.window.share(&[ShareItem::Url(url)], middle)?;
+                    outside().share_url(&self.window, url, middle)?;
                 }
             }
             "showQRCode" => self.show_qr_code()?,
             "findSelection" => self.find_selection()?,
             "sampleScreenColor" => {
                 let window = self.id;
-                Shell::sample_screen_color(move |color| {
+                outside().sample_color(Box::new(move |color| {
                     let color = color.map(|color| format!(r#","color":"{}""#, hex(color)));
                     let color = color.unwrap_or_default();
                     let event = format!(r#"{{"event":"screenColorSampled"{color}}}"#);
                     chrome::send(window, event.as_bytes());
-                })?;
+                }))?;
             }
             "setWallpaperColorWatch" => {
                 let on = payload.get("enabled").is_some_and(Value::truthy);
@@ -249,8 +249,7 @@ impl Host {
     fn save_as(&self, view: ViewHandle, page: bool) -> Result<()> {
         let state = view.state()?;
         if !page && web_url(state.url()) {
-            self.session(self.private_space())?.download(state.url())?;
-            return Ok(());
+            return Ok(self.core().save_url(self.private_space(), state.url())?);
         }
         let name = Some(state.title()).filter(|title| !title.is_empty());
         let name = name.map(str::to_owned).or_else(|| host(state.url()));
@@ -261,7 +260,7 @@ impl Host {
             default_name: Some(format!("{name}.mhtml")),
             ..FileDialogOptions::default()
         };
-        let Some(path) = Dialog::save_file(&options)? else {
+        let Some(path) = outside().save_file(&options)? else {
             return Ok(());
         };
         let html = path
@@ -281,7 +280,9 @@ impl Host {
         if let Some(view) = self.navigation_target() {
             let window = self.id;
             view.print_pdf(None, move |pdf| {
-                back(window, move |host| Ok(host.window.print_pdf(&pdf?)?));
+                back(window, move |host| {
+                    Ok(outside().print_pdf(&host.window, &pdf?)?)
+                });
             })?;
         }
         Ok(())
@@ -362,7 +363,7 @@ impl Host {
         let site = host(&url).unwrap_or_else(|| "page".into());
         let path = dir.join(format!("{site} QR.png"));
         std::fs::write(&path, image)?;
-        self.window.quick_look(&[path])?;
+        outside().quick_look(&self.window, path)?;
         Ok(())
     }
 

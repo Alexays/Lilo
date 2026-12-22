@@ -54,6 +54,15 @@ fn settle(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A window out of sight, which takes no name to keep its frame under.
+#[allow(dead_code, reason = "the measuring example includes this file")]
+pub fn offscreen(config: &WindowConfig) -> stitch_sdk::Result<Window> {
+    Window::new_offscreen(&WindowConfig {
+        frame_name: None,
+        ..config.clone()
+    })
+}
+
 // Launching a regular app can switch desktops and suspend the page under test.
 pub fn open(
     context: &'static Context,

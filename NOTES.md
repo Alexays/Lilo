@@ -1011,7 +1011,7 @@ A hang reaches every window's interface once, with the page's host: there is no 
 The report of a hang carries the origin only. The WebKit and macOS versions stay empty in the form.
 A tab in a locked folder never loads: view_for refuses it and the window shows the lock. Locking again moves the windows to another tab and ends the pages.
 Moving a pane swaps it with the one it touches on that side, from the layout's ratios.
-Opened files are tabs on file: addresses, left out of the history. The panel does not filter types: Stitch's has no filter.
+Opened files are tabs on file: addresses, left out of the history but reopened as any closed tab. The panel does not filter types: Stitch's has no filter.
 tools.rs holds the tools on the shown page, tools/ one file each. Stitch answers off the event that asked: tools::back returns to the window if it is still open.
 A capture is copied at once and kept in memory until its card or the editor lets go. It travels to the interface as a PNG data URL, and an edited one comes back the same way, so messages of the editor may reach 256 MiB, the others 1 MiB. A crop is flattened by the interface. A preview is a JPEG as wide as its hover card. A captured area or full page leaves out cross-site frames.
 The reader runs the Swift app's scripts in the page's isolated world. A page without an article does nothing.
@@ -1021,8 +1021,8 @@ Responsive Design Mode clips a device larger than the room, it does not scale it
 A page's window opens as a tab beside its opener, one asked for with a size as a Little window. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
 The desktop picture is read again when the window takes the focus: nothing tells that it changes.
 Translate Page runs translate.js in the page once asked, and never before: it hands over 64 texts at a time, then waits for those the page adds. A second choice, or a refused language download, gives the page its own text back. A page already in the user's language does nothing. The system's translator is not tested, since it can ask for a download.
-tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture and copies no address, since that replaces the clipboard, and asks no search engine. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. Recording a shortcut and the switcher's keys need key presses the app itself hears, which Stitch cannot simulate. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
-Not checked on screen: the open panel, a real hang, the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
+tests/support/tools.rs covers the reader, the device, the source, page windows and previews. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. Recording a shortcut and the switcher's keys need key presses the app itself hears, which Stitch cannot simulate. The system's own surfaces (print, share and color panels, Quick Look) are not checked.
+Not checked on screen: the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
 
 ## Data folder
 
@@ -1060,6 +1060,10 @@ Profiles and New Space: profilesModel.test.ts, profiles.spec.ts, spaceEditorMode
 Command palette: commandBarRanking.test.ts, commandBarSearch.test.ts, commandBar.spec.ts, lilo-core/src/handler/search.rs.
 Localization: translate.test.ts (same keys and placeholders), nativeStrings.test.ts, localization.spec.ts (the system's language and the choice kept).
 Import, proven but for its unproven claims: lilo-store/src/import, lilo-core/src/handler/browsers.rs, tests/support/onboarding.rs. Onboarding: onboarding.rs, onboarding.spec.ts, tests/support/onboarding.rs.
+
+What acts on a page: tests/support/captures.rs, files.rs, guard.rs (history menus, metrics, Process Manager, blocker, suggestions, certificates), hang.rs (30 s, Stitch's limit, so it starts first and is awaited last) and devtools.rs, which needs `make devtools-frontend`. Reader and media: tools.rs and events.rs.
+lilo_core::outside is the one way to the clipboard, the panels, Finder, Quick Look, drags, sharing, printing, the certificate sheet, the color picker and the address of Lilo's own requests. tests/support/desk.rs stands in for it and keeps what each call was given, so those last calls themselves are not run.
+A visible capture right after a full page one can come back at the full height: Stitch's override of the page's size ends a little after its answer. captures.rs waits for it.
 
 ## Import and onboarding
 
@@ -1135,10 +1139,10 @@ A hosted link uses the profile's download folder or Stitch's save dialog. Automa
 A stalled local response checks that cancellation interrupts the row and removes the partial file before the server closes. The compacted log lost its last update (0 instead of 42 bytes after reopen). Apply changes before encoding. Map session transfer IDs to durable row IDs and ignore late progress.
 A row says what its file is. After a crash, a transfer left in flight is complete when its file has the announced length, else interrupted with the bytes on disk, or missing. A failed or cancelled transfer has no file, since Stitch removes it. A file found gone when it is opened marks its row, and so does a new download that takes its path. Only a row that still has its file can delete it.
 Transfers stop before their Stitch profile does: when a private space or a profile is deleted they are cancelled. On quit, those the server can give the rest of stay on disk, paused, and the others are cancelled.
-A row keeps in its resume data what the server names the body with (a strong ETag or Last-Modified). Retry and Resume are one operation, resume_download: it lets a paused transfer go on, continues the file of an earlier run, or starts over on the same row when nothing names the body. A blob's bytes came from its page, so it offers none. Rows of the Swift app (another source) always start over, their resume data being WebKit's. Lists::retried lets a transfer started over in without a gesture.
+A row keeps in its resume data what the server names the body with (a strong ETag or Last-Modified). Retry and Resume are one operation, resume_download: it lets a paused transfer go on, continues the file of an earlier run, or starts over on the same row when nothing names the body. A blob's bytes came from its page, so it offers none. Rows of the Swift app (another source) always start over, their resume data being WebKit's. Every transfer Lilo starts for the user (a retry, Save Page As, a link opened to disk) is in Lists::asked, which lets it in without a gesture of the page.
 A download a form started is asked again with a plain request, since the row does not know. Unlike the Swift app, one the network cuts is not resumed by itself. A paused row whose data the Swift app reads back fails to decode there.
 Programs ask before they open. Show Downloads Folder opens the chosen folder, else the last download's, since without a chosen one each save asks where.
-Not checked on screen: the save dialog, the Downloads screen, the row menu, Quick Look, Finder, dragging a file out, and the question before a program.
+Not checked on screen: the save dialog, the Downloads screen, Quick Look, Finder and dragging a file out.
 
 ## Browsing data
 
@@ -1147,7 +1151,8 @@ Sizes give the history and the storage of sites. Cookies come as a count and the
 allowPopups keeps the site's answer and clears the tab's mark.
 A certificate exception holds for the session and that leaf, never for a site that requires HTTPS (HSTS). The certificate sheet shows for a page that failed on its certificate, and for a loaded one while a connection to its server is open.
 A site known only by its files in the HTTP cache on disk is not in the list of website data.
-Not checked on screen: the dialog, the certificate sheet, an exception on a real page.
+Stitch lets no one past a version 1 certificate (no extensions, as `openssl req -x509` makes on macOS): the exception is taken, then the page fails without a certificate error.
+Not checked on screen: the dialog, the certificate sheet.
 
 ## Folder locks
 
@@ -1165,7 +1170,7 @@ Reading the lists happens on the main thread at the opening of each session: abo
 Going past a blocked page loads it once without the lists.
 The lists of the Swift app are in its HTTP cache and are fetched again once. Low Data Mode is not respected.
 The count of blocked requests goes to the window that selects the tab, as it changes and when another tab is selected.
-Not checked on screen: the status in Settings, an ad blocked on a real page.
+Not checked on screen: the status in Settings.
 
 ## Site permissions
 

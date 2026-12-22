@@ -5,8 +5,8 @@ use super::{
     Window, WindowApp, addons, chrome,
     history::reload,
     json,
-    links::opens,
-    page, parse_id,
+    page::{self, opens},
+    parse_id,
     profiles::Profile,
     scripts,
     surfaces::detached,
@@ -301,9 +301,7 @@ impl Little {
             return Ok(());
         }
         if asked.place == Place::Disk {
-            let session = self.app.profiles.session(&self.profile, self.private)?;
-            session.download(&asked.url)?;
-            return Ok(());
+            return Ok(core.save_url(self.private, &asked.url)?);
         }
         let profile = Rc::clone(&self.profile);
         self.app

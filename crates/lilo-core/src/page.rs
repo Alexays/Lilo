@@ -14,6 +14,11 @@ pub fn web_url(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://") || url == "about:blank"
 }
 
+/// What a tab shows and opens again: pages of the web and local files.
+pub fn opens(url: &str) -> bool {
+    web_url(url) || url.starts_with("file://")
+}
+
 /// Snapshot the handle before entering Stitch so no registry borrow spans an engine call.
 pub(crate) fn write_runtime(out: &mut Vec<u8>, tab: Id, url: &str) {
     let Some(view) = view(tab) else { return };

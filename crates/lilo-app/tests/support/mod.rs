@@ -1,10 +1,16 @@
 pub mod addons;
 pub mod agents;
+pub mod captures;
+pub mod desk;
+pub mod devtools;
 pub mod editor;
 pub mod events;
+pub mod files;
 pub mod fixture;
 pub mod focus;
 pub mod glance;
+pub mod guard;
+pub mod hang;
 pub mod history;
 pub mod menus;
 pub mod onboarding;

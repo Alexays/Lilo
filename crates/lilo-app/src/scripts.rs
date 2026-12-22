@@ -1,5 +1,5 @@
 //! What scripts (AppleScript) read and do in a window, by the keys of Lilo/Resources/Lilo.sdef.
-use super::{Field, Host, Id, Result, history, links, page, parse_id};
+use super::{Field, Host, Id, Result, history, page, parse_id};
 use lilo_core::handler::{agents::shown, tabs::format_id};
 use stitch_sdk::{
     Navigate,
@@ -33,7 +33,7 @@ pub(super) fn nothing(call: &ScriptCall<'_>) -> Answer {
 /// The address a script gives a tab.
 fn address(value: &ScriptValue) -> Result<&str> {
     match value {
-        ScriptValue::Text(url) if links::opens(url) => Ok(url),
+        ScriptValue::Text(url) if page::opens(url) => Ok(url),
         _ => Err("Lilo only opens http, https and file URLs.".into()),
     }
 }

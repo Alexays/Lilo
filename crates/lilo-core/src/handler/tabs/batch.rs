@@ -10,14 +10,14 @@ use crate::{
 use lilo_store::tabs::{Closed, RECENTLY_CLOSED, Space, Tab};
 use std::io::Write as _;
 
-fn web(url: &str) -> bool {
-    page::web_url(url) && url != "about:blank"
+fn kept(url: &str) -> bool {
+    page::opens(url) && url != "about:blank"
 }
 
 /// Whether closing `tab` leaves something to reopen.
 fn returns(tab: &Tab) -> bool {
     matches!(tab.get(Field::Kind), Some("terminal" | "agent"))
-        || tab.get(Field::Url).is_some_and(web)
+        || tab.get(Field::Url).is_some_and(kept)
 }
 
 fn undo(tab: &Tab, count: usize, archived: &[Id]) -> Vec<u8> {
@@ -75,7 +75,7 @@ impl Core {
                     .map(|(url, _)| url)
                     .or_else(|| node.tab()?.get(Field::Url));
                 let record = node.section == Section::Unpinned
-                    && (url.is_some_and(web) || node.tab().is_some_and(returns));
+                    && (url.is_some_and(kept) || node.tab().is_some_and(returns));
                 let runtime = self.runtime();
                 let branch = runtime.git_branch(id).map(str::to_owned);
                 drop(runtime);
@@ -243,7 +243,7 @@ impl Core {
                             tabs.space(*space).map(|s| s.props.name.to_string())
                         }
                         (None, Some(tab)) => {
-                            let url = tab.tab.get(Field::Url).filter(|url| web(url));
+                            let url = tab.tab.get(Field::Url).filter(|url| kept(url));
                             let title = || tab.tab.get(Field::Title).map(str::to_owned);
                             url.map(short).or_else(title)
                         }

@@ -1,5 +1,5 @@
 use super::{Download, Lists, now};
-use crate::{chrome, handler::Core};
+use crate::{chrome, handler::Core, outside::outside};
 use lilo_store::{downloads::Downloads, tabs::Id};
 use std::{
     io,
@@ -10,11 +10,7 @@ use stitch_embed::{
     STITCH_DOWNLOAD_DONE, STITCH_DOWNLOAD_FAILED, STITCH_DOWNLOAD_PAUSED, STITCH_EVENT_DOWNLOAD,
     STITCH_EVENT_DOWNLOAD_PROGRESS, StitchStatus,
 };
-use stitch_sdk::{
-    Decision, HostEvent,
-    json::Value,
-    window::{Dialog, FileDialogOptions},
-};
+use stitch_sdk::{Decision, HostEvent, json::Value, window::FileDialogOptions};
 
 /// The source of rows whose resume data is what Stitch names their body with; the Swift app's rows have their own.
 const STITCH: &str = "stitch";
@@ -102,18 +98,19 @@ impl Core {
         {
             return available(&dir, name);
         }
-        Dialog::save_file(&FileDialogOptions {
-            default_name: Some(name.into()),
-            ..FileDialogOptions::default()
-        })
-        .ok()?
+        outside()
+            .save_file(&FileDialogOptions {
+                default_name: Some(name.into()),
+                ..FileDialogOptions::default()
+            })
+            .ok()?
     }
 
     fn start_download(&self, private: Option<Id>, e: &mut HostEvent) -> Option<Vec<u8>> {
         let reply = e.reply.take()?;
         let validator = e.download_validator();
-        let retried = self.lists().retried.remove(&(private, e.id));
-        if !e.user_gesture && retried.is_none() {
+        let asked = self.lists().asked.remove(&(private, e.id));
+        if !e.user_gesture && asked.is_none() {
             return None;
         }
         let path = self.destination(&e.name)?;
@@ -128,7 +125,7 @@ impl Core {
             STITCH
         };
         let row = Download {
-            id: retried.unwrap_or_default(),
+            id: asked.unwrap_or_default(),
             url: std::mem::take(&mut e.url),
             filename: filename.into(),
             destination: destination.into(),
@@ -168,7 +165,7 @@ impl Core {
     fn progress(&self, private: Option<Id>, e: &HostEvent) -> Option<Vec<u8>> {
         let mut lists = self.lists();
         if e.download_state == STITCH_DOWNLOAD_FAILED {
-            lists.retried.remove(&(private, e.id));
+            lists.asked.remove(&(private, e.id));
         }
         let id = *lists.active.get(&(private, e.id))?;
         let state = match e.download_state {
@@ -218,13 +215,14 @@ impl Core {
     }
 
     pub fn pick_folder() -> stitch_sdk::Result<Option<PathBuf>> {
-        Ok(Dialog::open_file(&FileDialogOptions {
-            can_choose_directories: true,
-            can_choose_files: false,
-            ..FileDialogOptions::default()
-        })?
-        .into_iter()
-        .next())
+        Ok(outside()
+            .open_file(&FileDialogOptions {
+                can_choose_directories: true,
+                can_choose_files: false,
+                ..FileDialogOptions::default()
+            })?
+            .into_iter()
+            .next())
     }
 
     pub fn choose_downloads_folder(&self) -> stitch_sdk::Result<()> {
@@ -283,6 +281,15 @@ impl Core {
         drop(lists);
     }
 
+    /// Saves what is at `url` for the user, who asked Lilo and not the page.
+    pub fn save_url(&self, private: Option<Id>, url: &str) -> io::Result<()> {
+        if let Some(profile) = self.profile(private) {
+            let transfer = profile.download(url).map_err(io::Error::other)?;
+            self.lists().asked.insert((private, transfer), 0);
+        }
+        Ok(())
+    }
+
     /// Takes a paused or interrupted download up on the same row: from where it stopped, or from its start when the
     /// server cannot give the rest. A blob's bytes came from its page, which its address is not.
     pub fn resume_download(&self, private: Option<Id>, id: i64) -> io::Result<()> {
@@ -299,7 +306,7 @@ impl Core {
         }
         if !matches!(row.state.as_str(), "paused" | "interrupted")
             || row.source == "blob"
-            || lists.retried.iter().find_map(mine).is_some()
+            || lists.asked.iter().find_map(mine).is_some()
         {
             return Ok(());
         }
@@ -308,7 +315,7 @@ impl Core {
         let validator = validator.filter(|_| row.source == STITCH && !row.missing);
         let Some(validator) = validator.filter(|_| path.is_file()) else {
             let transfer = profile.download(&row.url).map_err(io::Error::other)?;
-            lists.retried.insert((private, transfer), id);
+            lists.asked.insert((private, transfer), id);
             drop(lists);
             // The answer comes on this thread later, when its name is free again for the new file.
             return self.remove_download_file(private, id);
