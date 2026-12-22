@@ -184,6 +184,10 @@ fn changed(
         }
         ("windows", _) => Some("the check goes through every space, in a window out of sight"),
         ("last viewed", _) if number(to) > number(from) => Some("shown by the check"),
+        // With no network, no page of theirs loads.
+        ("cookies", "expires") if number(to) > number(from) => {
+            Some("renewed by an extension that ran")
+        }
         ("tab histories", "titles") if done.shown.contains(key) => Some("shown by the check"),
         ("tabs", "title" | "pageColor" | "faviconDominantColor")
             if done.shown.contains(key) && to.is_some_and(|to| !to.is_empty()) =>
@@ -238,6 +242,12 @@ pub fn compare(before: &Census, after: &Census, done: &Done) -> Differences {
                         home.then(|| anew(row, before)).flatten()
                     }
                     ("tabs", "title") if now.get("url") != row.get("url") => anew(row, before),
+                    ("tabs", "faviconDominantColor")
+                        if now.get("url") != row.get("url")
+                            && to == now.get("homeFaviconDominantColor") =>
+                    {
+                        anew(row, before)
+                    }
                     _ => changed(kind, key, field, from, to, done),
                 };
                 let name = match kind {
