@@ -472,6 +472,6 @@ mod tests {
         assert!(resolve(&core, 1, &payload).is_none());
         assert!(core.settings.get(SOUND, |on| on.is_none()));
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

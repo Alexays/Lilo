@@ -465,6 +465,6 @@ mod tests {
         ] {
             assert!(!open(name), "{name}");
         }
-        fs::remove_dir_all(folder).unwrap();
+        let _ = fs::remove_dir_all(folder);
     }
 }

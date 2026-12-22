@@ -457,7 +457,7 @@ mod tests {
         );
         assert!(call(&core, r#"{"action":"nope"}"#).starts_with(r#"{"error":"#));
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -489,6 +489,6 @@ mod tests {
             format!(r#"[{{"window":1,"frame":"{{{{0, 0}}, {{10, 10}}}}","space":"{A}"}}]"#)
         );
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

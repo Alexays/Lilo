@@ -907,5 +907,5 @@ fn lilo_help_opens_the_guide_in_a_tab() {
     let url = message.get("payload").unwrap().get("url").unwrap();
     assert!(super::web_url(url.as_str().unwrap()));
     lilo_store::drain();
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }

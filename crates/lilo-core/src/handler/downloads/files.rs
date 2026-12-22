@@ -149,5 +149,5 @@ fn a_row_follows_its_file() {
     core.settings.set("downloadsFolder", dir.to_str());
     assert_eq!(core.downloads_folder(None), Some(dir.clone()));
     drop(core);
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }

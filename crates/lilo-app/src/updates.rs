@@ -316,6 +316,6 @@ mod tests {
         assert!(due(settings, 7_200_000 + HOUR));
         assert!(due(settings, 7_199_999));
         lilo_store::drain();
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 }

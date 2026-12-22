@@ -553,7 +553,7 @@ mod tests {
         assert!(package.trusts(&staged) && !package.trusts(&plain));
         package.key = "b3RoZXI=".into();
         assert!(!package.trusts(&staged));
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

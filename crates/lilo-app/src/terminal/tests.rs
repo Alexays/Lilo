@@ -148,7 +148,7 @@ fn a_page_gets_the_rows_that_changed_and_types_back() {
         assert!(Instant::now() < left);
         thread::sleep(Duration::from_millis(5));
     }
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn a_later_request_takes_the_place_of_one_that_waits() {
     session.leave();
     assert_eq!(last.recv().unwrap(), None);
     session.end();
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn a_program_that_holds_the_screen_shows_it_whole() {
     page.take(&frame.unwrap().unwrap());
     assert_eq!(page.screen()[0], "readyhalfwhole");
     session.end();
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn a_flood_draws_what_is_there_at_the_end_in_few_frames() {
     assert_eq!(session.find(None, false).2, 0);
     assert_eq!(session.find(Some(("LINE 3999", true)), false).1, 0);
     session.end();
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn a_match_goes_on_where_the_width_cut_its_line() {
     let found = format!(r#""asks":[{{"find":[{row},4,{},2]}}]"#, row + 1);
     assert!(frame.contains(&found), "{found} in {frame}");
     session.end();
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -264,7 +264,7 @@ fn a_program_that_reads_a_password_is_known_until_it_has_it() {
     assert!(!session.screen().status.secret);
     assert!(!session.text().contains("hidden"));
     session.end();
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -321,7 +321,7 @@ fn a_shell_s_marks_give_its_state_and_a_program_s_bell_waits() {
     page.next(&session, "");
     assert_eq!(page.marks, 1);
     session.end();
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn a_screen_is_read_as_it_is_or_compressed() {
     }
     fs::write(&file, "bvx-\x06").unwrap();
     assert_eq!(kept_screen(&file), None);
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn a_screen_comes_back_over_a_new_shell() {
     assert!(places.is_sorted() && places[0].is_some(), "{text}");
     session.end();
     for dir in [dir, again] {
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 }
 
@@ -371,7 +371,7 @@ fn a_page_is_served_with_its_colors_and_font() {
     assert!(html.contains("--c255:#") && html.contains("--size:13px") && !html.contains("{style}"));
     assert_eq!(answer(&session, "nothing", &Value::Null).status, 404);
     session.end();
-    fs::remove_dir_all(dir).unwrap();
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]

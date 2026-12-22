@@ -331,7 +331,7 @@ mod tests {
             assert_eq!(Path::new(&path), dir.join(name));
             assert_eq!(std::fs::read(path).unwrap(), bytes);
         }
-        std::fs::remove_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
         assert!(write_new(&dir, "a.png", b"4").is_err());
     }
 }

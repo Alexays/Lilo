@@ -204,7 +204,7 @@ mod tests {
         let ids: Vec<_> = kept.iter().map(|(id, _)| &**id).collect();
         assert_eq!(ids, [ID, "ponmlkjihgfedcbaponmlkjihgfedcba"]);
         assert!(kept_in(&dir.join("nobody")).is_empty());
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -239,6 +239,6 @@ mod tests {
             "what the user decided stays"
         );
         assert_eq!(catalog.items.len(), 1);
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 }

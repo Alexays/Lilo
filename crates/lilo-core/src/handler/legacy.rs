@@ -944,7 +944,7 @@ mod tests {
         assert!(call(handle, "legacy.moveIn", r#"{"spaces":[]}"#).starts_with(r#"{"error":"#));
         assert!(path.is_dir());
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -973,7 +973,7 @@ mod tests {
         assert!(Core::open_profile(&home, id, |_| {}).is_err());
         assert!(profile.join("lilo.db.unreadable").exists());
         assert!(Core::open_profile(&home, id, |_| {}).is_ok());
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1020,7 +1020,7 @@ mod tests {
         let again = call(handle, "entry", r#"{"url":"https://a.example/"}"#);
         assert_eq!(again, page);
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1091,7 +1091,7 @@ mod tests {
         );
         assert_eq!(core.permission("https://a.example", "camera"), Some(false));
         drop((app, core, settings));
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1155,6 +1155,6 @@ mod tests {
         );
         assert!(!archive_file.exists());
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

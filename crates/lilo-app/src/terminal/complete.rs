@@ -269,6 +269,6 @@ mod tests {
         fs::write(&history, long).unwrap();
         completions.history_at.clear();
         assert_eq!(found(completions.find("")), ["last"]);
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 }

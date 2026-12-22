@@ -200,5 +200,5 @@ fn a_snapshot_groups_the_tabs_by_process() {
     assert!(row.get("isAudioPlaying").unwrap().truthy());
     assert!(!row.get("isCameraActive").unwrap().truthy());
     drop(core);
-    std::fs::remove_dir_all(dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
 }

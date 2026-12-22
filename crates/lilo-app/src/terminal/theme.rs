@@ -784,7 +784,7 @@ mod tests {
         assert_eq!(found.selection, Some(hex(0x0080_8080)));
         fs::write(dir.join("plain.txt"), "nothing here").unwrap();
         assert_eq!(Theme::import(&dir.join("plain.txt"), "custom:3"), None);
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -812,6 +812,6 @@ mod tests {
             Some("terminalOptions")
         );
         lilo_store::drain();
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 }

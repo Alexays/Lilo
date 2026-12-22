@@ -244,7 +244,7 @@ mod tests {
         assert_eq!(kind(file("binary", &[0xff, 0xfe])), "resource_link");
         assert_eq!(kind(file("large", &vec![b'a'; 100_001])), "resource_link");
         assert_eq!(kind(file_block(folder.to_str().unwrap())), "resource_link");
-        fs::remove_dir_all(folder).unwrap();
+        let _ = fs::remove_dir_all(folder);
     }
 
     #[test]

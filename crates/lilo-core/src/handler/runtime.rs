@@ -439,7 +439,7 @@ mod tests {
         );
         assert!(!core.runtime.lock().unwrap().tabs.contains_key(&tab));
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -478,7 +478,7 @@ mod tests {
             assert_eq!(tab.get(Field::GitBranch), Some("main"));
         });
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -634,7 +634,7 @@ mod tests {
 
         detach(41);
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -793,6 +793,6 @@ mod tests {
         assert_eq!(dir_snapshot(&dir), disk_before);
 
         drop(core);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

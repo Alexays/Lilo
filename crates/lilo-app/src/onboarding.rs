@@ -186,7 +186,7 @@ mod tests {
         );
         assert!(settings.get(INVITED, |invited| invited == Some("true")));
         drop(home);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -206,7 +206,7 @@ mod tests {
         assert_eq!(launch.news(settings, "requestWhatsNew", true), None);
         assert!(newer("0.10.0", settings) && !newer("0.9.10-beta", settings));
         drop(home);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -224,7 +224,7 @@ mod tests {
         Launch::end(&home);
         assert_eq!(Launch::new(&home).recovery(), None);
         drop(home);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -237,6 +237,6 @@ mod tests {
         assert!(home.settings.get(COMPLETED, |done| done == Some("true")));
         drop(core);
         lilo_store::drain();
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

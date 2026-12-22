@@ -360,7 +360,7 @@ mod tests {
         assert!(core.new_tab_beside([None, Some(99)], url).is_err());
         drop(core);
         lilo_store::drain();
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -421,6 +421,6 @@ mod tests {
         chrome::detach(7);
         drop(core);
         lilo_store::drain();
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

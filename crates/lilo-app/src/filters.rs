@@ -539,7 +539,7 @@ mod tests {
         // Three regional lists come twice in `every`, and one is shared by two languages.
         assert_eq!(distinct.len(), every.len() - 3);
         lilo_store::drain();
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -570,7 +570,7 @@ mod tests {
         settings.set("contentBlockerEnabled", Some("false"));
         assert_eq!(compose(&settings, &dir, &[]), (Vec::new(), false));
         lilo_store::drain();
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -601,6 +601,6 @@ mod tests {
             );
         }
         lilo_store::drain();
-        fs::remove_dir_all(dir).unwrap();
+        let _ = fs::remove_dir_all(dir);
     }
 }
