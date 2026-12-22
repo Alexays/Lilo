@@ -39,11 +39,9 @@ impl App {
             return Ok(());
         }
         let now = super::tabs::now();
-        let seen: Vec<Id> = self
-            .windows()
-            .iter()
-            .filter_map(|w| w.glanced.get())
-            .collect();
+        let windows = self.windows();
+        let glanced = windows.iter().filter_map(|w| w.glanced.get());
+        let seen: Vec<Id> = glanced.chain(chrome::share::shared()).collect();
         let mut next = None;
         let mut drowsy = Vec::new();
         for (index, profile) in self.profiles.opened().iter().enumerate() {

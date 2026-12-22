@@ -3,6 +3,7 @@ use super::{Browser, Result, WAIT, WindowApp, json};
 use lilo_core::handler::tabs::format_id;
 use lilo_store::tabs::Id;
 use std::{fs, path::Path, process::Command};
+use stitch_sdk::window::MenuItem;
 
 fn send(b: &Browser, action: &str, payload: &str) -> Result<()> {
     b.command(action, &json::parse(payload)?)
@@ -78,6 +79,19 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
         r#"{"command":"echo typed$((1+1)); sleep 60","split":true}"#,
     )?;
     printed(b, app, "typed2");
+    send(b, "getKeepAwakeState", "null")?;
+    let awake = || b.menu_state("keepAwakeUntilDone").unwrap();
+    assert!(awake().enabled && !awake().checked);
+    b.choose("keepAwakeUntilDone");
+    assert!(awake().checked);
+    let sleeps = || {
+        b.menu("terminals")
+            .iter()
+            .any(|item| matches!(item, MenuItem::Separator))
+    };
+    assert!(sleeps());
+    send(b, "letSleep", "null")?;
+    assert!(!sleeps());
     send(b, "getTerminalOptions", "{}")?;
     send(b, "terminalCompletions", r#"{"query":""}"#)?;
     send(

@@ -25,6 +25,7 @@ mod processes;
 mod profiles;
 mod saved;
 mod served;
+mod share;
 mod shortcuts;
 mod sleep;
 mod spaces;
@@ -262,7 +263,8 @@ impl Host {
             let setting = action == "setSetting";
             let payload = msg.get("payload");
             let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
-            let restyles = setting && key.is_some_and(|key| key.starts_with("terminal"));
+            let restyles = action == "updateSpace"
+                || setting && key.is_some_and(|key| key.starts_with("terminal"));
             let locale = setting && key == Some("locale");
             let lists = setting && key.is_some_and(|key| filters::CHOICES.contains(&key));
             let rules = setting && key.is_some_and(|key| filters::RULES.contains(&key));
@@ -281,7 +283,8 @@ impl Host {
                 }
             }
             if restyles {
-                self.app.terminals.restyle();
+                self.app.restyle_terminals();
+                self.app.keep_awake().unwrap_or_else(Self::alert);
                 self.refresh_changes();
             }
             if rests {
@@ -655,6 +658,7 @@ impl Host {
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
             _ if self.terminal_action(action, payload)? => {}
+            _ if self.share_action(action, payload)? => {}
             _ if self.addon_action(action, payload)? => {}
             _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}

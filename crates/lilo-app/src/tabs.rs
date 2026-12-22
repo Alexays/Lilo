@@ -516,6 +516,11 @@ impl Host {
             "checkForUpdates" => self.app.package.installed.is_some(),
             "showChanges" => self.in_repository(),
             "showNextWaitingTerminal" => self.terminals_wait(),
+            "keepAwakeUntilDone" => {
+                let known = self.until_done(None);
+                checked = known == Some(true);
+                known.is_some()
+            }
             "copyPageURL" | "copyPageLink" | "duplicateActiveTab" => {
                 active.and_then(page::view).is_some()
             }

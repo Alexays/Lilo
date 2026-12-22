@@ -64,6 +64,7 @@ fn main() -> Result<()> {
     support::peek::exercise(&b, &app, &url)?;
     support::terminal::exercise(&b, &app, &root)?;
     support::agents::exercise(&b, &app, &url, &root)?;
+    support::share::exercise(&b, &app)?;
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
     support::editor::check(context, &app, &dir)?;

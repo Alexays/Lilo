@@ -14,6 +14,7 @@ use super::{
     onboarding::Launch,
     page, pages,
     profiles::{Key, Profile, Profiles},
+    share,
     shortcuts::Shortcuts,
     surfaces, tabs,
     terminal::{self, Terminals},
@@ -62,6 +63,8 @@ pub(super) struct App {
     pub devtools: RefCell<Vec<tools::DevTools>>,
     pub terminals: Terminals,
     pub updates: RefCell<Updates>,
+    /// The tabs that run out of sight for the page that shares them.
+    pub sharing: RefCell<Vec<Id>>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -124,10 +127,12 @@ impl App {
             devtools: RefCell::default(),
             terminals: Terminals::default(),
             updates: RefCell::default(),
+            sharing: RefCell::default(),
         });
         addons::listen(&app);
         tools::listen();
         terminal::listen(&app);
+        share::listen();
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
@@ -207,6 +212,11 @@ impl App {
                 }
             });
             opened.unwrap_or_else(Host::alert);
+        });
+        let weak = Rc::downgrade(self);
+        runtime.on_should_terminate(move || {
+            weak.upgrade()
+                .is_none_or(|app| app.closed.get() || app.may_quit())
         });
         let weak = Rc::downgrade(self);
         runtime.on_terminate(move || {
@@ -409,9 +419,9 @@ impl App {
         self.place_tabs();
         self.tell_activity();
         self.settle_devtools();
-        self.end_terminals();
+        let ended = self.end_terminals();
         self.prune_conversations();
-        result
+        result.and(ended)
     }
 
     /// Closing the last window quits, which keeps it for the next launch.
@@ -425,7 +435,9 @@ impl App {
         };
         if windows.len() == 1 {
             drop(windows);
-            if let Some(runtime) = self.runtime.upgrade() {
+            if self.may_quit()
+                && let Some(runtime) = self.runtime.upgrade()
+            {
                 runtime.stop();
             }
             return Ok(());
