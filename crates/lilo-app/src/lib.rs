@@ -675,17 +675,8 @@ impl Host {
                     };
                     // Settings lists and resets the regular profile's levels.
                     let private = self.private_space().filter(|_| !reset);
-                    let factor = self.core().adjust_zoom(private, site, delta)?;
-                    let event = format!(r#"{{"event":"zoomChanged","level":{factor}}}"#);
-                    for window in self.app.windows() {
-                        let state = window.page().view().map(ViewHandle::state).transpose()?;
-                        if state.is_some_and(|s| host(s.url()).as_deref() == Some(site))
-                            && private == window.private_space()
-                            && window.core().profile_id() == self.core().profile_id()
-                        {
-                            chrome::send(window.id, event.as_bytes());
-                        }
-                    }
+                    self.app
+                        .adjust_zoom(&self.profile(), private, site, delta)?;
                     if reset {
                         chrome::send(self.id, &self.core().zoom_levels());
                     }

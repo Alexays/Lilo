@@ -29,7 +29,7 @@ use std::{
     sync::{Arc, mpsc},
     time::Duration,
 };
-use stitch_sdk::window::{Attention, Dialog, NotificationButton, Notifications, WindowApp};
+use stitch_sdk::window::{Attention, Dialog, Notification, NotificationButton, WindowApp};
 
 /// Starts the identifier of a conversation's notification, which its tab ends.
 pub(super) const NOTIFICATION: &str = "lilo.conversation.";
@@ -112,7 +112,7 @@ fn buttons(summary: &Json) -> Vec<(String, String)> {
 }
 
 fn withdraw(tab: Id) {
-    let _ = Notifications::withdraw(&format!("{NOTIFICATION}{}", format_id(tab)));
+    let _ = outside().withdraw(&format!("{NOTIFICATION}{}", format_id(tab)));
 }
 
 /// Gets a file of the web with the first profile's connections, and no cookies.
@@ -351,7 +351,14 @@ impl App {
             reply: None,
         });
         let buttons: Vec<_> = buttons.collect();
-        let _ = outside().notify(&id, &title, body, sound, &buttons);
+        let _ = outside().notify(&Notification {
+            id: &id,
+            title: &title,
+            body,
+            sound,
+            buttons: &buttons,
+            ..Notification::default()
+        });
     }
 
     /// Sends every window the conversations, once per turn.

@@ -7,7 +7,7 @@ use super::{
     controls::Controls,
     conversations::{self, Conversations},
     diagnostics::Diagnostics,
-    downloads, filters, folder,
+    filters, folder,
     imports::Imports,
     json,
     little::Little,
@@ -174,7 +174,7 @@ impl App {
         });
         addons::listen(&app);
         tools::listen();
-        downloads::listen();
+        addons::hear_downloads();
         terminal::listen(&app);
         press::listen();
         share::listen();
@@ -252,7 +252,9 @@ impl App {
         system::follow(runtime);
         let app = Rc::downgrade(self);
         runtime.on_away(move |away| {
-            if let Some(app) = app.upgrade().filter(|_| away) {
+            let Some(app) = app.upgrade() else { return };
+            app.note_away(away);
+            if away {
                 app.lock_folders().unwrap_or_else(Host::alert);
             }
         });

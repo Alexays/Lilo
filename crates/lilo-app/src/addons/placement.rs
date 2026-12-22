@@ -1,6 +1,6 @@
 //! Where the loaded tabs are, for `chrome.tabs`. A space is a window to extensions. The muted flag is also how the
 //! app silences a page.
-use super::{Id, Profile};
+use super::{Id, Profile, calls::group_of};
 use crate::{page, tabs::open_tabs, windows::App};
 use lilo_core::extensions::{
     self, PlacedTab, TAB_ACTIVE, TAB_AUDIBLE, TAB_FOCUSED_WINDOW, TAB_HIGHLIGHTED, TAB_INCOGNITO,
@@ -60,7 +60,7 @@ impl Loaded {
 }
 
 /// The low bits of an id as a positive number, the same as long as the id lives.
-fn short(id: Id) -> i32 {
+pub(super) fn short(id: Id) -> i32 {
     i32::try_from(id & 0x3fff_ffff).unwrap_or_default() + 1
 }
 
@@ -108,7 +108,7 @@ impl App {
                             window: window_id(space),
                             index,
                             opener: -1,
-                            group: -1,
+                            group: group_of(tabs, id).map_or(-1, short),
                             split_view: tabs.split_of(id).map_or(-1, |(split, ..)| short(split)),
                             flags: flags.fold(0, |all, (_, flag)| all | flag),
                         },
@@ -147,6 +147,7 @@ impl App {
                 self.place_session(&profile, Some(space), raw, 0);
             }
         }
+        self.tell_changes();
         for window in self.windows() {
             if window.extension_tab().unwrap_or(-1) != window.addons.tab.get() {
                 window.list_addons();

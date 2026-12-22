@@ -1,5 +1,8 @@
 //! What the user clears of the profile's browsing, and what a page's certificate allows.
-use super::{Host, Result, Value, addons, chrome, history::host_of, json, tabs, words::say};
+use super::{
+    App, Host, Id, Rc, Result, Value, ViewHandle, addons, chrome, history::host_of, host, json,
+    profiles::Profile, tabs, words::say,
+};
 use lilo_core::{outside::outside, session};
 use stitch_sdk::{DataKinds, Navigate, SiteData};
 
@@ -50,6 +53,30 @@ fn listed(sites: &[SiteData]) -> Vec<u8> {
 
 fn ders(chain: &[impl AsRef<[u8]>]) -> Vec<&[u8]> {
     chain.iter().map(AsRef::as_ref).collect()
+}
+
+impl App {
+    /// Changes the zoom of a site by `delta` percent, 0 for the usual one, and tells the windows that show it.
+    pub(super) fn adjust_zoom(
+        &self,
+        profile: &Rc<Profile>,
+        private: Option<Id>,
+        site: &str,
+        delta: i32,
+    ) -> Result<()> {
+        let factor = profile.core.adjust_zoom(private, site, delta)?;
+        let event = format!(r#"{{"event":"zoomChanged","level":{factor}}}"#);
+        for window in self.windows() {
+            let state = window.page().view().map(ViewHandle::state).transpose()?;
+            if state.is_some_and(|state| host(state.url()).as_deref() == Some(site))
+                && private == window.private_space()
+                && Rc::ptr_eq(&window.profile(), profile)
+            {
+                chrome::send(window.id, event.as_bytes());
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Host {
