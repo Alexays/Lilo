@@ -96,6 +96,12 @@ pub(super) static BAR: &[Entry] = &[
             Item("tab.new", "New Tab", &["⌘t"], Run("newTab")),
             Item("window.new", "New Window", &["⌘n"], Run("newWindow")),
             Item(
+                "littleWindow.new",
+                "New Little Window",
+                &["⌥⌘n"],
+                Run("newLittleWindow"),
+            ),
+            Item(
                 "space.newPrivate",
                 "New Private Space",
                 &["⇧⌘n"],
@@ -416,16 +422,6 @@ pub(super) static BAR: &[Entry] = &[
             ),
         ],
     ),
-    Developer(&[Menu(
-        "Develop",
-        Plain,
-        &[Item(
-            "",
-            "Design System",
-            &[],
-            Run(r#"{"event":"openDesignSystem"}"#),
-        )],
-    )]),
     Menu(
         "Develop",
         Plain,
@@ -465,6 +461,20 @@ pub(super) static BAR: &[Entry] = &[
             Line,
             Item("", "Toggle Page Profiling", &[], Run("profilePage")),
             Line,
+            Developer(&[
+                Item(
+                    "app.processManager",
+                    "Process Manager",
+                    &[],
+                    Run(r#"{"event":"openProcessManager"}"#),
+                ),
+                Item(
+                    "",
+                    "Design System",
+                    &[],
+                    Run(r#"{"event":"openDesignSystem"}"#),
+                ),
+            ]),
             Item(
                 "",
                 "Load Unpacked Extension…",
@@ -593,7 +603,8 @@ pub(super) fn actions() -> Vec<Action> {
                 Menu(_, _, items) => {
                     walk(menu, items, out);
                 }
-                Line | Filled(..) | Developer(_) => {}
+                Developer(items) => walk(menu, items, out),
+                Line | Filled(..) => {}
             }
         }
     }

@@ -10,7 +10,7 @@ use stitch_embed::{
     STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
     STITCH_DISPOSITION_BACKGROUND_TAB, STITCH_DISPOSITION_SAVE_TO_DISK, STITCH_EVENT_NEW_VIEW,
 };
-use stitch_sdk::{HostEvent, OwnedView, ReplyHandle, ViewConfig, ViewHandle, json};
+use stitch_sdk::{HostEvent, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json};
 
 const METADATA: u32 = STITCH_CHANGED_ERROR
     | STITCH_CHANGED_HISTORY
@@ -34,6 +34,9 @@ fn responsiveness(tab: Id, responsive: bool, url: &str) -> Vec<u8> {
     out.push(b'}');
     out
 }
+
+/// Sees the page's address, title and load change until a tab adopts it.
+pub type Watch = Box<dyn FnMut(&Core, &PageState) + Send>;
 
 /// Where a page asks for another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +97,14 @@ pub struct Hosted {
 
 impl Hosted {
     pub fn new(core: &Arc<Core>, config: &ViewConfig<'_>) -> stitch_sdk::Result<Self> {
+        Self::watched(core, config, None)
+    }
+
+    pub fn watched(
+        core: &Arc<Core>,
+        config: &ViewConfig<'_>,
+        mut watch: Option<Watch>,
+    ) -> stitch_sdk::Result<Self> {
         let core = Arc::downgrade(core);
         let tab = Arc::new(OnceLock::new());
         let target = Arc::clone(&tab);
@@ -103,6 +114,14 @@ impl Hosted {
         let mut hung = false;
         let view = ViewHandle::create_with(config, move |event| {
             let view = ViewHandle::from_raw(event.view);
+            if event.changed & METADATA != 0
+                && target.get().is_none()
+                && let Some(watch) = &mut watch
+                && let Some(core) = core.upgrade()
+                && let Ok(state) = view.state()
+            {
+                watch(&core, &state);
+            }
             let opens = |event: &mut HostEvent| event.kind == STITCH_EVENT_NEW_VIEW;
             for event in event.events.extract_if(.., opens) {
                 if let Some(asked) = asked(view, target.get().copied(), event) {
@@ -170,7 +189,7 @@ impl Hosted {
     }
 
     /// Makes a page loaded out of sight `tab`'s: what it did before had no tab to go to.
-    pub fn adopt(self, core: &Core, tab: Id) -> std::io::Result<()> {
+    pub fn adopt(self, core: &Arc<Core>, tab: Id) -> std::io::Result<()> {
         super::attach(tab, self);
         if let Some(page) = super::live(tab)
             && let Ok(state) = page.view.state()
@@ -180,6 +199,9 @@ impl Hosted {
                     Navigation::from(&state).write(out, None);
                 }
             });
+            if state.activity() != 0 {
+                core.page_activity(tab, state.activity());
+            }
             core.checkpoint_page(tab, &page, &state, Checkpoint::Initial)?;
         }
         Ok(())

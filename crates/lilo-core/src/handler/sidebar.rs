@@ -361,8 +361,11 @@ pub(super) fn state(
 ) {
     out.extend_from_slice(b"{\"event\":\"browserStateChanged\",\"changedSpaceId\":");
     write_id(out, space);
-    out.extend_from_slice(br#","profileId":"#);
-    write_id(out, tabs.profile);
+    // The interface takes a state that names a profile for a switch.
+    if tabs.shown_space(window) == Some(space) {
+        out.extend_from_slice(br#","profileId":"#);
+        write_id(out, tabs.profile);
+    }
     if let Some(token) = transition {
         string_field(out, "transitionId", token);
     }

@@ -11,6 +11,7 @@ pub mod peek;
 pub mod remote;
 pub mod sleep;
 pub mod split;
+pub mod system;
 pub mod tools;
 pub mod visibility;
 use super::{Browser, Result, WAIT};

@@ -137,6 +137,7 @@ impl Host {
             return Ok(true);
         }
         match action {
+            "newTab" if self.blank_tab().is_some() => self.ask(br#"{"event":"toggleNewTab"}"#)?,
             // The command bar makes the tab once it has something to open.
             "newTab" => self.ask(br#"{"event":"openCommandBar","createOnSubmit":true}"#)?,
             "showArchivedTabs" => self.ask(br#"{"event":"openCommandBar","prefill":"<"}"#)?,
@@ -252,6 +253,7 @@ impl Host {
 
     /// Sends the interface an event that opens something to type in.
     pub(super) fn ask(&self, event: &[u8]) -> Result<()> {
+        self.window.focus();
         self.window.focus_embedded(self.child, "")?;
         chrome::send(self.id, event);
         Ok(())
@@ -368,13 +370,14 @@ impl Host {
         spaces.map(|(id, ..)| id).collect()
     }
 
-    fn go_to_space(&self, id: Id) -> Result<()> {
+    pub(super) fn go_to_space(&self, id: Id) -> Result<()> {
         let id = Value::String(format_id(id).into());
         self.change_space("switchSpace", &Value::Object(vec![("id".into(), id)]))
     }
 
     /// A blank tab in the private space there is, or in a new one.
     fn new_private_space(&self) -> Result<()> {
+        self.window.focus();
         let known = self
             .spaces()
             .into_iter()

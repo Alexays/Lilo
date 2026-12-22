@@ -77,6 +77,18 @@ fn report(url: &str, extensions: &[&str]) -> String {
 }
 
 impl Host {
+    /// The active tab, when it waits for its first page.
+    pub(super) fn blank_tab(&self) -> Option<Id> {
+        let id = self.active()?;
+        let core = self.core();
+        let blank = core.with_tabs(|tabs| {
+            let tab = tabs.node(id)?.tab()?;
+            let web = matches!(tab.get(Field::Kind), None | Some("web"));
+            Some(web && tab.get(Field::Url).is_none_or(str::is_empty))
+        });
+        blank.filter(|blank| *blank).map(|_| id)
+    }
+
     /// Loads `url` out of sight when the window is on a blank tab, else only connects to its site. Any other call drops
     /// the page loaded before.
     pub(super) fn preload(&self, url: &str) -> Result<()> {
@@ -92,14 +104,8 @@ impl Host {
         if !url.starts_with("http") {
             return Ok(());
         }
-        let blank = self.active().filter(|&id| {
-            self.core().with_tabs(|tabs| {
-                let tab = tabs.node(id).and_then(|node| node.tab());
-                tab.is_some_and(|tab| tab.get(Field::Url).is_none_or(str::is_empty))
-            })
-        });
         let (profile, mut state) = self.view_context(self.private_space())?;
-        let Some(tab) = blank else {
+        let Some(tab) = self.blank_tab() else {
             profile.preconnect(url)?;
             return Ok(());
         };
