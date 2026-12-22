@@ -39,7 +39,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | closeHistoryPage | done | crates/lilo-core/src/handler.rs |
 | closeImport | done | crates/lilo-app/tests/support/onboarding.rs |
 | closePeek | done | crates/lilo-app/tests/support/peek.rs |
-| closeProcessTab | untested | |
+| closeProcessTab | done | crates/lilo-app/tests/support/system.rs |
 | closeSplitView | done | crates/lilo-core/tests/split.rs |
 | closeTab | done | crates/lilo-app/tests/restore/checkpoint.rs |
 | closeTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
@@ -77,7 +77,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | focusExtensionSurface | untested | |
 | focusPage | done | crates/lilo-app/tests/support/focus.rs |
 | focusPeek | done | crates/lilo-app/tests/support/peek.rs |
-| focusProcessTab | untested | |
+| focusProcessTab | done | crates/lilo-app/tests/support/system.rs |
 | forceLifecycleTrim | done | crates/lilo-app/tests/support/events.rs |
 | forgetDeviceSetup | missing | waits for the screens, cameras, microphones and outputs of the system in Stitch |
 | getAgentActionLog | untested | |
@@ -122,7 +122,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | littleReady | untested | |
 | loadAgentCatalog | untested | |
 | loadArchivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
-| loadBypassingContentBlocker | untested | |
+| loadBypassingContentBlocker | done | crates/lilo-app/tests/support/system.rs |
 | loadConversationCommands | untested | |
 | loadConversations | untested | |
 | loadHistoryDiff | done | crates/lilo-core/src/handler.rs |
@@ -169,7 +169,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | releaseCapture | untested | |
 | reload | done | crates/lilo-app/tests/support/tools.rs |
 | reloadExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
-| reloadProcessTab | untested | |
+| reloadProcessTab | done | crates/lilo-app/tests/support/system.rs |
 | removeAgentClient | done | crates/lilo-app/tests/support/agents.rs |
 | removeDownloadFile | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | removeTabFolderLock | untested | |
@@ -231,9 +231,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | setTabFolderLock | untested | |
 | setTabHomeURL | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | setWallpaperColorWatch | done | crates/lilo-app/tests/support/tools.rs |
-| shareTabInstead | missing | waits for `ViewHandle::switch_sharing(DisplaySource)`, which changes the source without ending the track |
+| shareTabInstead | done | crates/lilo-app/tests/support/share.rs |
 | showBackHistoryMenu | untested | |
-| showCachedCopy | missing | waits for a `STITCH_COMMIT` holding 682bbf8b37 (`Navigate::Cached`) |
+| showCachedCopy | done | crates/lilo-app/tests/support/system.rs |
 | showChanges | untested | |
 | showConversation | untested | |
 | showDownloadContextMenu | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
@@ -269,7 +269,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | switchToRecentTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer.rs |
 | tabShare.resolve | done | crates/lilo-core/src/chrome/share.rs |
 | terminalCompletions | untested | |
-| terminateProcess | missing | waits for `ViewHandle::terminate()` |
+| terminateProcess | done | crates/lilo-app/tests/support/system.rs |
 | toggleBlockerAllowlist | done | crates/lilo-app/tests/support/addons/commands.rs |
 | togglePerfRecording | done | crates/lilo-app/src/menus/tests.rs |
 | togglePinActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
@@ -496,7 +496,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | find.next: Edit, Find Next | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | find.previous: Edit, Find Previous | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | find.useSelection: Edit, Use Selection for Find | done | crates/lilo-app/tests/support/events.rs |
-| spelling.check: Edit, Check Document Now | missing | waits for a view of Stitch that answers it |
+| spelling.show: Edit, Show Spelling and Grammar | done | crates/lilo-app/src/menus/tests.rs |
+| spelling.check: Edit, Check Document Now | done | crates/lilo-app/src/menus/tests.rs |
 | sidebar.toggle: View, Toggle Sidebar | done | crates/lilo-app/tests/support/menus.rs |
 | toolbar.toggle: View, Toggle Toolbar | done | crates/lilo-app/tests/support/menus.rs |
 | tabs.positionLeft: View, Move Tabs to the Left | done | crates/lilo-app/src/menus/tests.rs |
@@ -555,7 +556,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | help.shortcuts: Help, Keyboard Shortcuts | done | crates/lilo-app/tests/support/events.rs |
 | space.select1 to space.select9: Spaces | done | crates/lilo-app/src/menus/tests.rs |
 | tab.select1 to tab.select9: Tab, the ninth is the last tab | done | crates/lilo-app/tests/support/menus.rs |
-| presets lilo and arc, overrides, conflicts, System Settings shortcuts | missing | unproven: the shortcuts of System Settings, which macOS gives the menu and Settings cannot show: waits for the keys an item got |
+| presets lilo and arc, overrides, conflicts, System Settings shortcuts | done | crates/lilo-app/src/shortcuts.rs |
 
 ## Menu bar
 
@@ -604,15 +605,15 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Find Next | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | Find Previous | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | Use Selection for Find | done | crates/lilo-app/tests/support/events.rs |
-| Show Spelling and Grammar | missing | waits for a view of Stitch that answers it |
-| Check Document Now | missing | waits for a view of Stitch that answers it |
-| Check Spelling While Typing | missing | waits for a view of Stitch that answers it |
-| Check Grammar With Spelling | missing | waits for a view of Stitch that answers it |
-| Correct Spelling Automatically | missing | waits for a view of Stitch that answers it |
-| Show Substitutions | missing | waits for a view of Stitch that answers it |
-| Smart Quotes | missing | waits for a view of Stitch that answers it |
-| Smart Dashes | missing | waits for a view of Stitch that answers it |
-| Text Replacement | missing | waits for a view of Stitch that answers it |
+| Show Spelling and Grammar | done | crates/lilo-app/src/menus/tests.rs |
+| Check Document Now | done | crates/lilo-app/src/menus/tests.rs |
+| Check Spelling While Typing | done | crates/lilo-app/tests/support/menus.rs |
+| Check Grammar With Spelling | missing | no grammar checking in Stitch: a page leaves the item disabled |
+| Correct Spelling Automatically | done | crates/lilo-app/tests/support/menus.rs |
+| Show Substitutions | missing | no substitutions panel in Stitch: a page leaves the item disabled |
+| Smart Quotes | done | crates/lilo-app/tests/support/menus.rs |
+| Smart Dashes | done | crates/lilo-app/tests/support/menus.rs |
+| Text Replacement | done | crates/lilo-app/tests/support/menus.rs |
 | Make Upper Case | done | crates/lilo-app/src/menus/tests.rs |
 | Make Lower Case | done | crates/lilo-app/src/menus/tests.rs |
 | Capitalize | done | crates/lilo-app/src/menus/tests.rs |
@@ -752,25 +753,25 @@ States: `done` names the test that covers it, `untested` is written without one,
 | An option to hide the address bar, or only its toolbar apart from the tabs | done | lilo-ui/e2e/tabPosition.spec.ts |
 | A history page with a per-visit journal, a day's visits folded by site | done | lilo-ui/src/components/history/historyPageModel.test.ts |
 | A profiles page in Settings and a New Space panel (name, icon, color, profile) | done | crates/lilo-app/tests/restore/checkpoint/snapshot/profiles.rs |
-| Peek (a link from a pinned tab, or a Shift-click, opens over the page) and page popups in a window of their own | missing | unproven: a link of a pinned tab, which waits for Stitch to ask before a click leaves the site |
+| Peek (a link from a pinned tab, or a Shift-click, opens over the page) and page popups in a window of their own | done | crates/lilo-app/tests/support/peek.rs |
 | Little window with a global shortcut, and link rules that send links from other apps to a Space or a Little window | untested | |
-| Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | missing | unproven: Chromium's cookies, which wait for PBKDF2-SHA1 and AES-128-CBC in Stitch, and extensions, which wait for `unpack_extension(crx)` |
+| Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | missing | unproven: extensions, which wait for `unpack_extension(crx)` |
 | Fully custom keyboard shortcuts, with the Lilo and Arc presets, and a `Ctrl+Tab` switcher in recent order | untested | |
 | Onboarding with browser import and password manager install | missing | unproven: the password manager install, which waits for `unpack_extension(crx)` |
 | Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | missing | |
 | Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer | untested | |
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | untested | |
-| Tab lifecycle and memory management, process manager and diagnostics | missing | written but ending a process, which waits for `ViewHandle::terminate()` |
+| Tab lifecycle and memory management, process manager and diagnostics | done | crates/lilo-app/tests/support/system.rs |
 | Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | missing | |
 | Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | untested | |
 | Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | done | crates/lilo-app/tests/support/terminal.rs |
 | Split view, page translation | missing | |
-| Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | missing | written but for the switch, which waits for `ViewHandle::switch_sharing(DisplaySource)` |
+| Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | done | crates/lilo-app/tests/support/share.rs |
 | Multiple windows over shared Spaces, with per-window selection and windows restored on relaunch | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast | missing | |
 | Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese | done | crates/lilo-app/src/words.rs |
-| Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | missing | |
+| Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | untested | release.yml has not run: it needs a tag, the Apple secrets and STITCH_TOKEN |
 | AppleScript dictionary, Shortcuts actions and a Focus filter, bookmarks in Spotlight, Screen Time | missing | designed in NOTES.md |
 | Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | missing | the tools, their consent and the Agents space are written; the cursor in pages waits for Stitch |
 | Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees | done | crates/lilo-core/src/conversations/tests.rs |

@@ -1,5 +1,5 @@
 //! Pages the window makes ready before it shows them, files it opens and the report of a page that hangs.
-use super::{Host, Id, Result, page, web_url};
+use super::{Host, Id, Result, page, surfaces::detached, web_url};
 use lilo_core::chrome;
 use lilo_store::{import::host, tabs::Field};
 use std::{
@@ -7,7 +7,7 @@ use std::{
     fmt::Write as _,
 };
 use stitch_sdk::{
-    ViewConfig, ViewHandle, ViewVisibility,
+    ViewConfig, ViewHandle, ViewState, ViewVisibility,
     window::{Dialog, FileDialogOptions},
 };
 
@@ -21,8 +21,8 @@ struct Preload {
 #[derive(Default)]
 pub(super) struct Early {
     preload: RefCell<Option<Preload>>,
-    /// The page running out of sight, which its surface takes over or `rest` freezes.
-    awake: Cell<Option<ViewHandle>>,
+    /// The tab whose page runs out of sight, which its surface takes over or `rest` freezes.
+    awake: Cell<Option<Id>>,
 }
 
 impl Early {
@@ -122,7 +122,7 @@ impl Host {
     pub(super) fn take_preload(&self, tab: Id, url: &str) -> Option<page::Hosted> {
         let early = self.early.preload.take();
         let early = early.filter(|early| early.tab == tab && early.url == url)?;
-        self.early.awake.set(Some(early.page.handle()));
+        self.early.awake.set(Some(tab));
         Some(early.page)
     }
 
@@ -140,35 +140,36 @@ impl Host {
             .find_map(|profile| profile.core.with_tabs(|tabs| tabs.active(self.id, space)));
         // Another window showing the tab keeps its page.
         let active = active.filter(|&id| chrome::displaying(id).is_none());
-        if let Some(view) = active.and_then(page::any) {
-            self.set_visibility(view, ViewVisibility::Visible)?;
-            self.early.awake.set(Some(view));
+        if let Some(id) = active {
+            self.set_visibility(id, ViewVisibility::Visible)?;
+            self.early.awake.set(Some(id));
         }
         Ok(())
     }
 
     /// Ends what was made ready and did not show; a page that did freezes again once it leaves the screen.
     pub(super) fn rest(&self) {
-        if let Some(view) = self.early.awake.take() {
-            // Its tab can have closed meanwhile.
-            let _ = self.set_visibility(view, ViewVisibility::Frozen);
+        if let Some(id) = self.early.awake.take() {
+            // Its page can have ended meanwhile.
+            let _ = self.set_visibility(id, ViewVisibility::Frozen);
         }
         let active = self.active();
         let mut early = self.early.preload.borrow_mut();
         drop(early.take_if(|early| Some(early.tab) != active));
     }
 
-    /// What `view` does while no surface shows it.
-    pub(super) fn set_visibility(
-        &self,
-        view: ViewHandle,
-        visibility: ViewVisibility,
-    ) -> Result<()> {
-        let (_, mut state) = self.view_context(None)?;
-        state.visibility = visibility;
-        state.requests.permission = true;
-        state.requests.geolocation = true;
-        view.set_state(state)?;
+    /// What the page of `id` does while no surface shows it.
+    pub(super) fn set_visibility(&self, id: Id, visibility: ViewVisibility) -> Result<()> {
+        let ViewState {
+            width,
+            height,
+            scale,
+            ..
+        } = detached(&self.window);
+        page::tell(id, |state| {
+            (state.width, state.height, state.scale) = (width, height, scale);
+            state.visibility = visibility;
+        })?;
         Ok(())
     }
 

@@ -122,7 +122,7 @@ impl App {
             _ => return Ok(()),
         }
         settings.set(LOOKED, Some(&now().to_string()));
-        let session = self.profiles.tool()?;
+        let session = self.profiles.tool(true)?;
         let feed = installed.feed.clone();
         session.handle().fetch(&feed, FEED, move |answer| {
             let feed = body(answer);
@@ -315,6 +315,7 @@ mod tests {
         assert!(!due(settings, 7_200_000 + HOUR - 1));
         assert!(due(settings, 7_200_000 + HOUR));
         assert!(due(settings, 7_199_999));
+        lilo_store::drain();
         fs::remove_dir_all(dir).unwrap();
     }
 }

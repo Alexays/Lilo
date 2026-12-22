@@ -27,7 +27,7 @@ let aim;
 // Whether everything is selected, the rows out of sight included.
 let all = false;
 
-const post = (route, body) => fetch(`${location.pathname}/${route}`, { method: "POST", body: JSON.stringify(body) });
+const post = (route, body) => fetch(`/${route}`, { method: "POST", body: JSON.stringify(body) });
 const act = (action, more) => post("do", { action, ...more });
 const end = () => first + history + height;
 
@@ -367,6 +367,16 @@ document.addEventListener("paste", (event) => {
 	event.preventDefault();
 	const text = event.clipboardData.getData("text/plain");
 	if (text) typed(["p", text]);
+});
+
+document.addEventListener("dragover", (event) => event.preventDefault());
+document.addEventListener("drop", (event) => {
+	event.preventDefault();
+	const data = event.dataTransfer;
+	// The host hears of files, with the paths a page never gets.
+	const text = data.files.length ? "" : data.getData("text/plain") || data.getData("URL");
+	if (text) typed(["p", text]);
+	else settle();
 });
 
 // The keys come back to where they are typed.

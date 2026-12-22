@@ -1,8 +1,8 @@
 //! The Process Manager and the load card of the active page.
-use super::{Host, Id, Result, chrome, page, words::say};
-use lilo_core::handler::tabs::format_id;
+use super::{Host, Id, Result, Value, chrome, page, words::say};
+use lilo_core::handler::{processes, tabs::format_id};
 use std::fmt::Write as _;
-use stitch_sdk::json;
+use stitch_sdk::{Navigate, json};
 
 /// `pageMetricsLoaded`: `times` in milliseconds since `start`, without those that did not happen in this navigation.
 fn metrics(tab: Id, start: u64, times: &[(&str, u64)]) -> String {
@@ -39,14 +39,50 @@ impl Host {
             }
         };
         if !message.is_empty() {
-            let mut out = Vec::from(*br#"{"event":"processManagerActionCompleted","action":"#);
-            json::string(&mut out, action);
-            out.extend_from_slice(br#","message":"#);
-            json::string(&mut out, &say(message));
-            out.extend_from_slice(format!(r#","level":"{level}"}}"#).as_bytes());
-            chrome::send(self.id, &out);
+            self.process_done(action, &say(message), level);
         }
         self.list_processes()
+    }
+
+    fn process_done(&self, action: &str, message: &str, level: &str) {
+        let mut out = Vec::from(*br#"{"event":"processManagerActionCompleted","action":"#);
+        json::string(&mut out, action);
+        out.extend_from_slice(br#","message":"#);
+        json::string(&mut out, message);
+        out.extend_from_slice(format!(r#","level":"{level}"}}"#).as_bytes());
+        chrome::send(self.id, &out);
+    }
+
+    /// Ends a process of the list. Its tabs show the error page, which loads them again.
+    pub(super) fn end_process(&self, payload: &Value<'_>) -> Result<()> {
+        let id = payload.get("processId").and_then(Value::as_str);
+        let id = id.unwrap_or_default();
+        let pages = processes::pages(id);
+        let end = || {
+            for &(tab, view) in &pages {
+                view.terminate()?;
+                // A page of Lilo's own has no error page.
+                if page::view(tab).is_none() {
+                    view.navigate(Navigate::Reload)?;
+                }
+            }
+            stitch_sdk::Result::Ok(())
+        };
+        let pid = id.trim_start_matches("webContent-");
+        let (message, level) = if !payload.get("confirmed").is_some_and(Value::truthy) {
+            (say("Termination was not confirmed"), "error")
+        } else if pages.is_empty() {
+            (say("Process no longer exists"), "error")
+        } else if let Err(error) = end() {
+            let message = say("Unable to terminate PID %@: %@").replacen("%@", pid, 1);
+            (message.replacen("%@", &error.to_string(), 1), "error")
+        } else {
+            let message = say("Termination requested for PID %@");
+            (message.replace("%@", pid), "info")
+        };
+        self.process_done("terminateProcess", &message, level);
+        // The pages hear of it on their own.
+        self.soon(|host| host.list_processes().unwrap_or_else(Self::alert))
     }
 
     pub(super) fn page_metrics(&self) -> Result<()> {

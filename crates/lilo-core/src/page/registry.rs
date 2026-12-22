@@ -2,7 +2,7 @@ use super::Hosted;
 use crate::handler::now_ms;
 use lilo_store::tabs::{Field, Id};
 use std::{cell::RefCell, collections::HashMap};
-use stitch_sdk::{Navigate, PageState, ViewHandle};
+use stitch_sdk::{Navigate, PageState, ViewHandle, ViewState};
 
 type Waiting = Vec<(Id, Box<dyn FnOnce(Option<u32>)>)>;
 
@@ -20,6 +20,8 @@ pub(crate) struct Live {
     left_at: i64,
     /// A page of the app's own, which no site, history or extension knows of.
     pub own: bool,
+    /// What Stitch was last told of it, which it applies whole.
+    state: ViewState,
 }
 
 // The last delivered state can still describe the previous document immediately
@@ -64,10 +66,27 @@ pub fn attach(tab: Id, owned: Hosted) -> ViewHandle {
         view: owned.handle(),
         before_load: None,
         left_at: now_ms(),
-        own: owned.own,
+        own: owned.own.is_some(),
+        state: owned.state,
     };
     PAGES.with_borrow_mut(|pages| pages.insert(tab, (owned, page)));
     page.view
+}
+
+/// Changes what Stitch knows of a tab's page, and tells it when that is more than its place among the tabs, which
+/// `extensions::place` tells.
+pub fn tell(tab: Id, change: impl FnOnce(&mut ViewState)) -> stitch_sdk::Result<()> {
+    let told = PAGES.with_borrow_mut(|pages| {
+        let (_, page) = pages.get_mut(&tab)?;
+        let before = page.state;
+        change(&mut page.state);
+        let placed = ViewState {
+            tab: page.state.tab,
+            ..before
+        };
+        (page.state != placed).then_some((page.view, page.state))
+    });
+    told.map_or(Ok(()), |(view, state)| view.set_state(state))
 }
 
 /// Keep the request on disk without the previous document's title until commit.

@@ -41,7 +41,7 @@ use std::{
 use stitch_sdk::{
     AppResponse,
     window::{
-        Clipboard, Dialog, FileDialogOptions, MenuItem, Notifications, Rect, Shell, WindowApp,
+        Clipboard, Dialog, FileDialogOptions, MenuItem, Notifications, Quit, Rect, Shell, WindowApp,
     },
 };
 
@@ -117,15 +117,11 @@ fn confirm_paste(session: &Arc<Session>, text: String) {
     });
 }
 
-/// Answers a terminal's page, on a thread of its own.
+/// Answers what a terminal's page asks for beside its frames.
 pub(super) fn answer(session: &Arc<Session>, route: &str, ask: &Value<'_>) -> AppResponse {
-    const JSON: &str = "application/json";
     match route {
         "" => response("text/html; charset=utf-8", session.page()),
-        "frame" => session
-            .frame(ask)
-            .map_or_else(|| empty(204), |frame| response(JSON, frame)),
-        "rows" => response(JSON, session.rows(ask)),
+        "rows" => response("application/json", session.rows(ask)),
         "input" => {
             session.input(ask);
             empty(204)
@@ -142,6 +138,21 @@ pub(super) fn answer(session: &Arc<Session>, route: &str, ask: &Value<'_>) -> Ap
         }
         _ => empty(404),
     }
+}
+
+/// The paths of `files` as one types them in a shell.
+pub(super) fn typed(files: &[PathBuf]) -> String {
+    let mut out = String::new();
+    for file in files {
+        for c in file.to_string_lossy().chars() {
+            if !c.is_alphanumeric() && !"/._-+~@%:,=".contains(c) {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out.push(' ');
+    }
+    out
 }
 
 /// What the page of a repository's changes asks of its window.
@@ -415,8 +426,12 @@ impl App {
         }
     }
 
-    /// Whether Lilo may quit: the user is asked when commands or downloads still run.
-    pub fn may_quit(&self) -> bool {
+    /// Whether Lilo may quit: the user is asked when commands or downloads still run, never at a logout or a shutdown,
+    /// which the question would hold.
+    pub fn may_quit(&self, by: Quit) -> bool {
+        if by == Quit::System {
+            return true;
+        }
         let sessions = self.terminals.sessions().into_iter();
         let commands: Vec<_> = sessions.filter_map(|session| session.running()).collect();
         let profiles = self.profiles.opened().into_iter();
@@ -428,7 +443,7 @@ impl App {
     }
 
     /// The open profile with the open tab `id`.
-    fn profile_of(&self, id: Id) -> Option<Rc<Profile>> {
+    pub(super) fn profile_of(&self, id: Id) -> Option<Rc<Profile>> {
         let mut opened = self.profiles.opened().into_iter();
         opened.find(|p| {
             p.core
@@ -696,7 +711,6 @@ impl App {
             ended = true;
             self.terminals.running.borrow_mut().remove(&id);
             self.terminal_done(id);
-            self.profiles.pages.forget(id);
             let _ = Notifications::withdraw(&notification(id));
             let exited = session.screen().status.state == State::Exited;
             for profile in self.profiles.opened() {
@@ -853,7 +867,7 @@ impl Host {
         let view = self
             .app
             .profiles
-            .own_page(id, served, self.view_context(None)?.1)?;
+            .own_page(served, self.view_context(None)?.1)?;
         Ok(Some(page::attach(id, view)))
     }
 
@@ -1265,13 +1279,7 @@ impl Host {
                         let items = Clipboard::read(true)?;
                         let plain = items.iter().find(|(kind, ..)| kind == "text/plain");
                         let pasted = plain.map(|(_, bytes, _)| String::from_utf8_lossy(bytes));
-                        let pasted = pasted.unwrap_or_default();
-                        let risky = session.screen().terminal.risky_paste(&pasted);
-                        if risky {
-                            confirm_paste(session, pasted.into_owned());
-                        } else {
-                            session.paste(&pasted);
-                        }
+                        session.insert(&pasted.unwrap_or_default());
                     }
                     Some("selectAll") => session.ask(r#"{"all":true}"#.into()),
                     // The shell clears its own screen, and draws its prompt again.

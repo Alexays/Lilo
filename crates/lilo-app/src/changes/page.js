@@ -20,7 +20,7 @@ function make(tag, name, ...children) {
 	element.append(...children);
 	return element;
 }
-const post = (route, body) => fetch(`${location.pathname}/${route}`, { method: "POST", body: JSON.stringify(body) });
+const post = (route, body) => fetch(`/${route}`, { method: "POST", body: JSON.stringify(body) });
 const escape = (text) => text.replace(/[&<]/g, (c) => (c === "&" ? "&amp;" : "&lt;"));
 
 const first = document.getElementById("mode").dataset.first;
@@ -158,7 +158,7 @@ function table(lines) {
 function image(file, old) {
 	const picture = make("img");
 	picture.alt = file.path;
-	picture.src = `${location.pathname}/image?path=${encodeURIComponent(old ? file.from || file.path : file.path)}&at=${Date.now()}${old ? "&old=1" : ""}`;
+	picture.src = `/image?path=${encodeURIComponent(old ? file.from || file.path : file.path)}&at=${Date.now()}${old ? "&old=1" : ""}`;
 	const figure = make("figure", "", say(old ? "Before" : "After"), picture);
 	picture.onerror = () => picture.replaceWith(make("p", "", say("Cannot be shown")));
 	return figure;

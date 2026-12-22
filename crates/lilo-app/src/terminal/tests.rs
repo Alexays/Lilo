@@ -1,6 +1,11 @@
 use super::*;
 use lilo_store::settings::Settings;
-use std::{collections::BTreeMap, process::Command, time::Instant};
+use std::{
+    collections::BTreeMap,
+    process::Command,
+    sync::mpsc::{Receiver, channel},
+    time::Instant,
+};
 
 /// A session that runs a script of its own, in a folder of its own.
 fn run(name: &str, script: &str, snapshot: Option<Vec<u8>>) -> (Arc<Session>, PathBuf) {
@@ -15,8 +20,28 @@ fn run(name: &str, script: &str, snapshot: Option<Vec<u8>>) -> (Arc<Session>, Pa
         snapshot,
         ..Launch::default()
     };
-    let session = Session::run(1, command, "sh".into(), launch, settings).unwrap();
+    let session = Session::run(1, command, launch, settings).unwrap();
     (session, dir)
+}
+
+/// Hears the answer to a request for a frame.
+fn asks(session: &Arc<Session>, ask: &str) -> Receiver<Option<String>> {
+    let (answer, answers) = channel();
+    session.frame(&json::parse(ask).unwrap(), move |frame| {
+        let _ = answer.send(frame);
+    });
+    answers
+}
+
+/// The next frame. No main loop runs the timer of a drawing on hold here.
+fn drawn(session: &Arc<Session>, ask: &str) -> String {
+    let answers = asks(session, ask);
+    loop {
+        match answers.recv_timeout(Duration::from_millis(5)) {
+            Ok(frame) => return frame.unwrap(),
+            Err(_) => session.draw(),
+        }
+    }
 }
 
 /// What the page keeps of the frames it gets.
@@ -60,10 +85,8 @@ impl Mirror {
         self.frames += 1;
     }
 
-    fn next(&mut self, session: &Session, size: &str) {
-        let ask = self.ask(size);
-        let frame = session.frame(&json::parse(&ask).unwrap()).unwrap();
-        self.take(&frame);
+    fn next(&mut self, session: &Arc<Session>, size: &str) {
+        self.take(&drawn(session, &self.ask(size)));
     }
 
     fn screen(&self) -> Vec<&str> {
@@ -78,7 +101,7 @@ impl Mirror {
     }
 
     /// Follows the frames until a row starts with `wanted`.
-    fn until(&mut self, session: &Session, wanted: &str) {
+    fn until(&mut self, session: &Arc<Session>, wanted: &str) {
         let late = Instant::now() + Duration::from_secs(20);
         while !self.screen().iter().any(|row| row.starts_with(wanted)) {
             assert!(Instant::now() < late, "{:?}", self.screen());
@@ -109,8 +132,7 @@ fn a_page_gets_the_rows_that_changed_and_types_back() {
     page.until(&session, "got h\u{e9}");
     // Nothing is sent twice.
     session.stir(false);
-    let ask = page.ask("");
-    let frame = session.frame(&json::parse(&ask).unwrap()).unwrap();
+    let frame = drawn(&session, &page.ask(""));
     assert!(
         frame.contains(r#""lines":[]"#) && !frame.contains("style"),
         "{frame}"
@@ -134,20 +156,32 @@ fn a_later_request_takes_the_place_of_one_that_waits() {
     let (session, dir) = run("waits", "sleep 60", None);
     let mut page = Mirror::default();
     page.next(&session, "");
-    let ask = page.ask("");
-    let waiting = Arc::clone(&session);
-    let first = thread::spawn(move || waiting.frame(&json::parse(&ask).unwrap()));
+    let first = asks(&session, &page.ask(""));
+    assert!(first.try_recv().is_err(), "nothing to draw");
     // The page resized: its request asks for another size, and is answered at once.
-    thread::sleep(Duration::from_millis(50));
     page.next(&session, r#","cols":30,"rows":4,"width":300,"height":80"#);
     assert_eq!(page.screen().len(), 4);
-    assert_eq!(first.join().unwrap(), None);
-    let ask = page.ask("");
-    let waiting = Arc::clone(&session);
-    let last = thread::spawn(move || waiting.frame(&json::parse(&ask).unwrap()));
-    thread::sleep(Duration::from_millis(50));
+    assert_eq!(first.recv().unwrap(), None);
+    let last = asks(&session, &page.ask(""));
     session.leave();
-    assert_eq!(last.join().unwrap(), None);
+    assert_eq!(last.recv().unwrap(), None);
+    session.end();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_program_that_holds_the_screen_shows_it_whole() {
+    let script = "stty -echo; printf 'ready'; read a; printf '\\033[?2026hhalf'; sleep 0.05; \
+        printf 'whole\\033[?2026l'; sleep 60";
+    let (session, dir) = run("holds", script, None);
+    let mut page = Mirror::default();
+    page.next(&session, "");
+    page.until(&session, "ready");
+    let answers = asks(&session, &page.ask(""));
+    session.write(b"\n".to_vec());
+    let frame = answers.recv_timeout(Duration::from_secs(20));
+    page.take(&frame.unwrap().unwrap());
+    assert_eq!(page.screen()[0], "readyhalfwhole");
     session.end();
     fs::remove_dir_all(dir).unwrap();
 }
@@ -201,8 +235,7 @@ fn a_match_goes_on_where_the_width_cut_its_line() {
     say_to(&session, r#"[["k","Enter","","",0,0,false,false]]"#);
     page.until(&session, "done");
     assert_eq!(session.find(Some(("Needle", false)), false).1, 1);
-    let ask = page.ask("");
-    let frame = session.frame(&json::parse(&ask).unwrap()).unwrap();
+    let frame = drawn(&session, &page.ask(""));
     let row = page.known.iter().find(|(_, row)| *row == "one need");
     let row = *row.unwrap().0;
     let found = format!(r#""asks":[{{"find":[{row},4,{},2]}}]"#, row + 1);
@@ -342,6 +375,8 @@ fn titles_times_and_paths_read_as_one_writes_them() {
         PathBuf::from("/a b\u{e9}")
     );
     assert_eq!(session::decoded("/50%"), PathBuf::from("/50%"));
+    let files = ["/tmp/a b's.txt", "/tmp/\u{e9}-1.txt"].map(PathBuf::from);
+    assert_eq!(typed(&files), "/tmp/a\\ b\\'s.txt /tmp/\u{e9}-1.txt ");
     let items = context_menu(false);
     assert!(matches!(&items[0], MenuItem::Item { enabled: false, .. }));
 }

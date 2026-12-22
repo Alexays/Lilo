@@ -17,6 +17,7 @@ use super::{
     profiles::{Key, Profile, Profiles},
     share,
     shortcuts::Shortcuts,
+    spelling,
     status::Status,
     surfaces, tabs,
     terminal::{self, Terminals},
@@ -30,7 +31,7 @@ use lilo_store::app;
 use std::{rc::Weak, sync::Arc, time::Duration};
 use stitch_sdk::{
     Size,
-    window::{HotKey, Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{HotKey, Quit, Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
@@ -112,6 +113,7 @@ impl App {
         let settings = Arc::clone(&profiles.home.settings);
         profiles.home.launched();
         settings.get("locale", words::speak);
+        spelling::start(&settings);
         let launch = Launch::new(&profiles.home);
         let app = Rc::new(Self {
             _lock: lock,
@@ -194,7 +196,7 @@ impl App {
     }
 
     fn listen(self: &Rc<Self>, runtime: &WindowApp) -> Result<()> {
-        runtime.set_menu_bar(&menus::bar(&self.shortcuts.borrow()))?;
+        self.set_menu_bar(runtime)?;
         let app = Rc::downgrade(self);
         runtime.on_menu_open(move |menu| {
             let front = app.upgrade().and_then(|app| app.front());
@@ -237,9 +239,9 @@ impl App {
             true
         });
         let weak = Rc::downgrade(self);
-        runtime.on_should_terminate(move |_| {
+        runtime.on_should_terminate(move |by| {
             weak.upgrade()
-                .is_none_or(|app| app.closed.get() || app.may_quit())
+                .is_none_or(|app| app.closed.get() || app.may_quit(by))
         });
         let weak = Rc::downgrade(self);
         runtime.on_terminate(move || {
@@ -265,16 +267,25 @@ impl App {
         self.runtime.upgrade()
     }
 
+    /// System Settings names the items by their titles: the shortcuts it gives are known once the bar is set, which then
+    /// goes without the keys they replace.
+    fn set_menu_bar(&self, runtime: &WindowApp) -> Result<()> {
+        let mut shortcuts = self.shortcuts.borrow_mut();
+        runtime.set_menu_bar(&menus::bar(&shortcuts))?;
+        if shortcuts.follow_system(runtime.user_shortcuts()) {
+            runtime.set_menu_bar(&menus::bar(&shortcuts))?;
+        }
+        Ok(())
+    }
+
     /// The menus and the interface's hints follow a change of language or shortcuts.
     pub fn refresh_menus(self: &Rc<Self>) -> Result<()> {
         self.profiles.home.settings.get("locale", words::speak);
-        let mut shortcuts = self.shortcuts.borrow_mut();
-        shortcuts.name();
+        self.shortcuts.borrow_mut().name();
         if let Some(runtime) = self.runtime() {
-            runtime.set_menu_bar(&menus::bar(&shortcuts))?;
+            self.set_menu_bar(&runtime)?;
         }
-        chrome::broadcast(&shortcuts.hints());
-        drop(shortcuts);
+        chrome::broadcast(&self.shortcuts.borrow().hints());
         if let Some(host) = self.conversations.host() {
             host.speak(words::say);
         }
@@ -465,7 +476,7 @@ impl App {
                 self.enter_background(&last);
                 return Ok(());
             }
-            if self.may_quit()
+            if self.may_quit(Quit::User)
                 && let Some(runtime) = self.runtime.upgrade()
             {
                 runtime.stop();

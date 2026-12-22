@@ -51,6 +51,8 @@ impl Host {
         match action {
             "reload" => reload(view)?,
             "reloadWithoutCache" => view.navigate(Navigate::Refetch)?,
+            "showCachedCopy" => view.navigate(Navigate::Cached)?,
+            "loadBypassingContentBlocker" => view.navigate(Navigate::Unfiltered)?,
             "goBack" => view.navigate(Navigate::Go(-1))?,
             "goForward" => view.navigate(Navigate::Go(1))?,
             "stopLoading" => view.navigate(Navigate::Stop)?,

@@ -15,12 +15,12 @@ use lilo_store::tabs::{
     Field, Folder, Id, Kind, Layout, MAX_FOLDER_DEPTH, MAX_PANES, NewNode, Section, Tab, Tabs,
 };
 use stitch_sdk::json::{self, Value};
-use stitch_sdk::{ImportedCookie, SameSite};
+use stitch_sdk::{ImportedCookie, SameSite, window::Secrets};
 
 use super::app::{AppCore, new_props};
 use super::tabs::parse_id;
 use super::{Core, PoisonError, now_ms, number, text};
-use crate::chrome;
+use crate::{agents::sha256, chrome};
 
 const FOLDER_COLOR: &str = "#6d5ae6";
 const SPLIT_COLOR: &str = "#5865f2";
@@ -150,6 +150,55 @@ impl Planter {
     }
 }
 
+/// The value of an encrypted cookie of Chromium: AES-128-CBC under a constant vector, after `v10`. From version 24 of its
+/// store on, the text starts with the digest of the cookie's domain.
+fn opened(row: &Value<'_>, key: &[u8; 16], digested: bool) -> Option<String> {
+    let data = import::unbase64(text(row, "encrypted")?)?;
+    let data = data.strip_prefix(b"v10")?;
+    let mut plain = Secrets::aes128_cbc_decrypt(key, &[b' '; 16], data)?;
+    let digest = sha256::digest(text(row, "domain")?.as_bytes());
+    if digested && plain.starts_with(&digest) {
+        plain.drain(..digest.len());
+    }
+    String::from_utf8(plain).ok()
+}
+
+/// The cookies of a reader's reply that are still good. One that does not open is left out; when none of those encrypted
+/// does, the password is another's. It is asked for only when a cookie needs it.
+fn cookies(
+    reply: &Value<'_>,
+    now: f64,
+    password: impl FnOnce() -> Result<String, String>,
+) -> Result<Vec<ImportedCookie>, String> {
+    let encrypted = |row: &Value<'_>| text(row, "encrypted").is_some_and(|data| !data.is_empty());
+    let rows = list(reply, "cookies");
+    let mut key = None;
+    if rows.iter().any(encrypted) {
+        // The salt and the rounds Chromium has on macOS.
+        key = Some(Secrets::pbkdf2_sha1(&password()?, b"saltysalt", 1003));
+    }
+    let digested = number(reply.get("cookieVersion")).is_some_and(|version| version >= 24);
+    let (mut out, mut asked, mut answered) = (Vec::new(), 0, 0);
+    for row in rows {
+        let Some(mut cookie) = cookie(row, now) else {
+            continue;
+        };
+        if let Some(key) = key.as_ref().filter(|_| encrypted(row)) {
+            asked += 1;
+            let Some(value) = opened(row, key, digested) else {
+                continue;
+            };
+            answered += 1;
+            cookie.value = value.into();
+        }
+        out.push(cookie);
+    }
+    if asked > 0 && answered == 0 {
+        return Err("other".into());
+    }
+    Ok(out)
+}
+
 fn cookie(row: &Value<'_>, now: f64) -> Option<ImportedCookie> {
     let expiry = row.get("expires").and_then(Value::as_f64);
     if expiry.is_some_and(|at| at < now) {
@@ -200,7 +249,8 @@ impl AppCore {
 
 impl Core {
     /// Reads `kind` of another browser's profile into this one, bookmarks and tabs into `space`, and returns how many
-    /// it took. `others` names the folder of the bookmarks outside the bar. An error is the cause the summary shows.
+    /// it took. `others` names the folder of the bookmarks outside the bar, `password` answers the one a Chromium
+    /// encrypts its cookies with. An error is the cause the summary shows.
     pub fn bring(
         &self,
         home: &Path,
@@ -208,6 +258,7 @@ impl Core {
         kind: &str,
         space: Id,
         others: &str,
+        password: impl FnOnce() -> Result<String, String>,
     ) -> Result<usize, String> {
         let string = |text: &str| Value::String(text.to_owned().into());
         let path = |path: &Path| string(&path.to_string_lossy());
@@ -242,7 +293,7 @@ impl Core {
                 self.plant(&reply, space, others).map_err(failed)
             }
             "history" => self.bring_history(&reply).map_err(failed),
-            _ => self.bring_cookies(&reply),
+            _ => self.bring_cookies(&reply, password),
         }
     }
 
@@ -412,10 +463,12 @@ impl Core {
         Ok(pages.len())
     }
 
-    fn bring_cookies(&self, reply: &Value<'_>) -> Result<usize, String> {
-        let now = now_ms() as f64 / 1000.0;
-        let rows = list(reply, "cookies").iter();
-        let cookies: Vec<_> = rows.filter_map(|row| cookie(row, now)).collect();
+    fn bring_cookies(
+        &self,
+        reply: &Value<'_>,
+        password: impl FnOnce() -> Result<String, String>,
+    ) -> Result<usize, String> {
+        let cookies = cookies(reply, now_ms() as f64 / 1000.0, password)?;
         let taken = cookies.len();
         let profile = self.profile(None).ok_or("other")?;
         profile
@@ -469,7 +522,9 @@ mod tests {
             };
             let others = "Other Bookmarks (Browser)";
             self.core
-                .bring(&self.home, (&source, &profile), kind, 1, others)
+                .bring(&self.home, (&source, &profile), kind, 1, others, || {
+                    panic!("{kind} need no password")
+                })
         }
 
         /// `section depth name` of each node of the space, a closed tab after a `-`.
@@ -641,6 +696,73 @@ mod tests {
             read(r#"{"domain":"a.example","name":"n","expires":999}"#),
             None
         );
+    }
+
+    /// Values made with OpenSSL under the password `correct horse`.
+    #[test]
+    fn a_chromium_cookie_opens_with_the_browsers_password_alone() {
+        const DIGESTED: &str = "763130e3ca20d485dc9362afb7f2bc194f6b4458513d7274a3d11910dfaa0b11f0f98de191461217af02631b6c11deb8e2a5c0";
+        const PLAIN: &str = "763130cd7a9234a59837efd7de72dfc84b7ecf";
+        const FOREIGN: &str = "763130ffb4a00f790fdd15d6e01cb5c8af7cb2";
+        let fixture = Fixture::new("cookies");
+        let read = |name: &str, rows: &[(&str, &str, &str)], password: Result<&str, &str>| {
+            let dir = fixture.home.join(name);
+            std::fs::create_dir_all(dir.join("Network")).unwrap();
+            let db = Db::open(&dir.join("Network/Cookies"), true).unwrap();
+            db.exec(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('version', '24');
+                 CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT,
+                   expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER, creation_utc INTEGER);",
+            )
+            .unwrap();
+            for (domain, value, encrypted) in rows {
+                db.exec(&format!(
+                    "INSERT INTO cookies VALUES ('{domain}', 'sid', '{value}', x'{encrypted}', '/', 0, 1, 1, 0, 0);"
+                ))
+                .unwrap();
+            }
+            drop(db);
+            let string = |text: String| Value::String(text.into());
+            let payload = Value::Object(vec![
+                ("dir".into(), string(dir.to_string_lossy().into_owned())),
+                ("kinds".into(), Value::Array(vec![string("cookies".into())])),
+            ]);
+            let mut reply = Vec::new();
+            import::run("chromium", &payload, &mut reply).unwrap();
+            let asked = std::cell::Cell::new(false);
+            let password = || {
+                asked.set(true);
+                password.map(str::to_owned).map_err(str::to_owned)
+            };
+            let found = cookies(&json::parse(&reply).unwrap(), 1000.0, password);
+            let values = found.map(|found| {
+                let values = found.iter().map(|cookie| cookie.value.to_string());
+                values.collect::<Vec<_>>()
+            });
+            (values, asked.get())
+        };
+        let mixed = [
+            (".a.example", "", DIGESTED),
+            ("b.example", "", PLAIN),
+            ("c.example", "", FOREIGN),
+            ("d.example", "own", ""),
+            ("e.example", "", ""),
+        ];
+        let values = ["signed in", "signed in", "own", ""].map(str::to_owned);
+        assert_eq!(
+            read("mixed", &mixed, Ok("correct horse")),
+            (Ok(values.to_vec()), true)
+        );
+        assert_eq!(
+            read("wrong", &mixed[..2], Ok("battery")),
+            (Err("other".into()), true)
+        );
+        assert_eq!(
+            read("refused", &mixed, Err("keychain")),
+            (Err("keychain".into()), true)
+        );
+        let open = (Ok(vec!["own".into(), String::new()]), false);
+        assert_eq!(read("open", &mixed[3..], Err("unasked")), open);
     }
 
     #[test]

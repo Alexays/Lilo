@@ -35,6 +35,11 @@ impl App {
         drop(closed);
     }
 
+    pub(crate) fn devtools_views(&self) -> Vec<ViewHandle> {
+        let open = self.devtools.borrow();
+        open.iter().map(|tools| tools.view.handle()).collect()
+    }
+
     /// Closes those of pages that are gone.
     pub(crate) fn settle_devtools(&self) {
         self.close_devtools(|tools| tools.page.state().is_err());
@@ -44,7 +49,12 @@ impl App {
 /// The file of the front end at `path`, which holds a query.
 fn file(root: &Path, request: &AppRequest) -> AppResponse {
     let path = request.path.split('?').next().unwrap_or_default();
-    let path = Path::new(path.trim_start_matches('/'));
+    // Stitch opens an application at its index alone.
+    let path = match path.trim_start_matches('/') {
+        "index.html" => "devtools_app.html",
+        path => path,
+    };
+    let path = Path::new(path);
     let inside = path
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
@@ -75,7 +85,7 @@ fn address(origin: &str, served: &str) -> Option<String> {
     let socket = served
         .split(['?', '&'])
         .find(|part| part.starts_with("ws="))?;
-    Some(format!("{origin}/devtools_app.html?{socket}"))
+    Some(format!("{origin}/index.html?{socket}"))
 }
 
 impl Host {
@@ -99,7 +109,7 @@ impl Host {
         let root = root
             .canonicalize()
             .map_err(|_| "make devtools-frontend has not run")?;
-        let session = self.app.profiles.tool()?;
+        let session = self.app.profiles.tool(false)?;
         let origin = session
             .handle()
             .serve_app(move |request| file(&root, &request))?;
@@ -168,6 +178,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("lilo-devtools-{}", std::process::id()));
         std::fs::create_dir_all(root.join("files/panels")).unwrap();
         std::fs::write(root.join("files/panels/a.js"), "1").unwrap();
+        std::fs::write(root.join("files/devtools_app.html"), "3").unwrap();
         std::fs::write(root.join("secret"), "2").unwrap();
         let get = |path: &str| {
             let request = AppRequest {
@@ -181,6 +192,7 @@ mod tests {
             (answer.status, answer.body)
         };
         assert_eq!(get("/panels/a.js?v=1"), (200, b"1".to_vec()));
+        assert_eq!(get("/index.html?ws=1"), (200, b"3".to_vec()));
         for path in ["/../secret", "/panels/../../secret", "/none.js", "/"] {
             assert_eq!(get(path).0, 404, "{path}");
         }
@@ -192,7 +204,7 @@ mod tests {
         let served = "devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:9/page/ab&x=1";
         assert_eq!(
             address("https://tools.example", served).unwrap(),
-            "https://tools.example/devtools_app.html?ws=127.0.0.1:9/page/ab"
+            "https://tools.example/index.html?ws=127.0.0.1:9/page/ab"
         );
         assert_eq!(
             address("https://tools.example", "devtools://devtools/"),

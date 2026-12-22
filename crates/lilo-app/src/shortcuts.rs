@@ -6,7 +6,7 @@ use lilo_store::settings::Settings;
 use std::{collections::BTreeMap, io::Write as _, rc::Rc, sync::Arc};
 use stitch_sdk::{
     json,
-    window::{ALT, CONTROL, KeyEvent, META, MenuItem, SHIFT, Shortcut},
+    window::{ALT, CONTROL, KeyEvent, META, MenuAction, MenuItem, SHIFT, Shortcut},
 };
 
 const SETTING: &str = "keyboardShortcuts";
@@ -106,6 +106,8 @@ pub(super) struct Action {
     pub menu: String,
     pub title: String,
     pub defaults: Vec<String>,
+    /// What its menu item does.
+    pub does: MenuAction,
 }
 
 #[derive(Debug)]
@@ -115,6 +117,8 @@ pub(super) struct Shortcuts {
     actions: Vec<Action>,
     /// What the user changed. An empty list leaves the action without keys.
     custom: BTreeMap<String, Vec<String>>,
+    /// What System Settings gives an action, or takes from it, whatever Lilo's own settings say.
+    system: BTreeMap<String, Vec<String>>,
     /// The keys of extensions, as hidden items of the menu bar.
     pub extensions: Vec<MenuItem>,
 }
@@ -142,6 +146,7 @@ impl Shortcuts {
             settings,
             actions: Vec::new(),
             custom: custom.unwrap_or_default(),
+            system: BTreeMap::new(),
             extensions: Vec::new(),
         };
         this.name();
@@ -164,9 +169,22 @@ impl Shortcuts {
     }
 
     pub fn keys(&self, id: &str) -> &[String] {
-        self.custom
+        self.system
             .get(id)
+            .or_else(|| self.custom.get(id))
             .map_or_else(|| self.defaults(id), Vec::as_slice)
+    }
+
+    /// Takes the shortcuts System Settings gives the items of the menu bar: whether they changed.
+    pub fn follow_system(&mut self, given: Vec<(MenuAction, Option<Shortcut>)>) -> bool {
+        let mut system = BTreeMap::new();
+        for (item, shortcut) in given {
+            if let Some(action) = self.actions.iter().find(|action| action.does == item) {
+                let keys = shortcut.as_ref().and_then(combo).into_iter().collect();
+                system.insert(action.id.clone(), keys);
+            }
+        }
+        std::mem::replace(&mut self.system, system) != self.system
     }
 
     pub fn owner(&self, combo: &str) -> Option<&Action> {
@@ -181,7 +199,10 @@ impl Shortcuts {
         }
         let next = combos.unwrap_or_else(|| self.defaults(id).to_vec());
         for combo in &next {
-            let owner = self.owner(combo).filter(|owner| owner.id != id);
+            // What System Settings gives stays.
+            let owner = self
+                .owner(combo)
+                .filter(|owner| owner.id != id && !self.system.contains_key(&owner.id));
             if let Some(owner) = owner.map(|owner| owner.id.clone()) {
                 let mut left = self.keys(&owner).to_vec();
                 left.retain(|key| key != combo);
@@ -467,6 +488,7 @@ pub(super) mod tests {
                 }
             }
         }
+        lilo_store::drain();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -490,6 +512,7 @@ pub(super) mod tests {
             .settings
             .get(SETTING, |stored| assert_eq!(stored, None));
         json::parse(std::str::from_utf8(&shortcuts.listed()).unwrap()).unwrap();
+        lilo_store::drain();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -516,6 +539,44 @@ pub(super) mod tests {
         assert_eq!(recorded("1", CONTROL | ALT), ["⌃⌥1"]);
         assert_eq!(recorded("Escape", 0), ["⌃⌥1"], "cancelled");
         assert!(recorded("Backspace", 0).is_empty());
+        lilo_store::drain();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_shortcuts_of_system_settings_win_and_count_as_conflicts() {
+        let (dir, mut shortcuts) = open("shortcut-system");
+        let press = |key: &str, modifiers| Shortcut {
+            key: key.into(),
+            modifiers,
+            page_first: false,
+        };
+        let command = |command: &str| MenuAction::Command(command.into());
+        let given = || {
+            vec![
+                (MenuAction::Zoom, Some(press("F6", CONTROL))),
+                // An item hidden with other keys of the same action comes too.
+                (command("nextTab"), Some(press("ArrowDown", META | ALT))),
+                (command("nextTab"), Some(press("ArrowDown", META | ALT))),
+                (command("newWindow"), None),
+                (MenuAction::About, Some(press("i", META))),
+            ]
+        };
+        assert!(shortcuts.follow_system(given()));
+        assert!(!shortcuts.follow_system(given()), "nothing new");
+        assert_eq!(shortcuts.keys("window.zoom"), ["⌃f6"]);
+        assert_eq!(shortcuts.keys("tab.next"), ["⌥⌘down"]);
+        assert!(shortcuts.keys("window.new").is_empty());
+        let conflict = shortcuts.record("tab.pin", &press("F6", CONTROL)).unwrap();
+        let conflict = String::from_utf8(conflict).unwrap();
+        assert!(conflict.ends_with(r#""keys":"⌃F6","owner":"Zoom"}"#));
+        // Taken all the same, the keys stay with the item the system gives them to.
+        shortcuts.set("tab.pin", Some(vec!["⌃f6".into()]));
+        assert_eq!(shortcuts.keys("window.zoom"), ["⌃f6"]);
+        assert!(shortcuts.follow_system(Vec::new()));
+        assert_eq!(shortcuts.keys("window.new"), ["⌘n"]);
+        assert!(shortcuts.keys("window.zoom").is_empty());
+        lilo_store::drain();
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -3,7 +3,7 @@
 use super::super::words::say;
 use super::{
     super::changes::git,
-    frame::{Search, Sent},
+    frame::{Search, Sent, Waiting},
     theme::{Look, home},
 };
 use lilo_store::{settings::Settings, tabs::Id};
@@ -111,22 +111,22 @@ pub struct Screen {
     hears_focus: bool,
 }
 
-/// What wakes the page's request.
+/// What there is to draw, and the page's request for it.
 #[derive(Default)]
 pub struct News {
     /// Grows with every change there is to draw.
     pub seq: u64,
-    /// Grows with every request: the one before gives up.
-    pub asked: u64,
     /// Whether the last output was cut by the size of a read.
     pub full: bool,
+    pub waiting: Option<Waiting>,
+    /// When a timer draws next.
+    pub due: Option<Instant>,
 }
 
 pub struct Session {
     pub id: Id,
     settings: Arc<Settings>,
     pty: Arc<Pty>,
-    shell: String,
     /// What it is called to who cannot see it.
     name: String,
     input: Sender<Vec<u8>>,
@@ -205,13 +205,6 @@ impl Session {
     pub fn start(id: Id, launch: Launch, settings: Arc<Settings>) -> io::Result<Arc<Self>> {
         let mut command = login_shell(&launch.user.shell);
         command.env("HOME", &launch.user.home);
-        let shell = launch
-            .user
-            .shell
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
         for (key, value) in [
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
@@ -223,7 +216,7 @@ impl Session {
         if std::env::var_os("LANG").is_none() {
             command.env("LANG", lang());
         }
-        let zsh = shell == "zsh";
+        let zsh = launch.user.shell.ends_with("zsh");
         if zsh {
             let own = launch.integration.join("zsh");
             if own.is_dir() {
@@ -242,7 +235,7 @@ impl Session {
             }
         }
         let first = launch.command.clone().filter(|_| !zsh);
-        let session = Self::run(id, command, shell, launch, settings)?;
+        let session = Self::run(id, command, launch, settings)?;
         if let Some(first) = first {
             session.write(format!("{first}\r").into_bytes());
         }
@@ -253,7 +246,6 @@ impl Session {
     pub fn run(
         id: Id,
         mut command: std::process::Command,
-        shell: String,
         launch: Launch,
         settings: Arc<Settings>,
     ) -> io::Result<Arc<Self>> {
@@ -303,7 +295,6 @@ impl Session {
             id,
             settings,
             pty: Arc::clone(&pty),
-            shell,
             name: say("Terminal"),
             input,
             screen: Mutex::new(screen),
@@ -355,12 +346,16 @@ impl Session {
     }
 
     /// The page's next frame has something to draw.
-    pub fn stir(&self, full: bool) {
+    pub fn stir(self: &Arc<Self>, full: bool) {
         let mut news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
         news.seq += 1;
         news.full = full;
+        let waits = news.waiting.is_some();
         drop(news);
         self.stirred.notify_all();
+        if waits {
+            self.draw();
+        }
     }
 
     fn print(self: &Arc<Self>, bytes: &[u8]) {
@@ -390,7 +385,8 @@ impl Session {
         let pastes = screen.terminal.mode(2004);
         let unread = screen.status.unread || !screen.shown;
         screen.printed_at = Instant::now();
-        let printing = screen.status.state == State::Busy;
+        // Without its shell's help, a command that starts in silence is seen once the output stops.
+        let printing = screen.status.state == State::Busy || !screen.tells_prompts;
         let now = (pastes, unread, printing);
         let status = &mut screen.status;
         if now != (status.pastes, status.unread, status.printing) {
@@ -433,7 +429,7 @@ impl Session {
         if !tells_folder && program.cwd.is_some() {
             status.folder = program.cwd;
         }
-        if program.name == self.shell || program.name == "login" {
+        if program.shell {
             status.state = State::Idle;
         } else if status.state != State::Busy {
             status.state = State::Busy;
@@ -514,9 +510,13 @@ impl Session {
             return Some(left);
         }
         screen.status.printing = false;
-        // An agent between two edits is quiet too.
-        let count = screen.shown && screen.status.state == State::Busy;
+        let (shown, looks) = (screen.shown, !screen.tells_prompts);
         drop(screen);
+        if looks {
+            self.look();
+        }
+        // An agent between two edits is quiet too.
+        let count = shown && self.screen().status.state == State::Busy;
         if count {
             self.count();
         }
@@ -539,7 +539,17 @@ impl Session {
         self.write(bytes);
     }
 
-    pub fn resize(&self, size: PtySize) {
+    /// Pastes, after a question when it would run commands by itself.
+    pub fn insert(self: &Arc<Self>, text: &str) {
+        let risky = self.screen().terminal.risky_paste(text);
+        if risky {
+            super::confirm_paste(self, text.to_owned());
+        } else {
+            self.paste(text);
+        }
+    }
+
+    pub fn resize(self: &Arc<Self>, size: PtySize) {
         let mut screen = self.screen();
         if screen.size == size {
             return;
@@ -554,7 +564,7 @@ impl Session {
     }
 
     /// Takes the look the settings give, in the colors the system wants and on the space's.
-    pub fn restyle(&self, dark: bool, tint: Option<Rgb>) {
+    pub fn restyle(self: &Arc<Self>, dark: bool, tint: Option<Rgb>) {
         let look = Look::read(&self.settings, &home(), dark, tint);
         let mut screen = self.screen();
         if screen.look == look {
@@ -571,17 +581,19 @@ impl Session {
     }
 
     /// Sends an event to the page, kept until one is there.
-    pub fn ask(&self, event: String) {
+    pub fn ask(self: &Arc<Self>, event: String) {
         self.screen().asks.push(event);
         self.stir(false);
     }
 
-    /// Lets go of the page's request: the page is gone.
+    /// Lets go of the page's request: the page is gone, or asks again.
     pub fn leave(&self) {
         let mut news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
-        news.asked += 1;
+        let waiting = news.waiting.take();
         drop(news);
-        self.stirred.notify_all();
+        if let Some(waiting) = waiting {
+            (waiting.answer)(None);
+        }
     }
 
     /// The command that runs, by its line or its program; None at the shell's prompt.
@@ -592,7 +604,7 @@ impl Session {
         }
         // The system knows of what no shell tells: a nested one, or one without its integration.
         let program = self.pty.foreground();
-        let program = program.filter(|p| p.name != self.shell && p.name != "login");
+        let program = program.filter(|program| !program.shell);
         let command = Some(status.command).filter(|c| status.state == State::Busy && !c.is_empty());
         program.map(|program| command.unwrap_or(program.name))
     }

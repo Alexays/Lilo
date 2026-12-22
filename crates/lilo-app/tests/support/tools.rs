@@ -127,9 +127,9 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
 /// What the interface hears of the shown page's tools.
 pub fn check_events(b: &Browser, app: &WindowApp) -> Result<()> {
     let context = Context::new()?;
-    let mut observer = probe::attach(&context)?;
+    let mut observer = probe::watch(&context)?;
     let mut hears = |name: &str, holds: &dyn Fn(&Value<'_>) -> bool| {
-        probe::wait(app, &mut observer, name, holds);
+        probe::wait(app, &mut observer.page, name, holds);
     };
     let tab = format_id(b.active().unwrap());
     let run = |action: &str, payload: &str| b.command(action, &json::parse(payload)?);
@@ -137,7 +137,7 @@ pub fn check_events(b: &Browser, app: &WindowApp) -> Result<()> {
     hears("tabPreviewReady", &|msg| {
         let text = |key| msg.get(key).and_then(Value::as_str);
         let image = text("image").unwrap_or_default();
-        text("tabId") == Some(&*tab) && image.starts_with("data:image/png;base64,iVBOR")
+        text("tabId") == Some(&*tab) && image.starts_with("data:image/jpeg;base64,/9j/")
     });
     run("setWallpaperColorWatch", r#"{"enabled":true}"#)?;
     hears("wallpaperColorChanged", &|msg| msg.get("color").is_some());

@@ -45,6 +45,18 @@ pub fn click_and_type(b: &Browser, app: &WindowApp, view: ViewHandle, x: f64) ->
     Ok(frame(view))
 }
 
+/// What a page shows, for a check that fails.
+pub fn told(view: ViewHandle) -> String {
+    view.state().map_or_else(
+        |error| error.to_string(),
+        |s| {
+            let (error, code) = (s.error_domain(), s.error_code());
+            let (title, url, loading) = (s.title(), s.url(), s.loading());
+            format!("{title:?} at {url}, loading {loading}, error {error} {code}")
+        },
+    )
+}
+
 pub fn loaded(b: &Browser, app: &WindowApp, suffix: &str, title: &str) {
     let ready = || {
         b.view().is_some_and(|v| {
@@ -53,8 +65,7 @@ pub fn loaded(b: &Browser, app: &WindowApp, suffix: &str, title: &str) {
         })
     };
     let done = app.run_until(WAIT, ready);
-    let state = b.view().and_then(|v| v.state().ok());
-    let found = state.as_ref().map(|s| (s.title(), s.url(), s.loading()));
+    let found = b.view().map(told);
     assert!(done, "expected {title} at {suffix}, found {found:?}");
 }
 

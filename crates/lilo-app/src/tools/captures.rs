@@ -1,13 +1,16 @@
 //! Captures of the page: copied as they are taken, held for the card that shows them and for the editor.
 use crate::{Host, Id, Result, words::say};
 use lilo_core::{chrome, handler::tabs::format_id, page};
-use lilo_store::import::{base64, host};
+use lilo_store::import::{base64, host, unbase64};
 use std::{cell::RefCell, io::Write as _, path::Path, time::SystemTime};
 use stitch_sdk::{
     CallError, SnapshotArea, ViewHandle,
     json::{self, Value},
     window::{Clipboard, Dialog, FileDialogOptions},
 };
+
+/// The pixels of a hover card's width on a Retina display.
+const PREVIEW: u32 = 560;
 
 struct Capture {
     id: String,
@@ -43,28 +46,7 @@ pub(crate) fn stamp(seconds: u64) -> String {
 
 /// The bytes of a base64 data URL.
 fn data(url: &str) -> Option<Vec<u8>> {
-    let text = url.split_once(";base64,")?.1.trim_end_matches('=');
-    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 2);
-    for group in text.as_bytes().chunks(4) {
-        let mut bits = 0;
-        for byte in group {
-            let value = match byte {
-                b'A'..=b'Z' => byte - b'A',
-                b'a'..=b'z' => byte - b'a' + 26,
-                b'0'..=b'9' => byte - b'0' + 52,
-                b'+' => 62,
-                b'/' => 63,
-                _ => return None,
-            };
-            bits = bits << 6 | u32::from(value);
-        }
-        bits <<= 6 * (4 - group.len());
-        if group.len() == 1 {
-            return None;
-        }
-        out.extend_from_slice(&bits.to_be_bytes()[1..group.len()]);
-    }
-    Some(out)
+    unbase64(url.split_once(";base64,")?.1)
 }
 
 /// An event ending with an image: `head` is the event's object up to it.
@@ -302,9 +284,9 @@ impl Host {
             chrome::send(window, format!("{head}}}").as_bytes());
             return Ok(());
         };
-        view.snapshot_png(SnapshotArea::Viewport, move |png| {
-            let event = match png {
-                Ok(png) => with_image(&head, "image", "png", &png),
+        view.snapshot_jpeg(PREVIEW, 80, move |jpeg| {
+            let event = match jpeg {
+                Ok(jpeg) => with_image(&head, "image", "jpeg", &jpeg),
                 Err(_) => format!("{head}}}").into_bytes(),
             };
             super::back(window, move |window| {

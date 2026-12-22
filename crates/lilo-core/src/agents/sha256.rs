@@ -3,6 +3,14 @@ use std::fmt::Write as _;
 
 /// The digest of `bytes` in lowercase hexadecimal.
 pub fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(64);
+    for byte in digest(bytes) {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+pub fn digest(bytes: &[u8]) -> [u8; 32] {
     let mut state = [
         0x6a09_e667_u32,
         0xbb67_ae85,
@@ -22,9 +30,9 @@ pub fn hex(bytes: &[u8]) -> String {
     for block in bytes.chunks_exact(64).chain(padded.chunks_exact(64)) {
         compress(&mut state, block);
     }
-    let mut out = String::with_capacity(64);
-    for word in state {
-        let _ = write!(out, "{word:08x}");
+    let mut out = [0; 32];
+    for (out, word) in out.chunks_exact_mut(4).zip(state) {
+        out.copy_from_slice(&word.to_be_bytes());
     }
     out
 }

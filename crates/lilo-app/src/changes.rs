@@ -298,9 +298,6 @@ impl Host {
         if self.active() != Some(tab) {
             self.go_to_tab(tab)?;
         }
-        if let Some((_, old, _)) = self.changes.take() {
-            self.app.profiles.pages.forget(old);
-        }
         let id = self.core().with_tabs(lilo_store::tabs::Tabs::fresh_id);
         let served = Served::Changes(Changes::new(
             id,
@@ -311,7 +308,7 @@ impl Host {
             since,
         ));
         let state = self.view_context(None)?.1;
-        let view = self.app.profiles.own_page(id, served, state)?;
+        let view = self.app.profiles.own_page(served, state)?;
         self.changes.set(Some((tab, id, view.handle())));
         if self.peek.show(self, view)? {
             chrome::send(self.id, br#"{"event":"peekChanged","visible":true}"#);

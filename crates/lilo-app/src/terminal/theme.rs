@@ -811,6 +811,7 @@ mod tests {
             options.get("event").and_then(Value::as_str),
             Some("terminalOptions")
         );
+        lilo_store::drain();
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -1,5 +1,5 @@
 //! What the menus and shortcuts do to the window's tabs and spaces, and what the menus show of them.
-use super::{Host, Id, Result, Value, json, parse_id, shortcuts::Held, words::say};
+use super::{Host, Id, Result, Value, json, parse_id, shortcuts::Held, spelling, words::say};
 use lilo_core::{
     chrome,
     handler::{
@@ -568,7 +568,7 @@ impl Host {
             "newSplitView" | "newTerminalBeside" | "newTerminalBelow" => {
                 active.is_some() && panes() < MAX_PANES
             }
-            "closeSplitView" | "closeSplitPane" => panes() > 0,
+            "closeSplitView" | r#"{"action":"closeSplitView"}"# | "closeSplitPane" => panes() > 0,
             "movePaneLeft" | "movePaneRight" | "movePaneUp" | "movePaneDown" => {
                 title = Some(say(match command {
                     "movePaneLeft" => "Left",
@@ -580,7 +580,13 @@ impl Host {
             }
             "reportBrokenPage" => self.reportable().is_some(),
             "editSpace" => self.private_space().is_none(),
-            _ => return self.tool_state(command),
+            _ => {
+                let Some(on) = spelling::on(command) else {
+                    return self.tool_state(command);
+                };
+                checked = on;
+                true
+            }
         };
         Some(ItemState {
             enabled,

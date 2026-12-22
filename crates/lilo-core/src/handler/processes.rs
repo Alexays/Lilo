@@ -7,7 +7,7 @@ use stitch_embed::{
     STITCH_ACTIVITY_CAMERA, STITCH_ACTIVITY_MICROPHONE, STITCH_ACTIVITY_SCREEN,
     STITCH_ACTIVITY_SOUND,
 };
-use stitch_sdk::json;
+use stitch_sdk::{ErrorDomain, PageState, PageStateExt as _, ViewHandle, json};
 
 struct Page {
     tab: Id,
@@ -51,11 +51,31 @@ impl Core {
 /// The bytes of memory a process costs, and its share of a core in percent once known.
 pub type Usage = (u64, Option<f64>);
 
+/// The process a page runs in, 0 for none: a page whose process ended still names it.
+fn pid(state: &PageState) -> i32 {
+    match state.failure().domain {
+        ErrorDomain::Process => 0,
+        _ => state.helper_pid(),
+    }
+}
+
+/// The tabs whose pages run in the process the list names `id`.
+pub fn pages(id: &str) -> Vec<(Id, ViewHandle)> {
+    let wanted = id.strip_prefix("webContent-");
+    let wanted: Option<i32> = wanted.and_then(|wanted| wanted.parse().ok());
+    let Some(wanted) = wanted.filter(|&wanted| wanted > 0) else {
+        return Vec::new();
+    };
+    let mut pages = page::views();
+    pages.retain(|(_, view)| view.state().is_ok_and(|state| pid(&state) == wanted));
+    pages
+}
+
 /// The processes tabs' pages run in, each with how many it runs.
 pub fn pids() -> BTreeMap<u32, u32> {
     let mut pids = BTreeMap::new();
     for (_, view) in page::views() {
-        let pid = view.state().map_or(0, |state| state.helper_pid());
+        let pid = view.state().map_or(0, |state| pid(&state));
         if let Some(pid) = u32::try_from(pid).ok().filter(|&pid| pid > 0) {
             *pids.entry(pid).or_default() += 1;
         }
@@ -69,7 +89,7 @@ pub fn snapshot(cores: &[Arc<Core>], usage: impl FnMut(u32) -> Option<Usage>) ->
         let state = view.state().ok()?;
         Some(Page {
             tab,
-            pid: state.helper_pid(),
+            pid: pid(&state),
             responsive: !state.unresponsive(),
             activity: state.activity(),
         })

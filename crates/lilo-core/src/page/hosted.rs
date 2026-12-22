@@ -4,16 +4,21 @@ use crate::handler::{Core, media, session::Checkpoint, tabs::format_id};
 use lilo_store::{import::host, tabs::Id};
 use std::{
     cell::Cell,
+    path::PathBuf,
     sync::{Arc, OnceLock},
 };
 use stitch_embed::{
     STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_BLOCKED, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND,
     STITCH_CHANGED_HISTORY, STITCH_CHANGED_HOVERED_LINK, STITCH_CHANGED_LOADING,
     STITCH_CHANGED_TITLE, STITCH_CHANGED_URL, STITCH_DISPOSITION_BACKGROUND_TAB,
-    STITCH_DISPOSITION_NEW_WINDOW, STITCH_DISPOSITION_POPUP, STITCH_DISPOSITION_SAVE_TO_DISK,
-    STITCH_EVENT_CLOSE, STITCH_EVENT_NEW_VIEW, STITCH_EVENT_PAGE_ASK, STITCH_PAGE_ASK_CLOSE,
+    STITCH_DISPOSITION_CURRENT_TAB, STITCH_DISPOSITION_NEW_WINDOW, STITCH_DISPOSITION_POPUP,
+    STITCH_DISPOSITION_SAVE_TO_DISK, STITCH_EVENT_CLOSE, STITCH_EVENT_NEW_VIEW,
+    STITCH_EVENT_PAGE_ASK, STITCH_PAGE_ASK_CLOSE,
 };
-use stitch_sdk::{HostEvent, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json};
+use stitch_sdk::{
+    HostEvent, OwnedProfile, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, ViewState,
+    json,
+};
 
 const METADATA: u32 = STITCH_CHANGED_ERROR
     | STITCH_CHANGED_HISTORY
@@ -58,7 +63,7 @@ pub struct Owner {
 pub enum Place {
     Front,
     Behind,
-    /// Over the page that asks, for a Shift-click.
+    /// Over the page that asks: for a Shift-click, or a link that leaves the site of a pinned or bookmarked tab.
     Peek,
     /// A window of its own, which `window.open` asks for with a size.
     Popup,
@@ -75,6 +80,8 @@ pub struct Asked {
     pub place: Place,
     /// Whether the user's own action asks.
     pub user: bool,
+    /// The width and height a popup asks for its page, 0 for a side it leaves out.
+    pub size: [u32; 2],
     /// Opens the page that answers (`ViewConfig::opener`).
     pub reply: ReplyHandle,
 }
@@ -105,11 +112,14 @@ fn asked(view: ViewHandle, tab: Option<Id>, event: HostEvent) -> Option<Asked> {
         place: match event.disposition {
             STITCH_DISPOSITION_BACKGROUND_TAB => Place::Behind,
             STITCH_DISPOSITION_NEW_WINDOW => Place::Peek,
+            // `ViewRequests::links_out`.
+            STITCH_DISPOSITION_CURRENT_TAB if event.name.is_empty() => Place::Peek,
             STITCH_DISPOSITION_POPUP => Place::Popup,
             STITCH_DISPOSITION_SAVE_TO_DISK => Place::Disk,
             _ => Place::Front,
         },
         user: event.user_gesture,
+        size: event.requested_size(),
         reply: event.reply?,
         url: event.url,
     })
@@ -120,14 +130,26 @@ pub struct Hosted {
     view: OwnedView,
     // Peek can acquire a tab after creation without replacing the document.
     pub(super) tab: Arc<OnceLock<Id>>,
-    pub(super) own: bool,
+    /// The profile of a page of the app's own, which ends after it.
+    pub(super) own: Option<OwnedProfile>,
+    /// What it was made with.
+    pub(super) state: ViewState,
 }
 
 impl Hosted {
-    /// A page of the app's own, which holds `keep` until it ends.
-    pub fn own(config: &ViewConfig<'_>, keep: impl Send + 'static) -> stitch_sdk::Result<Self> {
+    /// A page of the app's own, alone in `profile`, which hands `dropped` the files dropped on it.
+    pub fn own(
+        config: &ViewConfig<'_>,
+        profile: OwnedProfile,
+        dropped: impl Fn(Vec<PathBuf>) + Send + 'static,
+    ) -> stitch_sdk::Result<Self> {
         let view = ViewHandle::create_with(config, move |event| {
-            let _ = &keep;
+            for event in &event.events {
+                let files = event.dropped_files();
+                if !files.is_empty() {
+                    dropped(files);
+                }
+            }
             let page = ViewHandle::from_raw(event.view);
             if event.changed & STITCH_CHANGED_FIND != 0
                 && let Ok(state) = page.state()
@@ -136,8 +158,12 @@ impl Hosted {
             }
         })?;
         let tab = Arc::new(OnceLock::new());
-        let own = true;
-        Ok(Self { view, tab, own })
+        Ok(Self {
+            view,
+            tab,
+            own: Some(profile),
+            state: config.state,
+        })
     }
 
     pub fn new(core: &Arc<Core>, config: &ViewConfig<'_>) -> stitch_sdk::Result<Self> {
@@ -264,8 +290,12 @@ impl Hosted {
                 }
             }
         })?;
-        let own = false;
-        Ok(Self { view, tab, own })
+        Ok(Self {
+            view,
+            tab,
+            own: None,
+            state: config.state,
+        })
     }
 
     pub const fn handle(&self) -> ViewHandle {

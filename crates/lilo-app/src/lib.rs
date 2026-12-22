@@ -31,6 +31,7 @@ mod share;
 mod shortcuts;
 mod sleep;
 mod spaces;
+mod spelling;
 mod status;
 mod surfaces;
 mod system;
@@ -182,6 +183,10 @@ impl Browser {
     /// The event that shows a downloaded update, its version `null` without one.
     pub fn update_ready(&self) -> String {
         self.app.update_ready()
+    }
+    /// The front end of each open DevTools window.
+    pub fn devtools(&self) -> Vec<ViewHandle> {
+        self.app.devtools_views()
     }
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
@@ -381,9 +386,7 @@ impl Host {
             "allowCertificateException" | "showTabSecurityInfo" => {
                 self.certificate(action, payload)?;
             }
-            "getContentBlockerStatus" | "updateFilterLists" | "loadBypassingContentBlocker" => {
-                self.filter_lists(action)?;
-            }
+            "getContentBlockerStatus" | "updateFilterLists" => self.filter_lists(action),
             "beginTabFolderLockSetup"
             | "setTabFolderLock"
             | "changeTabFolderPassword"
@@ -531,6 +534,7 @@ impl Host {
             "focusProcessTab" | "reloadProcessTab" | "closeProcessTab" => {
                 self.process_tab(action, text("tabId").and_then(parse_id))?;
             }
+            "terminateProcess" => self.end_process(payload)?,
             "getDefaultBrowserStatus" | "setDefaultBrowser" => self.default_browser(action),
             "getPageMetrics" => self.page_metrics()?,
             "openLoginItemsSettings" => {
@@ -669,6 +673,7 @@ impl Host {
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
             _ if self.terminal_action(action, payload)? => {}
             _ if self.share_action(action, payload)? => {}
+            _ if spelling::toggle(&self.app.profiles.home.settings, action) => {}
             _ if self.addon_action(action, payload)? => {}
             _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}

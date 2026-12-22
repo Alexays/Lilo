@@ -2,9 +2,35 @@ use super::{Result, json};
 use crate::WAIT;
 use lilo_core::chrome;
 use std::path::Path;
-use stitch_sdk::{Context, ScriptedPage, Size, window::WindowApp};
+use stitch_sdk::{Context, ScriptedPage, Size, app::UiPageHandle, window::WindowApp};
+
+/// Hears the events of an open window until it is dropped, in place of its interface.
+pub struct Watch<'a> {
+    pub page: ScriptedPage<'a>,
+    interface: Option<UiPageHandle>,
+}
+
+impl Drop for Watch<'_> {
+    fn drop(&mut self) {
+        if let Some(interface) = self.interface {
+            chrome::redirect(1, interface);
+        }
+    }
+}
+
+pub fn watch(context: &Context) -> Result<Watch<'_>> {
+    let page = open(context)?;
+    let interface = chrome::redirect(1, page.ui_handle());
+    Ok(Watch { page, interface })
+}
 
 pub fn attach(context: &Context) -> Result<ScriptedPage<'_>> {
+    let page = open(context)?;
+    chrome::attach(1, page.ui_handle());
+    Ok(page)
+}
+
+fn open(context: &Context) -> Result<ScriptedPage<'_>> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/restore");
     let receive =
         "window.__lilo = {receive: e => window.webkit.messageHandlers.probe.postMessage(e)};";
@@ -13,15 +39,13 @@ pub fn attach(context: &Context) -> Result<ScriptedPage<'_>> {
         height: 1,
         scale: 1.0,
     };
-    let page = context.load_script_file(
+    Ok(context.load_script_file(
         &dir,
         "stats.html",
         &["probe"],
         &[("probe.js", receive)],
         size,
-    )?;
-    chrome::attach(1, page.ui_handle());
-    Ok(page)
+    )?)
 }
 
 pub fn drain(page: &mut ScriptedPage<'_>, mut inspect: impl FnMut(&json::Value<'_>)) -> Result<()> {
