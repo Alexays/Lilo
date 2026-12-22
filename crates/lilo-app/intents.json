@@ -1,0 +1,32 @@
+{
+  "lists": [{ "id": "space", "title": "Space" }],
+  "actions": [
+    {
+      "id": "openURLInLilo",
+      "title": "Open URL in Lilo",
+      "parameters": [{ "name": "url", "title": "URL", "type": "link" }],
+      "opens": true
+    },
+    {
+      "id": "openSpace",
+      "title": "Open Space",
+      "parameters": [{ "name": "space", "title": "Space", "type": "space" }],
+      "opens": true,
+      "phrases": ["Open a space in {app}"],
+      "symbol": "square.stack"
+    },
+    {
+      "id": "getCurrentTab",
+      "title": "Get Current Tab",
+      "description": "The address of the tab shown in the front Lilo window.",
+      "returns": "link",
+      "phrases": ["Get the current tab in {app}"],
+      "symbol": "link"
+    }
+  ],
+  "focus": {
+    "title": "Set Lilo Space",
+    "description": "Shows this space in Lilo while the Focus is on.",
+    "parameters": [{ "name": "space", "title": "Space", "type": "space" }]
+  }
+}

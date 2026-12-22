@@ -89,6 +89,7 @@ stitch-helper = { git = "https://github.com/Alexays/Stitch.git", rev = "2f72efa8
 stitch-media = { git = "https://github.com/Alexays/Stitch.git", rev = "2f72efa8d2e3a9dbc41ad5d9e58e6094a8367daa" }
 stitch-rtc = { git = "https://github.com/Alexays/Stitch.git", rev = "2f72efa8d2e3a9dbc41ad5d9e58e6094a8367daa" }
 stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "2f72efa8d2e3a9dbc41ad5d9e58e6094a8367daa" }
+stitch-swift = { git = "https://github.com/Alexays/Stitch.git", rev = "2f72efa8d2e3a9dbc41ad5d9e58e6094a8367daa" }
 
 # Stitch's own patches of its dependencies: cargo applies only the root workspace's.
 [patch.crates-io]

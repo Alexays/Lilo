@@ -81,6 +81,9 @@ fn main() -> Result<()> {
     if runs("services") {
         support::services::exercise(&b, &app)?;
     }
+    if runs("intents") {
+        support::intents::exercise(&b, &app, &url)?;
+    }
     if runs("addons") {
         support::addons::exercise(&b, &app, &dir)?;
     }

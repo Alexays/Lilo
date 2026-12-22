@@ -7,6 +7,7 @@ pub mod fixture;
 pub mod focus;
 pub mod glance;
 pub mod history;
+pub mod intents;
 pub mod menus;
 pub mod onboarding;
 pub mod pages;
