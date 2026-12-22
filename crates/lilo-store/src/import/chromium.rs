@@ -167,6 +167,7 @@ fn cookies(db: &crate::sqlite::Db) -> io::Result<(u64, Vec<Cookie>)> {
             secure: row.int(6).unwrap_or(0) != 0,
             http_only: row.int(7).unwrap_or(0) != 0,
             same_site: same_site(row.int(8).unwrap_or(-1)),
+            partition: None,
         });
     })?;
     Ok((version, cookies))

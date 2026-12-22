@@ -132,14 +132,17 @@ impl std::fmt::Debug for Browser {
 }
 
 impl Browser {
+    /// Opens the folder `dir`. `key` answers the one a profile's session is sealed under, and `webkit` is where a Lilo on
+    /// WebKit kept the profiles' cookies.
     pub fn open(
         runtime: &Rc<WindowApp>,
         context: &'static Context,
         dir: &Path,
         create: windows::Create,
         key: impl Fn(&Path) -> std::io::Result<[u8; 32]> + 'static,
+        webkit: Option<std::path::PathBuf>,
     ) -> Result<Self> {
-        let app = App::open(runtime, context, dir, create, Box::new(key))?;
+        let app = App::open(runtime, context, dir, create, Box::new(key), webkit)?;
         Ok(Self { app })
     }
     /// Fetches the content blocker's lists when they are old, from now on.

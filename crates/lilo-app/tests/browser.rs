@@ -30,9 +30,8 @@ fn main() -> Result<()> {
     let dir = support::fixture::profile(&root);
     let context: &Context = Box::leak(Box::new(Context::new()?));
     let (app, b) = support::fixture::open(context, &dir, Window::new_offscreen)?;
-    let again = Browser::open(&app, context, &root, Window::new_offscreen, |_| {
-        panic!("a second Lilo opened the folder")
-    });
+    let key = |_: &_| panic!("a second Lilo opened the folder");
+    let again = Browser::open(&app, context, &root, Window::new_offscreen, key, None);
     assert!(again.unwrap_err().to_string().contains("in use"));
     if parent.is_some() {
         let expected = std::env::var("LILO_TEST_TAB")?;

@@ -23,7 +23,14 @@ fn main() -> Result<()> {
     let _ = ALERT.set(|text| ALERTS.lock().unwrap().push_str(text));
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
     let context = Box::leak(Box::new(Context::new()?));
-    let browser = Browser::open(&app, context, dir, Window::new_offscreen, |_| Ok([42; 32]))?;
+    let browser = Browser::open(
+        &app,
+        context,
+        dir,
+        Window::new_offscreen,
+        |_| Ok([42; 32]),
+        None,
+    )?;
     assert!(app.run_until(WAIT, || browser.ready()));
     let run = |action: &str, payload: &str| browser.command(action, &json::parse(payload).unwrap());
     let shown = || {

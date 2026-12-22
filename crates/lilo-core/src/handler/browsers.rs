@@ -18,7 +18,7 @@ use stitch_sdk::json::{self, Value};
 use stitch_sdk::{ImportedCookie, SameSite, window::Secrets};
 
 use super::app::{AppCore, new_props};
-use super::tabs::parse_id;
+use super::tabs::{format_id, parse_id};
 use super::{Core, PoisonError, now_ms, number, text};
 use crate::{agents::sha256, chrome};
 
@@ -211,7 +211,7 @@ fn cookie(row: &Value<'_>, now: f64) -> Option<ImportedCookie> {
         name: field("name"),
         value: field("value"),
         path: field("path"),
-        partition: "".into(),
+        partition: field("partition"),
         expiry: expiry.unwrap_or(0.0),
         secure,
         http_only: row.get("httpOnly").is_some_and(Value::truthy),
@@ -461,6 +461,28 @@ impl Core {
             .import(&pages)?;
         (self.changed)(b"{}");
         Ok(pages.len())
+    }
+
+    /// The cookies a Lilo that ran on WebKit left for this profile under `stores`, for a session no page used yet. Stitch
+    /// has them on its disk whole or not at all. A file missing or damaged brings none.
+    pub fn bring_webkit_cookies(&self, stores: &Path) {
+        // WebKit names a store in lowercase.
+        let store = stores.join(format_id(self.profile).to_ascii_lowercase());
+        let file = store.join("Cookies/Cookies.binarycookies");
+        if !file.is_file() {
+            return;
+        }
+        let string = |text: &str| Value::String(text.to_owned().into());
+        let payload = Value::Object(vec![
+            ("kinds".into(), Value::Array(vec![string("cookies")])),
+            ("cookies".into(), string(&file.to_string_lossy())),
+        ]);
+        let mut reply = Vec::new();
+        if import::run("safari", &payload, &mut reply).is_ok()
+            && let Ok(reply) = json::parse(&reply)
+        {
+            let _ = self.bring_cookies(&reply, || Err("other".into()));
+        }
     }
 
     fn bring_cookies(

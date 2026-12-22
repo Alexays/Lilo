@@ -63,7 +63,7 @@ pub fn open(
     let _ = lilo_app::ALERT.set(|text| panic!("Lilo shows an alert: {text}"));
     settle(root(dir))?;
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
-    let browser = Browser::open(&app, context, root(dir), create, |_| Ok([42; 32]))?;
+    let browser = Browser::open(&app, context, root(dir), create, |_| Ok([42; 32]), None)?;
     assert!(
         app.run_until(WAIT, || browser.ready()),
         "chrome did not render"

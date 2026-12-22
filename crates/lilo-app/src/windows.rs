@@ -96,6 +96,7 @@ impl App {
         dir: &Path,
         create: Create,
         key: Key,
+        webkit: Option<std::path::PathBuf>,
     ) -> Result<Rc<Self>> {
         let package = Package::open()?;
         let diagnostics = Diagnostics::new();
@@ -109,7 +110,7 @@ impl App {
             .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
         let home = AppCore::open(dir)?;
         home.move_in()?;
-        let profiles = Profiles::open(Arc::new(home), key)?;
+        let profiles = Profiles::open(Arc::new(home), key, webkit)?;
         let settings = Arc::clone(&profiles.home.settings);
         profiles.home.launched();
         settings.get("locale", words::speak);

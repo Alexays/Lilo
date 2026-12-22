@@ -146,16 +146,28 @@ pub fn cookies(bytes: &[u8]) -> io::Result<Vec<Cookie>> {
                 let end = rest.iter().position(|&byte| byte == 0).ok_or_else(bad)?;
                 String::from_utf8(rest[..end].to_vec()).map_err(|_| bad())
             };
+            let value = field(28)?;
+            // A property list follows the strings, the value being the last.
+            let rest = record.get(add(word(record, 28, false)?, value.len() + 1)?..);
+            let more = rest.and_then(|rest| plist::parse(rest).ok());
+            let partition = more.as_ref().and_then(|more| more.get("StoragePartition"));
             cookies.push(Cookie {
                 domain: field(16)?,
                 name: field(20)?,
-                value: field(28)?,
+                value,
                 path: field(24)?,
                 expires: (expiry != 0.0).then_some(expiry + REFERENCE_DATE),
                 created: (created != 0.0).then_some(created + REFERENCE_DATE),
                 secure: flags & 1 != 0,
                 http_only: flags & 4 != 0,
-                ..Cookie::default()
+                same_site: match flags & 0x18 {
+                    0 => Some("none"),
+                    0x08 => Some("lax"),
+                    0x18 => Some("strict"),
+                    _ => None,
+                },
+                partition: partition.and_then(Plist::as_str).map(str::to_owned),
+                encrypted: None,
             });
         }
         start += size;
@@ -368,7 +380,7 @@ mod tests {
             reply,
             concat!(
                 r#"{"history":[{"url":"https://a.example/","title":"New","visitCount":2,"lastVisitedAt":978307400}],"#,
-                r#""cookies":[{"domain":".example.com","name":"sid","value":"v","path":"/","expires":1778307200,"created":1778307200,"secure":true,"httpOnly":true}]}"#
+                r#""cookies":[{"domain":".example.com","name":"sid","value":"v","path":"/","expires":1778307200,"created":1778307200,"secure":true,"httpOnly":true,"sameSite":"none"}]}"#
             )
         );
         assert!(cookies(b"cook\0\0\0\x01").is_err());
@@ -389,6 +401,39 @@ mod tests {
         };
         assert_eq!(cookies(&twice(1)).unwrap().len(), 1);
         assert!(cookies(&twice(2)).is_err());
+    }
+
+    #[test]
+    fn a_cookie_keeps_its_same_site_and_the_site_it_is_apart_under() {
+        for (bits, same_site) in [
+            (0, Some("none")),
+            (0x08, Some("lax")),
+            (0x10, None),
+            (0x18, Some("strict")),
+        ] {
+            let file = binary_cookies(["a.example", "sid", "/", "v"], 1 | bits, 0.0);
+            let cookie = cookies(&file).unwrap().remove(0);
+            assert_eq!((cookie.same_site, cookie.partition), (same_site, None));
+            assert_eq!(cookie.expires, None);
+        }
+        // The value is the last string, so what follows it stands for the list WebKit adds.
+        let top = dict(&[("StoragePartition", text("https://top.example"))]);
+        let mut file = binary_cookies(["a.example", "sid", "/", "v"], 1, 0.0);
+        let list = encode(&top);
+        for (at, big) in [(8, true), (28, false)] {
+            let size: [u8; 4] = file[at..at + 4].try_into().unwrap();
+            let more = u32::try_from(list.len()).unwrap();
+            let size = if big {
+                (u32::from_be_bytes(size) + more).to_be_bytes()
+            } else {
+                (u32::from_le_bytes(size) + more).to_le_bytes()
+            };
+            file[at..at + 4].copy_from_slice(&size);
+        }
+        file.extend(list);
+        let cookie = cookies(&file).unwrap().remove(0);
+        assert_eq!(cookie.value, "v");
+        assert_eq!(cookie.partition.as_deref(), Some("https://top.example"));
     }
 
     #[test]
