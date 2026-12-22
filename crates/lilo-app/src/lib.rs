@@ -528,6 +528,7 @@ impl Host {
             "focusProcessTab" | "reloadProcessTab" | "closeProcessTab" => {
                 self.process_tab(action, text("tabId").and_then(parse_id))?;
             }
+            "terminateProcess" => self.end_process(payload)?,
             "getDefaultBrowserStatus" | "setDefaultBrowser" => self.default_browser(action),
             "getPageMetrics" => self.page_metrics()?,
             "openLoginItemsSettings" => {

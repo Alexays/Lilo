@@ -78,6 +78,28 @@ fn past_errors(b: &Browser, app: &WindowApp) -> Result<()> {
     Ok(())
 }
 
+/// Ends the process of the page on screen, which shows an error until it loads again.
+fn end_process(b: &Browser, app: &WindowApp) -> Result<()> {
+    let view = b.view().unwrap();
+    let pid = view.state()?.helper_pid();
+    let end = |confirmed: bool| -> Result<()> {
+        let payload = format!(r#"{{"processId":"webContent-{pid}","confirmed":{confirmed}}}"#);
+        b.command("terminateProcess", &json::parse(&payload)?)
+    };
+    let failed = || view.state().is_ok_and(|state| state.error_domain() != 0);
+    end(false)?;
+    b.command("getPageMetrics", &Value::Null)?;
+    assert!(!failed(), "ended without a confirmation");
+    end(true)?;
+    assert!(app.run_until(WAIT, failed), "the process goes on");
+    // It is no longer in the list: nothing is left to end.
+    end(true)?;
+    b.command("reload", &Value::Null)?;
+    loaded(b, app, "/little", "Loaded");
+    assert!(!failed());
+    Ok(())
+}
+
 /// Little windows, links of other apps, the Process Manager and a Peek that becomes a tab.
 pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     popup(b, app)?;
@@ -152,6 +174,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     assert_eq!(b.active(), Some(adopted));
     b.command("reloadProcessTab", &tab(adopted)?)?;
     loaded(b, app, "/little", "Loaded");
+    end_process(b, app)?;
     b.command("closeProcessTab", &tab(adopted)?)?;
     assert_ne!(b.active(), Some(adopted));
 

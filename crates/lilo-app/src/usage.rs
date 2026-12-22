@@ -176,7 +176,7 @@ impl App {
 
 impl Host {
     /// Runs `work` here in a moment, if the window is still open.
-    fn soon(&self, work: impl FnOnce(&Self) + 'static) -> Result<()> {
+    pub(super) fn soon(&self, work: impl FnOnce(&Self) + 'static) -> Result<()> {
         let (app, id) = (Rc::downgrade(&self.app), self.id);
         WindowApp::after(SHORT, move || {
             let windows = app.upgrade().map(|app| app.windows()).unwrap_or_default();

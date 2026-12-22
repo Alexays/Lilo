@@ -39,7 +39,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | closeHistoryPage | done | crates/lilo-core/src/handler.rs |
 | closeImport | done | crates/lilo-app/tests/support/onboarding.rs |
 | closePeek | done | crates/lilo-app/tests/support/peek.rs |
-| closeProcessTab | untested | |
+| closeProcessTab | done | crates/lilo-app/tests/support/system.rs |
 | closeSplitView | done | crates/lilo-core/tests/split.rs |
 | closeTab | done | crates/lilo-app/tests/restore/checkpoint.rs |
 | closeTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
@@ -77,7 +77,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | focusExtensionSurface | untested | |
 | focusPage | done | crates/lilo-app/tests/support/focus.rs |
 | focusPeek | done | crates/lilo-app/tests/support/peek.rs |
-| focusProcessTab | untested | |
+| focusProcessTab | done | crates/lilo-app/tests/support/system.rs |
 | forceLifecycleTrim | done | crates/lilo-app/tests/support/events.rs |
 | forgetDeviceSetup | missing | waits for the screens, cameras, microphones and outputs of the system in Stitch |
 | getAgentActionLog | untested | |
@@ -169,7 +169,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | releaseCapture | untested | |
 | reload | done | crates/lilo-app/tests/support/tools.rs |
 | reloadExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
-| reloadProcessTab | untested | |
+| reloadProcessTab | done | crates/lilo-app/tests/support/system.rs |
 | removeAgentClient | done | crates/lilo-app/tests/support/agents.rs |
 | removeDownloadFile | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | removeTabFolderLock | untested | |
@@ -269,7 +269,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | switchToRecentTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer.rs |
 | tabShare.resolve | done | crates/lilo-core/src/chrome/share.rs |
 | terminalCompletions | untested | |
-| terminateProcess | missing | waits for `ViewHandle::terminate()` |
+| terminateProcess | done | crates/lilo-app/tests/support/system.rs |
 | toggleBlockerAllowlist | done | crates/lilo-app/tests/support/addons/commands.rs |
 | togglePerfRecording | done | crates/lilo-app/src/menus/tests.rs |
 | togglePinActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
@@ -761,7 +761,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer | untested | |
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | untested | |
-| Tab lifecycle and memory management, process manager and diagnostics | missing | written but ending a process, which waits for `ViewHandle::terminate()` |
+| Tab lifecycle and memory management, process manager and diagnostics | done | crates/lilo-app/tests/support/system.rs |
 | Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | missing | |
 | Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | untested | |
 | Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | done | crates/lilo-app/tests/support/terminal.rs |
