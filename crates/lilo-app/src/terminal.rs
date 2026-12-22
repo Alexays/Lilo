@@ -965,16 +965,16 @@ impl Host {
             "showNextWaitingTerminal" => self.next_waiting()?,
             "showChanges" => self.show_changes(tab(), None)?,
             "requestTabPreview" => {
-                let Some(id) = tab() else { return Ok(true) };
+                let session = |id| Some((id, self.app.terminals.get(id)?));
+                let Some((id, session)) = tab().and_then(session) else {
+                    return Ok(false);
+                };
                 let mut fields = vec![("tabId", string(&format_id(id)))];
-                // A page has no picture to show: the card keeps its title and address.
-                if let Some(session) = self.app.terminals.get(id) {
-                    let mut prompt = prompt::Prompt::read(&session.lines());
-                    if session.screen().status.asked_at == 0 {
-                        prompt.choices.clear();
-                    }
-                    fields.extend(prompt.fields());
+                let mut prompt = prompt::Prompt::read(&session.lines());
+                if session.screen().status.asked_at == 0 {
+                    prompt.choices.clear();
                 }
+                fields.extend(prompt.fields());
                 chrome::send(self.id, &event("tabPreviewReady", fields));
             }
             _ => return Ok(false),

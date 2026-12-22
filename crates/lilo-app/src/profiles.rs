@@ -145,6 +145,21 @@ impl Profiles {
         })
     }
 
+    /// The session of `profile`, or of its private space.
+    pub fn session(
+        &self,
+        profile: &Profile,
+        private: Option<Id>,
+    ) -> stitch_sdk::Result<ProfileHandle> {
+        let Some(space) = private else {
+            return Ok(profile.web.handle());
+        };
+        let open = self.private.borrow();
+        open.get(&space)
+            .map(|(_, web)| web.handle())
+            .ok_or(stitch_sdk::Error::Invalid)
+    }
+
     fn create(
         core: &Core,
         root: &Path,

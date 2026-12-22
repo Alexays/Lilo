@@ -1,9 +1,9 @@
 //! Hidden pages sleep past the number kept, and tabs left for long go to the archive. Both wait for a page to leave the
 //! screen or for the time the next one is due: nothing runs in between.
-use super::{App, Host, Id, Rc, Result, Value, chrome, words::say};
+use super::{App, Host, Id, Rc, Result, Value, chrome, system::completed};
 use lilo_core::handler::media;
 use std::time::Duration;
-use stitch_sdk::{json, window::WindowApp};
+use stitch_sdk::window::WindowApp;
 
 const MINUTE: i64 = 60_000;
 
@@ -102,12 +102,9 @@ impl Host {
     pub(super) fn sleep_all(&self, action: &str) -> Result<()> {
         self.app.rest(Some(0))?;
         if action == "forceLifecycleTrim" {
-            let mut event = br#"{"event":"settingsActionCompleted","action":"forceLifecycleTrim","level":"info","message":"#.to_vec();
-            json::string(&mut event, &say("Memory trim completed"));
-            event.push(b'}');
-            chrome::send(self.id, &event);
+            completed(self.id, action, "Memory trim completed", true);
         } else {
-            self.list_processes();
+            self.list_processes()?;
         }
         Ok(())
     }

@@ -30,6 +30,7 @@ export const ICONS = {
   external: "M9.5 2.25h4.25V6.5M13.75 2.25L7.75 8.25M12 9.5v3.25a1 1 0 0 1-1 1H3.25a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1H6.5",
   arrowUp: "M8 13V3M3.5 7.5L8 3l4.5 4.5",
   arrowDown: "M8 3v10M3.5 8.5L8 13l4.5-4.5",
+  expand: "M9.5 6.5L13 3M9.8 3H13v3.2M6.5 9.5L3 13M6.2 13H3V9.8",
   arrowUpRight: "M4.5 11.5l7-7M5.5 4.5h6v6",
   folder: "M1.75 4.25a1 1 0 0 1 1-1h3.5l1.5 1.5h5.5a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z",
   branch:

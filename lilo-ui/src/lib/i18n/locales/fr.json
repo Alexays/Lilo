@@ -1000,6 +1000,7 @@
 		"replace": "Échanger"
 	},
 	"tabSection": {
+		"maximizePane": "Agrandir le volet fractionné",
 		"splitView": "Vue partagée",
 		"folderEmpty": "Dossier vide",
 		"newTab": "Nouvel onglet",

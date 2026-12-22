@@ -6,12 +6,14 @@ mod blocker;
 mod browsing;
 mod changes;
 mod context;
+mod controls;
 mod conversations;
 mod diagnostics;
 mod downloads;
 mod filters;
 mod folder;
 mod history;
+mod icons;
 mod imports;
 mod links;
 mod little;
@@ -36,6 +38,7 @@ mod terminal;
 mod tools;
 mod transfer;
 mod updates;
+mod usage;
 mod windows;
 mod words;
 use lilo_core::{
@@ -92,8 +95,7 @@ struct Host {
     recent: tabs::Recent,
     early: pages::Early,
     tools: tools::Tools,
-    /// Whether the interface needs its sidebar open.
-    sidebar_locked: Cell<bool>,
+    controls: controls::Controls,
     /// The profile, and its private space if one is shown, whose downloads and permissions the chrome lists.
     listed: Cell<(Id, Option<Id>)>,
 }
@@ -221,11 +223,6 @@ impl Host {
         self.core()
             .with_tabs(|tabs| tabs.active(self.id, tabs.shown_space(self.id)?))
     }
-    fn align_controls(&self) {
-        let compact = ui::layout(&self.core().settings) == ("left", "tabs");
-        self.window
-            .set_control_position(15, if compact { 22 } else { 26 });
-    }
     fn drain(&self, ui: stitch_sdk::app::UiPageHandle) {
         let _ = ui.drain_input(
             |view| self.pane_focused(view),
@@ -257,7 +254,7 @@ impl Host {
                 action,
                 "setSetting" | "toggleSidebar" | "toggleToolbar" | "updateSpace" | "moveSpace"
             );
-            if action == "toggleSidebar" && self.sidebar_locked.get() {
+            if action == "toggleSidebar" && self.controls.locked.get() {
                 return;
             }
             let setting = action == "setSetting";
@@ -270,13 +267,13 @@ impl Host {
             let rules = setting && key.is_some_and(|key| filters::RULES.contains(&key));
             let agents = setting && key == Some("agentControlEnabled");
             let talks = setting && key == Some("agentsEnabled");
+            let hot_key = setting && key == Some("littleWindowHotKey");
+            let icon = setting && matches!(key, Some("appIcon" | "seasonalAppIcon"));
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
-                if setting {
-                    self.app.windows().iter().for_each(|w| w.align_controls());
-                }
                 if shared {
+                    self.app.windows().iter().for_each(|w| w.align_controls());
                     chrome::broadcast(&reply);
                 } else {
                     chrome::send(self.id, &reply);
@@ -301,6 +298,12 @@ impl Host {
             }
             if locale {
                 self.app.refresh_menus().unwrap_or_else(Self::alert);
+            }
+            if hot_key {
+                self.app.hear_anywhere();
+            }
+            if icon {
+                self.app.show_icon();
             }
             self.app.settle().unwrap_or_else(Self::alert);
         } else {
@@ -345,12 +348,22 @@ impl Host {
                     for profile in self.app.profiles.opened() {
                         self.app.profiles.sync_addons(&profile, true);
                     }
+                    self.app.show_icon();
                 }
                 self.list_addons();
             }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
+            // Refused once the button is up again.
+            "startWindowDrag" => drop(self.window.start_drag()),
+            "maximizeWindow" => self.window.zoom(),
+            "sidebarOverlayChanged" | "setSidebarCollapseLocked" => {
+                self.sidebar_changed(action, payload);
+            }
+            "getAppIcons" => self.list_icons(),
+            "getAppNames" | "getRunningApps" => self.name_apps(action, payload),
+            "togglePerfRecording" => self.app.toggle_recording()?,
             "chooseDownloadsFolder" => self.core().choose_downloads_folder()?,
             "requestDownloadsSnapshot" | "pauseDownload" | "cancelDownload" | "eraseDownload" => {
                 self.downloads(action, payload);
@@ -517,7 +530,7 @@ impl Host {
             "newWindow" => self.new_window()?,
             "newLittleWindow" => self.app.open_little(None)?,
             "requestBrowserStateSync" => self.sync_space(text("spaceId").and_then(parse_id)),
-            "getProcessSnapshot" => self.list_processes(),
+            "getProcessSnapshot" => self.list_processes()?,
             "focusProcessTab" | "reloadProcessTab" | "closeProcessTab" => {
                 self.process_tab(action, text("tabId").and_then(parse_id))?;
             }

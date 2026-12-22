@@ -78,9 +78,11 @@ fn dismiss(matches: impl Fn(&Prompt) -> bool) {
     });
 }
 
+/// Answers the page of `tab`, else of `owner`, a window and its space when it is private, or asks the user there.
 pub(crate) fn receive(
     core: &Core,
-    tab: Id,
+    tab: Option<Id>,
+    owner: Option<(u64, Option<Id>)>,
     view: ViewHandle,
     state: &PageState,
     events: &mut [HostEvent],
@@ -97,7 +99,7 @@ pub(crate) fn receive(
         let Some(kind) = kind(&event.name) else {
             continue;
         };
-        let Some((window, private)) = core.tab_window(tab) else {
+        let Some((window, private)) = tab.map_or(owner, |tab| core.tab_window(tab)) else {
             continue;
         };
         // The engine supplies the serialized top-level origin, including nonstandard ports.
@@ -118,7 +120,7 @@ pub(crate) fn receive(
             continue;
         };
         let id = NEXT.with(|next| next.replace(next.get() + 1));
-        let tab = format_id(tab);
+        let tab = tab.map(format_id).unwrap_or_default();
         let mut msg = format!(r#"{{"event":"permissionRequest","requestId":"{id}","tabId":"{tab}","type":"{kind}","origin":"#).into_bytes();
         json::string(&mut msg, &origin);
         msg.push(b'}');

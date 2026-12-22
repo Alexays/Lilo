@@ -1000,6 +1000,7 @@
 		"replace": "Swap"
 	},
 	"tabSection": {
+		"maximizePane": "Maximize Split Pane",
 		"splitView": "Split view",
 		"folderEmpty": "Folder empty",
 		"newTab": "New Tab",

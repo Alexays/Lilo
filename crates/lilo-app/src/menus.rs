@@ -584,6 +584,12 @@ pub(super) static BAR: &[Entry] = &[
                 &[],
                 Run(r#"{"event":"openDiagnostics"}"#),
             ),
+            Item(
+                "",
+                "Record Performance Session",
+                &[],
+                Run("togglePerfRecording"),
+            ),
             Item("", "Report an Issue…", &[], Run("reportIssue")),
             Item("", "Report a Broken Page…", &[], Run("reportBrokenPage")),
         ],

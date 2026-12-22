@@ -1000,6 +1000,7 @@
 		"replace": "入れ替え"
 	},
 	"tabSection": {
+		"maximizePane": "分割ペインを最大化",
 		"splitView": "分割表示",
 		"folderEmpty": "空のフォルダ",
 		"newTab": "新規タブ",

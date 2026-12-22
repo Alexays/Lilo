@@ -1000,6 +1000,7 @@
 		"replace": "交換"
 	},
 	"tabSection": {
+		"maximizePane": "最大化分割窗格",
 		"splitView": "分割顯示",
 		"folderEmpty": "資料夾是空的",
 		"newTab": "新增分頁",
