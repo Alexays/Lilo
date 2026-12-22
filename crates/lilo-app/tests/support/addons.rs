@@ -15,6 +15,8 @@ pub fn exercise(browser: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     )?;
     assert!(browser.load_unpacked(&old).is_err());
     relaunch::install(browser, app, dir)?;
+    // The keys come back to the page's field, which has to have them first.
+    super::click_and_type(browser, app, browser.view().unwrap(), 0.7)?;
     relaunch::surfaces(browser, app, false)?;
     commands::exercise(browser, app, dir)?;
     relaunch::change(dir)
