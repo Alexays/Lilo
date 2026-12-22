@@ -8,7 +8,8 @@ runs no server: nothing you do in Lilo is sent to its developers.
 History, bookmarks, sessions, settings, site permissions, downloads, cookies, site storage and
 extension data live in files under `~/Library/Application Support/Lilo`, separated per profile.
 Private Spaces keep theirs in memory, gone when they close. Bookmarks are also indexed in Spotlight,
-on this Mac only, so they show up in Spotlight searches. Lilo has no password manager.
+on this Mac only, so they show up in Spotlight searches. Lilo has no password manager. The macOS
+keychain holds the key that encrypts each profile's cookies, and a hash of each folder lock's password.
 
 Features that keep their own data, all on this Mac:
 
@@ -94,7 +95,8 @@ from the sources never checks for app updates.
 - **Screen Time** receives the sites you visit outside Private Spaces, to report usage and enforce
   the limits set in System Settings > Screen Time.
 
-Lilo has no list of dangerous websites (Safe Browsing), so it sends your addresses to none.
+Lilo has no Safe Browsing: it asks no service about the addresses you visit. The content blocker stops
+known dangerous sites from lists kept on your Mac.
 
 ## Cross-site tracking and GPC
 
