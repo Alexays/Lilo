@@ -12,7 +12,7 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-use stitch_sdk::Context;
+use stitch_sdk::{Context, window::NotificationAnswer};
 
 /// The stand-in as a step finds it: nothing done, asked or served yet.
 pub struct Desk<'a> {
@@ -106,6 +106,16 @@ impl<'a> Desk<'a> {
     /// The title and text of each notification since the last time.
     pub fn notified(&self) -> Vec<(String, String)> {
         self.around.notified.take()
+    }
+
+    /// The user answers the last notification.
+    pub fn answers(&self, answer: NotificationAnswer<'_>) {
+        self.around.answers(answer);
+    }
+
+    /// The user has not touched the machine for as long.
+    pub fn leaves(&self, time: Duration) {
+        self.around.idle.set(time);
     }
 
     /// Lilo asked the system for nothing more, and no answer is left over.

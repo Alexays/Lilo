@@ -307,7 +307,7 @@ fn address(origin: &str, served: &str) -> Option<String> {
 impl Host {
     /// Shows DevTools on the page, at `panel`.
     #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
-    pub(super) fn inspect(&self, panel: &str) -> Result<()> {
+    pub(crate) fn inspect(&self, panel: &str) -> Result<()> {
         let Some(page) = self.navigation_target() else {
             return Ok(());
         };

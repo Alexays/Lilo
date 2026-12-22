@@ -1,11 +1,12 @@
 //! What the user does with a download's file and its row.
 use super::{Host, Result, Value, context::Menu, tabs::message, words::say};
 use lilo_core::{
-    handler::{self, tabs::format_id},
+    handler::{Core, tabs::format_id},
     outside::outside,
 };
 use lilo_store::downloads::Download;
 use std::path::Path;
+use stitch_sdk::window::Notification;
 
 /// Files that run when opened. Archives are left out: what they hold is quarantined as it comes out.
 const RISKY: [&str; 16] = [
@@ -32,17 +33,20 @@ fn risky(path: &Path) -> bool {
     extension.is_some_and(|ext| RISKY.contains(&ext.to_lowercase().as_str()))
 }
 
-/// Tells the user of the downloads that end.
-pub(super) fn listen() {
-    handler::on_download_end(|core, row| {
-        let done = row.state == "complete";
-        let title = say(if done {
-            "Download Complete"
-        } else {
-            "Download Failed"
-        });
-        let id = format!("download-{}-{}", format_id(core.profile_id()), row.id);
-        let _ = outside().notify(&id, &title, &row.filename, done, &[]);
+/// Tells the user of a download that ended.
+pub(super) fn tell(core: &Core, row: &Download) {
+    let done = row.state == "complete";
+    let title = say(if done {
+        "Download Complete"
+    } else {
+        "Download Failed"
+    });
+    let _ = outside().notify(&Notification {
+        id: &format!("download-{}-{}", format_id(core.profile_id()), row.id),
+        title: &title,
+        body: &row.filename,
+        sound: done,
+        ..Notification::default()
     });
 }
 

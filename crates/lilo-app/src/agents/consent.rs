@@ -14,7 +14,7 @@ use std::{
     sync::{atomic::Ordering, mpsc},
     time::Duration,
 };
-use stitch_sdk::window::{Attention, Notifications};
+use stitch_sdk::window::{Attention, Notification};
 
 /// Starts the identifier of the notification of a question no window shows.
 pub(crate) const NOTIFICATION: &str = "lilo.agent.consent.";
@@ -44,7 +44,7 @@ impl Question {
     fn close(&self) {
         let closed = object! { "event" => "permissionRequestClosed", "requestId" => &self.id };
         chrome::broadcast(value::text(&closed).as_bytes());
-        let _ = Notifications::withdraw(&format!("{NOTIFICATION}{}", self.id));
+        let _ = outside().withdraw(&format!("{NOTIFICATION}{}", self.id));
     }
 }
 
@@ -145,7 +145,13 @@ pub(super) fn ask(
         if app.in_background() {
             let id = format!("{NOTIFICATION}{}", question.id);
             let waits = say("Waiting for your answer");
-            let _ = outside().notify(&id, &client, &waits, true, &[]);
+            let _ = outside().notify(&Notification {
+                id: &id,
+                title: &client,
+                body: &waits,
+                sound: true,
+                ..Notification::default()
+            });
         } else {
             question.attention = app.runtime().map(|runtime| runtime.request_attention());
         }

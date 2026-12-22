@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use stitch_sdk::window::{KeepAwake, LoginItem, Power, WindowApp};
+use stitch_sdk::window::{KeepAwake, LoginItem, Notification, Power, WindowApp};
 
 /// A command that prints nothing works for this long, unless the user says it does until it is done.
 const SILENT: Duration = Duration::from_mins(5);
@@ -99,7 +99,13 @@ fn weak(power: Power, floor: u8) -> Option<String> {
 }
 
 fn sleep_is_back(why: &str) {
-    let _ = outside().notify("awake", &say("Sleep is back on"), why, true, &[]);
+    let _ = outside().notify(&Notification {
+        id: "awake",
+        title: &say("Sleep is back on"),
+        body: why,
+        sound: true,
+        ..Notification::default()
+    });
 }
 
 /// `keepAwakeChanged`. Without the daemon, the interface leaves the closed lid out.

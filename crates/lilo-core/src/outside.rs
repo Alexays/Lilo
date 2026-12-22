@@ -8,12 +8,12 @@ use std::{
     time::Duration,
 };
 use stitch_sdk::{
-    Result, ViewHandle,
+    Result, ViewHandle, native_messaging,
     window::{
         ActivationPolicy, Calendar, CalendarAccess, Clipboard, Dialog, DrawnCursor,
-        FileDialogOptions, KeepAwake, LoginItem, MenuIcon, MenuItem, NotificationButton,
-        Notifications, Power, Rect, SearchIndex, SearchItem, Secrets, ShareItem, Shell, StatusItem,
-        Window, WindowApp,
+        FileDialogOptions, KeepAwake, LoginItem, MenuIcon, MenuItem, Notification,
+        NotificationAnswer, Notifications, Power, Rect, SearchIndex, SearchItem, Secrets,
+        ShareItem, Shell, StatusItem, Window, WindowApp,
     },
 };
 
@@ -28,6 +28,9 @@ pub struct Store {
 /// The menu of an item of the menu bar as it opens, and what hears the command chosen there.
 pub type Menu = Box<dyn Fn() -> Vec<MenuItem>>;
 pub type Choose = Box<dyn FnMut(&str)>;
+
+/// What hears the answers to notifications.
+pub type Heard = Box<dyn FnMut(&str, NotificationAnswer<'_>)>;
 
 /// The system itself, unless `replace` puts another in its place where nobody is at the screen.
 pub trait Outside {
@@ -95,6 +98,10 @@ pub trait Outside {
         lid.and_then(|heard| KeepAwake::lid_closed(reason, heard).ok())
             .unwrap_or_else(|| KeepAwake::new(reason, false))
     }
+    /// Keeps the machine awake while the answer lives, with its screen on too when `display`.
+    fn keep_awake(&self, reason: &str, display: bool) -> KeepAwake {
+        KeepAwake::new(reason, display)
+    }
     fn power(&self) -> Power {
         WindowApp::power()
     }
@@ -121,15 +128,19 @@ pub trait Outside {
     fn alert(&self, title: &str, text: &str) -> Result<()> {
         Dialog::alert(title, text)
     }
-    fn notify(
-        &self,
-        id: &str,
-        title: &str,
-        body: &str,
-        sound: bool,
-        buttons: &[NotificationButton<'_>],
-    ) -> Result<()> {
-        Notifications::post(id, title, body, sound, buttons)
+    fn notify(&self, notification: &Notification<'_>) -> Result<()> {
+        Notifications::post(notification)
+    }
+    /// Hands `heard` the id of each notification the user answers, and how.
+    fn hear_answers(&self, heard: Heard) -> Result<()> {
+        Notifications::on_answer(heard)
+    }
+    fn withdraw(&self, id: &str) -> Result<()> {
+        Notifications::withdraw(id)
+    }
+    /// Where the programs that extensions may speak to are registered.
+    fn native_hosts(&self) -> Vec<PathBuf> {
+        native_messaging::directories()
     }
     /// The key of a developer, as a manifest has it, whose packages count as signed by the extension store.
     fn store_key(&self) -> String {

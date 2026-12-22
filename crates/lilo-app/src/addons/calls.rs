@@ -1,16 +1,35 @@
 //! What extensions tell and ask the app: the end of their loads, their buttons and menus, and the `chrome.*` calls the
 //! engine leaves to its host. A call nothing here serves is refused.
-use super::{Catalog, Id, Result, Shown, event, list, manifest, object, put, string};
-use crate::{Host, page, page::web_url, profiles::Profile, windows::App, words::say};
+mod changes;
+mod downloads;
+mod groups;
+mod identity;
+mod machine;
+mod native;
+mod notices;
+mod past;
+mod speech;
+use super::{
+    Catalog, Id, Result, Shown, commands::running, event, list, manifest, object, put, string,
+};
+use crate::{Host, page, page::web_url, press, profiles::Profile, windows::App, words::say};
+pub use downloads::listen as hear_downloads;
+pub(super) use groups::group_of;
+pub use identity::{CANCELED, watch};
 use lilo_core::{
     chrome,
     extensions::{self, Asked, Call, answer_reply},
     handler::tabs::format_id,
     outside::outside,
 };
-use lilo_store::tabs::{Field, Insert, Node, Section};
+use lilo_store::{
+    import::host,
+    tabs::{Field, Insert, Node, Section},
+};
+pub use notices::NOTIFICATION;
 use std::{
     cell::RefCell,
+    collections::BTreeSet,
     rc::{Rc, Weak},
 };
 use stitch_sdk::{
@@ -31,6 +50,23 @@ pub fn listen(app: &Rc<App>) {
 /// The running app, for work that comes back to this thread without it.
 pub fn app() -> Option<Rc<App>> {
     APP.with_borrow(Weak::upgrade)
+}
+
+/// An extension of a session, by its id in the records.
+type Who = (u64, String);
+
+/// What the calls of extensions leave behind until it is over, or their extension stops.
+#[derive(Default)]
+pub struct Held {
+    /// The events each extension listens to, of those Lilo tells.
+    events: RefCell<BTreeSet<(String, Who)>>,
+    changes: changes::State,
+    downloads: downloads::State,
+    identity: identity::State,
+    machine: machine::State,
+    native: native::State,
+    notices: notices::State,
+    speech: speech::State,
 }
 
 /// Runs `work` on the window `id`, if it is still open, then shows what it changed.
@@ -103,6 +139,13 @@ fn failed(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+/// The host a loaded tab is on, whose zoom it has.
+fn site(tab: Id) -> std::result::Result<String, String> {
+    let view = page::view(tab).ok_or("The tab is not loaded")?;
+    let state = view.state().map_err(failed)?;
+    Ok(host(state.url()).unwrap_or_default())
+}
+
 /// Answers with the number extensions know `tab` by, once it has one.
 fn answer_tab(tab: Id, reply: u64) {
     page::number(tab, move |number| {
@@ -134,7 +177,16 @@ impl App {
         let action = text("action").unwrap_or_default();
         let answer = match action {
             "forward" if call.notice => {
-                caller.note(&call.method, args);
+                match &*call.method {
+                    "listening" => {
+                        let event = args.first().and_then(Value::as_str);
+                        caller.listens(event.unwrap_or_default());
+                    }
+                    "runtime.connectNative"
+                    | "runtime.nativePostMessage"
+                    | "runtime.nativeDisconnect" => caller.native_port(&call.method, args),
+                    method => caller.note(method, args),
+                }
                 Ok(None)
             }
             "forward" => caller.answer(&call.method, args, call.reply),
@@ -184,6 +236,43 @@ impl App {
             Err(error) => answer_reply(call.reply, false, &error),
             Ok(None) => return,
         };
+    }
+}
+
+impl App {
+    /// The extensions that run and listen to `event`.
+    fn listeners(&self, event: &str) -> Vec<Who> {
+        let events = self.addons.held.events.borrow();
+        let from = (event.to_owned(), (0, String::new()));
+        let known = events.range(from..).take_while(|(known, _)| known == event);
+        known.map(|(_, who)| who.clone()).collect()
+    }
+
+    fn tell_listeners(&self, event: &str, args: &str) {
+        for (raw, id) in self.listeners(event) {
+            extensions::send_event(raw, &id, event, args);
+        }
+    }
+
+    fn tell_session(&self, raw: u64, event: &str, args: &str) {
+        for (_, id) in self.listeners(event).iter().filter(|who| who.0 == raw) {
+            extensions::send_event(raw, id, event, args);
+        }
+    }
+
+    /// Lets go of what the extensions that stopped left.
+    pub(super) fn release_stopped(&self) {
+        let runs = |(raw, id): &Who| running(*raw, id).is_some();
+        let mut events = self.addons.held.events.borrow_mut();
+        events.retain(|(_, who)| runs(who));
+        drop(events);
+        self.release_downloads(runs);
+        self.release_identity(runs);
+        self.release_machine(runs);
+        self.release_native(runs);
+        self.release_notices(runs);
+        self.release_speech(runs);
+        self.tell_changes();
     }
 }
 
@@ -241,6 +330,21 @@ pub(super) fn button(
 }
 
 impl Caller<'_> {
+    fn who(&self) -> Who {
+        (self.raw, self.id.clone())
+    }
+
+    fn listens(&self, event: &str) {
+        let mut events = self.app.addons.held.events.borrow_mut();
+        let new = events.insert((event.to_owned(), self.who()));
+        drop(events);
+        if new {
+            self.app.watch_machine();
+            self.app.look_idle();
+            self.app.tell_changes();
+        }
+    }
+
     /// The last used window of the session.
     fn window(&self) -> Option<Rc<Host>> {
         let mut windows = self.app.windows();
@@ -407,6 +511,22 @@ impl Caller<'_> {
                 self.create_tab(&object(vec![("url", string(&url))]), reply)
             }
             "tabs.update" => self.update_tab(args, reply),
+            "search.query" => {
+                let query = first.unwrap_or(&Value::Null);
+                let text = |key| query.get(key).and_then(Value::as_str);
+                let settings = &self.app.profiles.home.settings;
+                let url = press::search(settings, text("text").unwrap_or_default());
+                if matches!(text("disposition"), Some("NEW_TAB" | "NEW_WINDOW")) {
+                    let window = self.window().ok_or("No window is open")?;
+                    self.open(&window, &url, true)?;
+                    return null;
+                }
+                let (id, space) = self.tab(query.get("tabId"))?;
+                let window = self.app.showing(space).pop();
+                let window = window.ok_or("The tab's space is not on screen")?;
+                window.navigate_tab(id, &url).map_err(failed)?;
+                null
+            }
             "tabs.remove" => {
                 let ids = first.and_then(Value::as_array);
                 let ids = ids
@@ -441,6 +561,21 @@ impl Caller<'_> {
                 Ok(None)
             }
             "tabs.setZoom" | "tabs.getZoom" => self.zoom(method, args),
+            "tabs.setZoomSettings" => {
+                let settings = args.iter().rfind(|value| value.as_object().is_some());
+                let other = |key, usual| {
+                    let value = settings.and_then(|settings| settings.get(key)?.as_str());
+                    value.is_some_and(|value| value != usual)
+                };
+                if other("mode", "automatic") || other("scope", "per-origin") {
+                    return Err("Lilo zooms a site as a whole".into());
+                }
+                null
+            }
+            "tabs.getZoomSettings" => {
+                self.tab(first)?;
+                Ok(Some(self.zoom_settings().to_string()))
+            }
             "tabs.move" => self.move_tabs(args, reply),
             "tabs.highlight" => {
                 let info = first.unwrap_or(&Value::Null);
@@ -462,6 +597,13 @@ impl Caller<'_> {
                 self.open(&window, url, true)?;
                 let space = window.space().ok_or("No window is open")?;
                 Ok(Some(self.describe(space).to_string()))
+            }
+            "windows.remove" => {
+                let space = self.space(first)?;
+                let window = self.app.showing(space).pop();
+                let window = window.ok_or("The window is not on screen")?;
+                window.close().map_err(failed)?;
+                null
             }
             "windows.get" => Ok(Some(self.describe(self.space(first)?).to_string())),
             "windows.getCurrent" | "windows.getLastFocused" => {
@@ -528,7 +670,24 @@ impl Caller<'_> {
                 self.suggest(args);
                 null
             }
-            _ => Err(format!("{method} is not available")),
+            "runtime.sendNativeMessage" => self.native_message(args, reply),
+            "tabs.group" | "tabs.ungroup" => self.regroup(method, first.unwrap_or(&Value::Null)),
+            _ => match method
+                .rsplit_once('.')
+                .map_or("", |(namespace, _)| namespace)
+            {
+                "browsingData" => self.browsing_data(method, args, reply),
+                "downloads" => self.downloads(method, args, reply),
+                "identity" => self.identity(method, args, reply),
+                "idle" | "power" | "system.cpu" | "system.display" | "system.memory"
+                | "system.storage" => self.machine(method, args, reply),
+                "notifications" => self.notices(method, args),
+                "sessions" => self.sessions(method, args),
+                "tabGroups" => self.groups(method, args),
+                "topSites" => self.top_sites(),
+                "tts" => self.speech(method, args),
+                _ => Err(format!("{method} is not available")),
+            },
         }
     }
 
@@ -623,18 +782,27 @@ impl Caller<'_> {
         let setting = method == "tabs.setZoom";
         let named = args.first().filter(|_| !setting || args.len() > 1);
         let (id, _) = self.tab(named)?;
-        let view = page::view(id).ok_or("The tab is not loaded")?;
-        if setting {
-            let factor = args.last().and_then(Value::as_f64).unwrap_or_default();
-            #[expect(clippy::cast_possible_truncation, reason = "a zoom factor")]
-            view.set_zoom(factor as f32).map_err(failed)?;
-            return Ok(Some(NULL.into()));
+        let shown = self.factor(id)?;
+        if !setting {
+            return Ok(Some(shown.to_string()));
         }
-        let state = view.state().map_err(failed)?;
-        let site = lilo_store::import::host(state.url()).unwrap_or_default();
-        let partition = self.private.map(format_id);
-        let factor = self.profile.core.zoom(&site, partition.as_deref());
-        Ok(Some(factor.unwrap_or(1.).to_string()))
+        let factor = args.last().and_then(Value::as_f64).unwrap_or_default();
+        #[expect(clippy::cast_possible_truncation, reason = "a zoom in percent")]
+        let delta = ((factor - shown) * 100.).round() as i32;
+        // 0 asks for the usual zoom, and is also what a change of nothing would be.
+        if factor == 0. || delta != 0 {
+            let delta = if factor == 0. { 0 } else { delta };
+            let zoomed = self
+                .app
+                .adjust_zoom(self.profile, self.private, &site(id)?, delta);
+            zoomed.map_err(failed)?;
+        }
+        Ok(Some(NULL.into()))
+    }
+
+    /// The zoom of a loaded tab, which is its site's.
+    fn factor(&self, id: Id) -> std::result::Result<f64, String> {
+        Ok(self.profile.core.zoom_level(self.private, &site(id)?))
     }
 
     fn move_tabs(&self, args: &[Value<'_>], reply: u64) -> Answer {

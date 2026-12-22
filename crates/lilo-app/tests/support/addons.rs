@@ -1,3 +1,4 @@
+mod apis;
 mod commands;
 mod keyboard;
 pub mod relaunch;
@@ -19,5 +20,6 @@ pub fn exercise(browser: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     super::click_and_type(browser, app, browser.view().unwrap(), 0.7)?;
     relaunch::surfaces(browser, app, false)?;
     commands::exercise(browser, app, dir)?;
+    apis::exercise(browser, app, dir)?;
     relaunch::change(dir)
 }

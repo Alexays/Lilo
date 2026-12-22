@@ -12,18 +12,96 @@ use stitch_embed::{
     STITCH_DOWNLOAD_DONE, STITCH_DOWNLOAD_FAILED, STITCH_DOWNLOAD_PAUSED, STITCH_EVENT_DOWNLOAD,
     STITCH_EVENT_DOWNLOAD_PROGRESS, StitchStatus,
 };
-use stitch_sdk::{Decision, HostEvent, json::Value, window::FileDialogOptions};
+use stitch_sdk::{
+    Decision, DownloadRequest, HostEvent, ReplyHandle, json::Value, window::FileDialogOptions,
+};
 
 /// The source of rows whose resume data is what Stitch names their body with; the rows of earlier versions have their own.
 const STITCH: &str = "stitch";
+/// Why a download the user or an extension ended has no file, as Chrome names it.
+const CANCELLED: &str = "USER_CANCELED";
 
-thread_local! {
-    static ENDED: Cell<fn(&Core, &Download)> = const { Cell::new(|_, _| ()) };
+/// What became of a download.
+#[derive(Debug)]
+pub enum Change<'a> {
+    /// The transfer of this number has a row.
+    Started(u64, &'a Download),
+    /// The row as it was, then as it is.
+    Updated(&'a Download, &'a Download),
+    /// It completed or failed by itself.
+    Ended(&'a Download),
+    Erased(i64),
+    /// The transfer of this number, which Lilo asked for, ended without a row.
+    Refused(u64),
 }
 
-/// Hands `told` each download of this thread's profiles that completes or fails by itself, a private space's left out.
-pub fn on_download_end(told: fn(&Core, &Download)) {
-    ENDED.set(told);
+/// Who hears of the downloads of this thread's profiles, those of a private space with its id.
+#[derive(Clone, Copy, Debug)]
+pub struct Hooks {
+    pub changed: fn(&Core, Option<Id>, Change<'_>),
+    /// Whether the transfer of this number waits for [`Core::name_download`]. The row is the one it is to have.
+    pub names: fn(&Core, Option<Id>, u64, &Download) -> bool,
+}
+
+thread_local! {
+    static HOOKS: Cell<Hooks> = const {
+        Cell::new(Hooks {
+            changed: |_, _, _| (),
+            names: |_, _, _, _| false,
+        })
+    };
+}
+
+pub fn on_downloads(hooks: Hooks) {
+    HOOKS.set(hooks);
+}
+
+pub(super) fn changed(core: &Core, private: Option<Id>, change: Change<'_>) {
+    (HOOKS.get().changed)(core, private, change);
+}
+
+/// What to do about a file that has the name already.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Conflict {
+    #[default]
+    Rename,
+    Overwrite,
+    Ask,
+}
+
+/// How an extension wants a file saved.
+#[derive(Clone, Debug, Default)]
+pub struct Wish {
+    /// Its path in the downloads folder, the server's name when empty.
+    pub name: String,
+    pub conflict: Conflict,
+    /// The user picks the place.
+    pub ask: bool,
+}
+
+impl Wish {
+    /// Whether its path stays inside the downloads folder and hides nothing.
+    pub fn fits(&self) -> bool {
+        self.name.is_empty() || self.name.split('/').all(|part| safe_name(part) == part)
+    }
+}
+
+#[derive(Debug, Default)]
+pub(in crate::handler) struct Asked {
+    /// The row it starts over, zero for a new one.
+    row: i64,
+    wish: Wish,
+}
+
+/// The response of a download, which waits for a place.
+#[derive(Debug)]
+pub(in crate::handler) struct Waiting {
+    private: Option<Id>,
+    transfer: u64,
+    reply: ReplyHandle,
+    asked: Option<Asked>,
+    /// Its destination is still empty.
+    row: Download,
 }
 
 impl Transfer {
@@ -96,6 +174,7 @@ pub(super) fn updated(row: &Download) -> Vec<u8> {
 /// A transfer cancelled, its unfinished file with it.
 fn interrupt(row: &mut Download) {
     "interrupted".clone_into(&mut row.state);
+    row.error = Some(CANCELLED.into());
     row.ended = Some(now());
     row.missing = true;
 }
@@ -128,35 +207,46 @@ impl Core {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn destination(&self, name: &str) -> Option<PathBuf> {
-        let name = safe_name(name);
-        if !self
-            .settings
-            .get("askDownloadLocation", |v| v == Some("true"))
-            && let Some(dir) = self.chosen_folder()
-        {
-            return available(&dir, name);
+    /// Where `wish` puts a file the server calls `name`; none when the user gives up. What it takes the place of is gone.
+    fn destination(&self, name: &str, wish: &Wish) -> Option<PathBuf> {
+        let name = match &*wish.name {
+            "" => safe_name(name),
+            wished => wished,
+        };
+        let ask = |v: Option<&str>| v == Some("true");
+        let asks = wish.ask || self.settings.get("askDownloadLocation", ask);
+        let mut path = None;
+        if let Some(dir) = self.chosen_folder().filter(|_| !asks) {
+            let target = dir.join(name);
+            let folder = target.parent()?;
+            let last = target.file_name()?.to_str()?;
+            std::fs::create_dir_all(folder).ok()?;
+            if wish.conflict == Conflict::Rename {
+                return available(folder, last);
+            }
+            let taken = target.exists() && wish.conflict == Conflict::Ask;
+            path = Some(target).filter(|_| !taken);
         }
-        outside()
-            .save_file(&FileDialogOptions {
-                default_name: Some(name.into()),
+        let path = path.or_else(|| {
+            let options = FileDialogOptions {
+                default_name: name.rsplit('/').next().map(Into::into),
                 ..FileDialogOptions::default()
-            })
-            .ok()?
+            };
+            outside().save_file(&options).ok()?
+        })?;
+        // Stitch writes new files alone.
+        if path.is_file() {
+            std::fs::remove_file(&path).ok()?;
+        }
+        Some(path)
     }
 
-    fn start_download(&self, private: Option<Id>, e: &mut HostEvent) -> Option<Vec<u8>> {
-        let reply = e.reply.take()?;
+    fn start_download(&self, private: Option<Id>, e: &mut HostEvent) {
+        let Some(reply) = e.reply.take() else { return };
         let validator = e.download_validator();
         let asked = self.lists().asked.remove(&(private, e.id));
         if !e.user_gesture && asked.is_none() {
-            return None;
-        }
-        let path = self.destination(&e.name)?;
-        let destination = path.to_str()?;
-        let filename = path.file_name()?.to_str()?;
-        if reply.answer(Decision::Allow, destination, "") != StitchStatus::Ok {
-            return None;
+            return;
         }
         let source = if e.url.starts_with("blob:") {
             "blob"
@@ -164,10 +254,10 @@ impl Core {
             STITCH
         };
         let row = Download {
-            id: asked.unwrap_or_default(),
+            id: 0,
             url: std::mem::take(&mut e.url),
-            filename: filename.into(),
-            destination: destination.into(),
+            filename: std::mem::take(&mut e.name),
+            destination: String::new(),
             received: 0,
             total: e.total,
             state: "inProgress".into(),
@@ -179,6 +269,69 @@ impl Core {
             missing: false,
             source: source.into(),
         };
+        let waits = (HOOKS.get().names)(self, private, e.id, &row);
+        let waiting = Waiting {
+            private,
+            transfer: e.id,
+            reply,
+            asked,
+            row,
+        };
+        if waits {
+            self.lists().waiting.push(waiting);
+        } else {
+            self.place_download(waiting);
+        }
+    }
+
+    /// Saves the download that waits for its name, `wished` in place of what it was asked with, if it still waits.
+    pub fn name_download(&self, private: Option<Id>, transfer: u64, wished: Option<Wish>) {
+        let mut lists = self.lists();
+        let mine = |known: &Waiting| (known.private, known.transfer) == (private, transfer);
+        let at = lists.waiting.iter().position(mine);
+        let waiting = at.map(|at| lists.waiting.swap_remove(at));
+        drop(lists);
+        let Some(mut waiting) = waiting else { return };
+        if let Some(wish) = wished {
+            let asked = waiting.asked.get_or_insert_default();
+            let ask = asked.wish.ask;
+            asked.wish = Wish { ask, ..wish };
+        }
+        self.place_download(waiting);
+    }
+
+    fn place_download(&self, waiting: Waiting) {
+        let Waiting {
+            private,
+            transfer,
+            reply,
+            asked,
+            mut row,
+        } = waiting;
+        let wanted = asked.is_some();
+        let Asked { row: id, wish } = asked.unwrap_or_default();
+        let path = self.destination(&row.filename, &wish);
+        let place = path.as_ref().and_then(|path| {
+            let place = (path.to_str()?, path.file_name()?.to_str()?);
+            (reply.answer(Decision::Allow, place.0, "") == StitchStatus::Ok).then_some(place)
+        });
+        let Some((destination, filename)) = place else {
+            if wanted {
+                changed(self, private, Change::Refused(transfer));
+            }
+            return;
+        };
+        row.id = id;
+        row.filename = filename.into();
+        row.destination = destination.into();
+        let id = self.add_download(private, row, Some(transfer));
+        if let Some(row) = self.download(private, id) {
+            changed(self, private, Change::Started(transfer, &row));
+        }
+    }
+
+    /// Puts `row` in the list, in place of the one with its id if there is one, and shows it: its id.
+    fn add_download(&self, private: Option<Id>, row: Download, transfer: Option<u64>) -> i64 {
         let mut lists = self.lists();
         let list = lists.of(private);
         // The path was free: a row that had its file there has lost it.
@@ -192,19 +345,29 @@ impl Core {
         } else {
             list.insert(row)
         };
-        lists.active.insert((private, e.id), Transfer::new(id));
-        let message = updated(lists.of(private).get(id)?);
+        if let Some(transfer) = transfer {
+            let transfer = (private, transfer);
+            lists.active.insert(transfer, Transfer::new(id));
+        }
+        let message = lists.of(private).get(id).map(updated);
         drop(lists);
         for id in lost {
             self.lose_file(private, id);
         }
-        Some(message)
+        if let Some(message) = message {
+            self.tell(private, &message);
+        }
+        id
     }
 
     fn progress(&self, private: Option<Id>, e: &HostEvent) -> Option<Vec<u8>> {
         let mut lists = self.lists();
-        if e.download_state == STITCH_DOWNLOAD_FAILED {
-            lists.asked.remove(&(private, e.id));
+        if e.download_state == STITCH_DOWNLOAD_FAILED
+            && lists.asked.remove(&(private, e.id)).is_some()
+        {
+            drop(lists);
+            changed(self, private, Change::Refused(e.id));
+            return None;
         }
         let received = i64::try_from(e.received).unwrap_or(i64::MAX);
         let transfer = lists.active.get_mut(&(private, e.id))?;
@@ -230,6 +393,8 @@ impl Core {
         if row.state == state && row.received == received && row.total == e.total {
             return None;
         }
+        // Only the count of bytes changes most of the time, which nobody but the interface hears.
+        let before = (row.state != state || row.total != e.total).then(|| row.clone());
         list.edit(id, |r| {
             r.received = received;
             r.total = e.total;
@@ -246,8 +411,11 @@ impl Core {
         });
         let row = list.get(id)?.clone();
         drop(lists);
-        if ended && private.is_none() {
-            ENDED.get()(self, &row);
+        if let Some(before) = &before {
+            changed(self, private, Change::Updated(before, &row));
+        }
+        if ended {
+            changed(self, private, Change::Ended(&row));
         }
         let mut message = updated(&row);
         if speed > 0 {
@@ -300,7 +468,10 @@ impl Core {
     pub fn download_events(&self, private: Option<Id>, events: &mut Vec<HostEvent>) {
         events.retain_mut(|e| {
             let message = match e.kind {
-                STITCH_EVENT_DOWNLOAD => self.start_download(private, e),
+                STITCH_EVENT_DOWNLOAD => {
+                    self.start_download(private, e);
+                    None
+                }
                 STITCH_EVENT_DOWNLOAD_PROGRESS => self.progress(private, e),
                 _ => return true,
             };
@@ -343,11 +514,65 @@ impl Core {
 
     /// Saves what is at `url` for the user, who asked Lilo and not the page.
     pub fn save_url(&self, private: Option<Id>, url: &str) -> io::Result<()> {
-        if let Some(profile) = self.profile(private) {
-            let transfer = profile.download(url).map_err(io::Error::other)?;
-            self.lists().asked.insert((private, transfer), 0);
+        let request = DownloadRequest {
+            url,
+            ..DownloadRequest::default()
+        };
+        self.save(private, &request, Wish::default()).map(|_| ())
+    }
+
+    /// Saves the answer of `request`: the number of the transfer, which `Change::Started` or `Refused` tells of.
+    pub fn save(
+        &self,
+        private: Option<Id>,
+        request: &DownloadRequest<'_>,
+        wish: Wish,
+    ) -> io::Result<u64> {
+        if !wish.fits() {
+            return Err(io::Error::other("Invalid filename"));
         }
-        Ok(())
+        let profile = self.profile(private);
+        let profile = profile.ok_or(io::ErrorKind::NotFound)?;
+        let transfer = profile.download(request).map_err(io::Error::other)?;
+        let asked = Asked { row: 0, wish };
+        self.lists().asked.insert((private, transfer), asked);
+        Ok(transfer)
+    }
+
+    /// Saves `bytes`, which `url` holds itself, as a download that is over: the id of its row, none when the user
+    /// gives up.
+    pub fn save_bytes(
+        &self,
+        private: Option<Id>,
+        (url, mime, bytes): (&str, &str, &[u8]),
+        wish: &Wish,
+    ) -> io::Result<Option<i64>> {
+        if !wish.fits() {
+            return Err(io::Error::other("Invalid filename"));
+        }
+        let Some(path) = self.destination("download", wish) else {
+            return Ok(None);
+        };
+        std::fs::write(&path, bytes)?;
+        let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let row = Download {
+            id: 0,
+            url: url.into(),
+            filename: name.into_owned(),
+            destination: path.to_string_lossy().into_owned(),
+            received: size,
+            total: size,
+            state: "complete".into(),
+            error: None,
+            resume: None,
+            started: now(),
+            ended: Some(now()),
+            mime: (!mime.is_empty()).then(|| mime.into()),
+            missing: false,
+            source: "blob".into(),
+        };
+        Ok(Some(self.add_download(private, row, None)))
     }
 
     /// Takes a paused or interrupted download up on the same row: from where it stopped, or from its start when the
@@ -374,7 +599,7 @@ impl Core {
             || lists
                 .asked
                 .iter()
-                .map(|(key, &row)| (key, row))
+                .map(|(key, asked)| (key, asked.row))
                 .find_map(mine)
                 .is_some()
         {
@@ -384,8 +609,14 @@ impl Core {
         let validator = row.resume.as_deref();
         let validator = validator.filter(|_| row.source == STITCH && !row.missing);
         let Some(validator) = validator.filter(|_| path.is_file()) else {
-            let transfer = profile.download(&row.url).map_err(io::Error::other)?;
-            lists.asked.insert((private, transfer), id);
+            let request = DownloadRequest {
+                url: &row.url,
+                ..DownloadRequest::default()
+            };
+            let transfer = profile.download(&request).map_err(io::Error::other)?;
+            let wish = Wish::default();
+            let asked = Asked { row: id, wish };
+            lists.asked.insert((private, transfer), asked);
             drop(lists);
             // The answer comes on this thread later, when its name is free again for the new file.
             return self.remove_download_file(private, id);
@@ -399,10 +630,11 @@ impl Core {
             "inProgress".clone_into(&mut row.state);
             (row.ended, row.error) = (None, None);
         });
-        let message = list.get(id).map(updated);
+        let now = list.get(id).cloned();
         drop(lists);
-        if let Some(message) = message {
-            self.tell(private, &message);
+        if let Some(now) = now {
+            self.tell(private, &updated(&now));
+            changed(self, private, Change::Updated(&row, &now));
         }
         Ok(())
     }
@@ -443,25 +675,38 @@ impl Core {
                 return None;
             }
             lists.active.remove(&key)?;
-            let list = lists.of(private);
-            list.edit(id, interrupt);
-            return Some(updated(list.get(id)?));
+            return self.end_download(lists, private, id, interrupt);
         }
-        let list = lists.of(private);
         // Paused by an earlier run: what is on disk stays the row's.
-        if action == "cancelDownload" && list.get(id)?.state == "paused" {
-            list.edit(id, |row| {
+        if action == "cancelDownload" && lists.of(private).get(id)?.state == "paused" {
+            return self.end_download(lists, private, id, |row| {
                 "interrupted".clone_into(&mut row.state);
+                row.error = Some(CANCELLED.into());
                 row.ended = Some(now());
             });
-            return Some(updated(list.get(id)?));
         }
         if action != "eraseDownload" {
             return None;
         }
-        list.remove(id);
+        lists.of(private).remove(id);
         drop(lists);
+        changed(self, private, Change::Erased(id));
         Some(format!(r#"{{"event":"downloadErased","id":{id}}}"#).into_bytes())
+    }
+    fn end_download(
+        &self,
+        mut lists: MutexGuard<'_, Lists>,
+        private: Option<Id>,
+        id: i64,
+        end: impl FnOnce(&mut Download),
+    ) -> Option<Vec<u8>> {
+        let list = lists.of(private);
+        let before = list.get(id)?.clone();
+        list.edit(id, end);
+        let row = list.get(id)?.clone();
+        drop(lists);
+        changed(self, private, Change::Updated(&before, &row));
+        Some(updated(&row))
     }
 }
 
@@ -479,6 +724,17 @@ fn remote_names_cannot_select_a_path_or_hide_an_extension() {
         assert_eq!(safe_name(name), "download");
     }
     assert_eq!(safe_name(" résumé.txt "), "résumé.txt");
+    let fits = |name: &str| {
+        let wish = Wish {
+            name: name.into(),
+            ..Wish::default()
+        };
+        wish.fits()
+    };
+    assert!(fits("") && fits("a.txt") && fits("a/b/c.txt"));
+    for name in ["/a", "a//b", "../a", "a/.b", "a/"] {
+        assert!(!fits(name), "{name}");
+    }
 }
 
 #[test]

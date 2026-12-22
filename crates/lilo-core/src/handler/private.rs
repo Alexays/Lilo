@@ -18,7 +18,7 @@ impl Core {
     }
 
     /// The Stitch profile of a private space, or the regular one.
-    pub(crate) fn profile(&self, private: Option<Id>) -> Option<ProfileHandle> {
+    pub fn profile(&self, private: Option<Id>) -> Option<ProfileHandle> {
         match private {
             Some(space) => self.privates().get(&space).map(|p| p.profile),
             None => Some(ProfileHandle::from_raw(

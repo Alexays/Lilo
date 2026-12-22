@@ -536,9 +536,9 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | terminalFontSize | done | crates/lilo-app/tests/support/choices.rs |
 | terminalLidBatteryFloor | done | crates/lilo-app/tests/support/choices.rs |
 | terminalLidClosed | done | crates/lilo-app/tests/support/choices.rs |
-| terminalLidFreezeApps | missing | stopping the other apps takes a helper that signals their processes as root: the interface leaves it out |
+| terminalLidFreezeApps | dropped | agreed on 2026-12-22: stopping the other apps takes a helper that signals their processes as root |
 | terminalLidMaxHours | done | crates/lilo-app/tests/support/choices.rs |
-| terminalLidNeverFreeze | missing | stopping the other apps takes a helper that signals their processes as root: the interface leaves it out |
+| terminalLidNeverFreeze | dropped | agreed on 2026-12-22: stopping the other apps takes a helper that signals their processes as root |
 | terminalNotifyLongCommands | done | crates/lilo-app/tests/support/choices.rs |
 | terminalOptionAsMeta | done | crates/lilo-app/tests/support/choices.rs |
 | terminalPreventSleep | done | crates/lilo-app/tests/support/choices.rs |
@@ -820,6 +820,28 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Select All | done | crates/lilo-app/tests/support/terminals.rs |
 | Clear Screen | done | crates/lilo-app/tests/support/terminals.rs |
 
+## Context menu of pages
+
+| Name | State | Proof |
+| --- | --- | --- |
+| Back | done | crates/lilo-app/tests/support/files.rs |
+| Forward | done | crates/lilo-app/tests/support/files.rs |
+| Reload | done | crates/lilo-app/tests/support/files.rs |
+| Copy Page URL | done | crates/lilo-app/tests/support/files.rs |
+| Bookmark This Page | done | crates/lilo-app/tests/support/files.rs |
+| Translate Page | done | crates/lilo-app/tests/support/files.rs |
+| Search with %@ | done | crates/lilo-app/tests/support/files.rs |
+| Search Image with %@ | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in New Tab | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in New Window | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in New Private Space | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in Split View | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in Little Window | done | crates/lilo-app/tests/support/files.rs |
+| Download Image | done | crates/lilo-app/tests/support/files.rs |
+| Download Linked File | done | crates/lilo-app/tests/support/files.rs |
+| Inspect Element | done | crates/lilo-app/tests/support/files.rs |
+| Items of extensions | done | crates/lilo-app/src/addons/menus.rs |
+
 ## Context menus of the sidebar
 
 | Name | State | Proof |
@@ -836,6 +858,64 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Tab Position | done | crates/lilo-app/tests/support/menus.rs |
 | Close | done | crates/lilo-app/tests/support/shell.rs |
 
+## Extension APIs
+
+The `chrome.*` calls the engine leaves to Lilo.
+
+| Name | State | Proof |
+| --- | --- | --- |
+| search.query | done | crates/lilo-app/tests/support/addons/commands.rs |
+| browsingData.remove | done | crates/lilo-app/tests/support/addons/apis.js |
+| browsingData.settings | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.download | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.search | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.pause | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.resume | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.cancel | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.erase | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.open | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.show | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.showDefaultFolder | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.removeFile | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.acceptDanger | done | crates/lilo-app/tests/support/addons/apis.js |
+| downloads.getFileIcon | done | crates/lilo-app/tests/support/addons/apis.js |
+| identity.getAuthToken | done | crates/lilo-app/tests/support/addons/apis.js |
+| identity.launchWebAuthFlow | done | crates/lilo-app/tests/support/addons/apis.js |
+| identity.removeCachedAuthToken | done | crates/lilo-app/tests/support/addons/apis.js |
+| identity.clearAllCachedAuthTokens | done | crates/lilo-app/tests/support/addons/apis.js |
+| identity.getProfileUserInfo | done | crates/lilo-app/tests/support/addons/apis.js |
+| idle.queryState | done | crates/lilo-app/tests/support/addons/apis.js |
+| idle.setDetectionInterval | done | crates/lilo-app/tests/support/addons/apis.js |
+| notifications.create | done | crates/lilo-app/tests/support/addons/apis.js |
+| notifications.update | done | crates/lilo-app/tests/support/addons/apis.js |
+| notifications.clear | done | crates/lilo-app/tests/support/addons/apis.js |
+| notifications.getAll | done | crates/lilo-app/tests/support/addons/apis.js |
+| notifications.getPermissionLevel | done | crates/lilo-app/tests/support/addons/apis.js |
+| power.requestKeepAwake | done | crates/lilo-app/tests/support/addons/apis.js |
+| power.releaseKeepAwake | done | crates/lilo-app/tests/support/addons/apis.js |
+| runtime.connectNative | done | crates/lilo-app/tests/support/addons/apis.js |
+| runtime.sendNativeMessage | done | crates/lilo-app/tests/support/addons/apis.js |
+| sessions.getRecentlyClosed | done | crates/lilo-app/tests/support/addons/apis.js |
+| sessions.restore | done | crates/lilo-app/tests/support/addons/apis.js |
+| system.cpu.getInfo | done | crates/lilo-app/tests/support/addons/apis.js |
+| system.display.getInfo | done | crates/lilo-app/tests/support/addons/apis.js |
+| system.memory.getInfo | done | crates/lilo-app/tests/support/addons/apis.js |
+| system.storage.getInfo | done | crates/lilo-app/tests/support/addons/apis.js |
+| tabGroups.get | done | crates/lilo-app/tests/support/addons/apis.js |
+| tabGroups.query | done | crates/lilo-app/tests/support/addons/apis.js |
+| tabGroups.update | done | crates/lilo-app/tests/support/addons/apis.js |
+| tabGroups.move | done | crates/lilo-app/tests/support/addons/apis.js |
+| tabs.group | done | crates/lilo-app/tests/support/addons/apis.js |
+| tabs.ungroup | done | crates/lilo-app/tests/support/addons/apis.js |
+| topSites.get | done | crates/lilo-app/tests/support/addons/apis.js |
+| tts.speak | done | crates/lilo-app/tests/support/addons/apis.js |
+| tts.stop | done | crates/lilo-app/tests/support/addons/apis.js |
+| tts.pause | done | crates/lilo-app/tests/support/addons/apis.js |
+| tts.resume | done | crates/lilo-app/tests/support/addons/apis.js |
+| tts.isSpeaking | done | crates/lilo-app/tests/support/addons/apis.js |
+| tts.getVoices | done | crates/lilo-app/tests/support/addons/apis.js |
+| windows.remove | done | crates/lilo-app/tests/support/addons/apis.js |
+
 ## Features
 
 | Name | State | Proof |
@@ -850,7 +930,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | done | crates/lilo-app/tests/support/store.rs |
 | Fully custom keyboard shortcuts, with the Lilo and Arc presets, and a `Ctrl+Tab` switcher in recent order | done | crates/lilo-app/tests/support/keys.rs |
 | Onboarding with browser import and password manager install | done | crates/lilo-app/tests/support/store.rs |
-| Chrome MV3 extensions with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | done | crates/lilo-app/tests/support/store.rs |
+| Chrome MV3 extensions with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | done | crates/lilo-app/tests/support/addons/commands.rs |
 | Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer | done | crates/lilo-app/tests/support/guard.rs |
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | done | crates/lilo-app/tests/support/captures.rs |

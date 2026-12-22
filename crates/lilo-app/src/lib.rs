@@ -25,6 +25,7 @@ mod onboarding;
 mod overlays;
 mod package;
 mod pages;
+mod press;
 mod processes;
 mod profiles;
 mod quit;
@@ -68,8 +69,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::SystemTime;
 use stitch_sdk::window::{
-    CalendarEvent, ChildId, Intent, IntentValue, ItemState, KeyEvent, MenuAction, MenuItem, Quit,
-    ScriptCall, ScriptValue, UsagePage, Window, WindowApp, WindowEvent,
+    CalendarEvent, ChildId, ContextMenuRequest, Intent, IntentValue, ItemState, KeyEvent,
+    MenuAction, MenuItem, Quit, ScriptCall, ScriptValue, UsagePage, Window, WindowApp, WindowEvent,
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
@@ -257,6 +258,14 @@ impl Browser {
     }
     pub fn menu(&self, menu: &str) -> Vec<MenuItem> {
         self.front().fill(menu)
+    }
+    /// The menu of a press on the shown page, and what choosing in it does.
+    pub fn page_menu(&self, on: &ContextMenuRequest) -> Vec<MenuItem> {
+        self.front().page_menu(on)
+    }
+    pub fn choose_on_page(&self, on: &ContextMenuRequest, command: &str) -> Result<()> {
+        let view = self.view().ok_or("no page")?;
+        self.front().page_command(view, on, command)
     }
     pub fn context_menu(&self, action: &str, payload: &Value<'_>) -> Vec<MenuItem> {
         self.front().context_menu(action, payload)
@@ -666,17 +675,8 @@ impl Host {
                     };
                     // Settings lists and resets the regular profile's levels.
                     let private = self.private_space().filter(|_| !reset);
-                    let factor = self.core().adjust_zoom(private, site, delta)?;
-                    let event = format!(r#"{{"event":"zoomChanged","level":{factor}}}"#);
-                    for window in self.app.windows() {
-                        let state = window.page().view().map(ViewHandle::state).transpose()?;
-                        if state.is_some_and(|s| host(s.url()).as_deref() == Some(site))
-                            && private == window.private_space()
-                            && window.core().profile_id() == self.core().profile_id()
-                        {
-                            chrome::send(window.id, event.as_bytes());
-                        }
-                    }
+                    self.app
+                        .adjust_zoom(&self.profile(), private, site, delta)?;
                     if reset {
                         chrome::send(self.id, &self.core().zoom_levels());
                     }

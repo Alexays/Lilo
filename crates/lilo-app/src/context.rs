@@ -142,6 +142,8 @@ impl Host {
                 let id = text("id").unwrap_or_default();
                 let pick = |action| event("extensionMenuAction", &[("id", id), ("action", action)]);
                 if let Some(pinned) = payload.get("pinned") {
+                    menu.0.extend(self.button_items(id));
+                    menu.line();
                     let title = if pinned.truthy() {
                         "Unpin from Address Bar"
                     } else {

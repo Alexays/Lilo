@@ -1,6 +1,6 @@
 //! What goes from a page to the disk and to other apps, and back: downloads, saved pages, the share sheet, print, the QR
 //! code and opened files.
-use super::{Browser, Result, WAIT, WindowApp, desk, loaded};
+use super::{Browser, Result, WAIT, WindowApp, desk, loaded, menus};
 use desk::{Desk, text};
 use std::{
     fs,
@@ -10,7 +10,11 @@ use std::{
     process::Command,
     time::Duration,
 };
-use stitch_sdk::{Context, json::Value};
+use stitch_sdk::{
+    Context,
+    json::Value,
+    window::{ContextMenuRequest, MenuItem, WindowEvent},
+};
 
 const PAGE: &str = "<!doctype html><title>Rose/Red: one</title><h1>Rivers</h1>
 <style>h1{color:rgb(1,2,3)}</style><a style='position:fixed;inset:0' download href='/report.txt'>Save</a>";
@@ -36,6 +40,130 @@ fn slow() -> Result<String> {
         }
     });
     Ok(url)
+}
+
+/// A press on a link, or on what is selected.
+fn press(link: &str, selection: &str) -> ContextMenuRequest {
+    ContextMenuRequest {
+        x: 0.,
+        y: 0.,
+        media: 0,
+        editable: false,
+        link_url: link.into(),
+        link_text: String::new(),
+        src_url: String::new(),
+        selection_text: selection.into(),
+        misspelled: false,
+        guesses: Vec::new(),
+    }
+}
+
+/// What the menu of a press on the page offers, and what choosing in it does.
+fn page_menu(
+    b: &Browser,
+    app: &WindowApp,
+    desk: &Desk<'_>,
+    folder: &Path,
+    url: &str,
+) -> Result<()> {
+    let start = b.active();
+    let choose = |on: &ContextMenuRequest, title: &str| {
+        let items = menus::listed(b.page_menu(on));
+        b.choose_on_page(on, &menus::command(&items, title))
+    };
+    let offered = |on: &ContextMenuRequest, wanted: &str| {
+        b.page_menu(on).into_iter().any(
+            |item| matches!(item, MenuItem::Item { title, enabled: true, .. } if title == wanted),
+        )
+    };
+    let page = press("", "");
+    for title in ["Reload", "Copy Page URL", "Bookmark This Page"] {
+        assert!(offered(&page, title), "{title}");
+    }
+    assert!(!offered(&page, "Back") && !offered(&page, "Open Link in New Tab"));
+    choose(&page, "Copy Page URL")?;
+    assert_eq!(desk.takes("copy").1, format!("{url}page").as_bytes());
+
+    // A link and a search open beside the page, which stays in front.
+    let link = press(&format!("{url}page"), "");
+    assert!(!offered(&link, "Reload"));
+    let engine = format!(r#"[{{"id":"mine","name":"Mine","urlTemplate":"{url}page#%s"}}]"#);
+    desk.set("searchEngines", &engine);
+    desk.set("searchEngine", "mine");
+    for (on, title, opened) in [
+        (&link, "Open Link in New Tab", "/page"),
+        (
+            &press("", "red rose"),
+            "Search with Mine",
+            "/page#red%20rose",
+        ),
+    ] {
+        choose(on, title)?;
+        assert_eq!(b.active(), start);
+        b.choose("nextTab");
+        assert_ne!(b.active(), start);
+        loaded(b, app, opened, "Rose/Red: one");
+        desk.run("closeTab", "null")?;
+        b.command("switchTab", &crate::payload("id", start.unwrap()))?;
+    }
+    desk.set("searchEngine", "google");
+    desk.set("searchEngines", "");
+
+    choose(&link, "Open Link in Little Window")?;
+    assert!(app.run_until(WAIT, || b.littles().iter().any(Option::is_some)));
+    b.post_little(r#"{"action":"littleClose"}"#);
+    assert!(app.run_until(WAIT, || b.littles().is_empty()));
+
+    choose(
+        &press(&format!("{url}linked.bin"), ""),
+        "Download Linked File",
+    )?;
+    desk.hears("downloadUpdated", |e| {
+        text(e, "state") == "complete" && text(e, "filename") == "linked.bin"
+    });
+    assert_eq!(fs::read(folder.join("linked.bin"))?, REPORT);
+    let image = ContextMenuRequest {
+        media: 1,
+        src_url: format!("{url}image.bin"),
+        ..press("", "")
+    };
+    assert!(offered(&image, "Search Image with Google Lens") && !offered(&image, "Reload"));
+    choose(&image, "Download Image")?;
+    desk.hears("downloadUpdated", |e| {
+        text(e, "state") == "complete" && text(e, "filename") == "image.bin"
+    });
+
+    choose(&link, "Open Link in Split View")?;
+    assert!(b.menu_state("closeSplitPane").unwrap().enabled);
+    assert_ne!(b.active(), start);
+    loaded(b, app, "/page", "Rose/Red: one");
+    choose(&page, "Inspect Element")?;
+    assert!(app.run_until(WAIT, || b.devtools().len() == 1));
+    desk.run("closeTab", "null")?;
+    assert!(app.run_until(WAIT, || b.devtools().is_empty()));
+    assert_eq!(b.active(), start);
+
+    desk.forget("spaceCreated");
+    choose(&link, "Open Link in New Private Space")?;
+    let space = text(&desk.hears("spaceCreated", |_| true), "id").to_owned();
+    loaded(b, app, "/page", "Rose/Red: one");
+    assert_ne!(b.active(), start);
+    desk.run("deleteSpace", &format!(r#"{{"id":"{space}"}}"#))?;
+    b.command("switchToRecentTab", &crate::payload("id", start.unwrap()))?;
+    assert_eq!(b.active(), start);
+
+    let first = b.window();
+    let windows = b.windows();
+    choose(&link, "Open Link in New Window")?;
+    assert_eq!(b.windows(), windows + 1);
+    assert!(app.run_until(WAIT, || b.ready()));
+    loaded(b, app, "/page", "Rose/Red: one");
+    desk.run("closeTab", "null")?;
+    b.window_event(WindowEvent::CloseRequested);
+    assert!(app.run_until(WAIT, || b.windows() == windows));
+    first.focus();
+    assert_eq!(b.active(), start);
+    Ok(())
 }
 
 fn downloads(
@@ -203,6 +331,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
         })
     })?;
     downloads(b, app, &desk, &folder, &url)?;
+    page_menu(b, app, &desk, &folder, &url)?;
 
     b.choose("sharePage");
     assert_eq!(desk.takes("share").0, format!("{url}page"));

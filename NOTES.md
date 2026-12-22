@@ -160,7 +160,11 @@ ProfileOptions.remote enables public navigation. LILO_TEST_REMOTE=1 make core-te
 HTTPS against example.com. It failed with NetworkAccessDenied before the change.
 The records are: `<profile> extension <id>` and `<profile> access <id>` in state.log, with the copies in Profiles/<id>/Extensions. Fields lilo-app does not know stay. A copy Lilo 0.21 and before prepared for WebKit (a `_lilo` folder inside) shows as failed.
 addons.rs is the one model: a Catalog per opened profile holds the records, the manifests and what the extensions show. Any change edits a record, then follow_addons hands the engine the whole wanted list (the regular session, then each private space with the extensions allowed there) and each window the rows that changed. Extensions start after the first window painted.
-calls.rs answers what the engine leaves to its host. A space is a window to extensions. windows.create opens a tab in the space on screen, windows.remove is refused, and so is any call not listed there: native messages, notifications, bookmarks and history from private spaces.
+calls.rs answers what the engine leaves to its host. A space is a window to extensions. windows.create opens a tab in the space on screen, windows.remove closes the window that shows it. A call not listed there is refused.
+Each file of addons/calls/ is a group of calls. What a call leaves behind is in `Held`, by session and extension, and goes when the extension stops (release_stopped). The engine says once what an extension listens to ("listening"): nothing is watched or compared for an event nobody hears. changes.rs tells groups, spaces, closed pages and zoom by comparing them each time the app settles. apis.js, run by tests/support/addons/apis.rs, checks every call from an extension.
+Native messaging reads the registrations of the Lilo folder's NativeMessagingHosts, then those of the browsers of the machine. A program has two threads and its two pipes, and two seconds to leave.
+identity: the page ends its flow when its address becomes the extension's own on chromiumapp.org, which no server answers. Google's tokens stay in memory: after a launch, getAuthToken asks for the page again. Never tried against Google.
+Of pausing and resuming a download, the test covers only the refusals; of idle, not the locked screen. Limits of these calls: filenameRegex and urlRegex are ignored in downloads queries, the level of notifications always reads as granted, their lists and progress are not shown, system.storage.ejectDevice is refused, tabGroups.move changes nothing, tabs.group keeps to one window, a zoom is a site's.
 App::place_tabs tells the engine where each loaded tab is, from App::settle and when a window comes forward. lilo-core sends only what changed. The muted flag of a placement is what silences a page: call it after a mute.
 A popup opens in two steps: the engine first grants the tab to the extension, then asks for its popup.
 Keys of extension commands are hidden items of the menu bar. An action of Lilo keeps its keys.
@@ -170,7 +174,7 @@ addons/store.rs installs from the store, whoever asks: a button of the interface
 The store's page gets its calls from the engine on the store's own address alone, which a test cannot serve through stitch-sdk: tests/support/store.rs hands them to Lilo with Browser::store_page, so the page's button itself is only proven by Stitch.
 A package must carry the store's signature. outside().store_key, empty but in a test, names one more developer key to trust.
 addons/updates.rs looks for updates when the user asks, at launch and when a window comes to the front, by itself at most once per five hours and without a timer. Only the opened profiles are looked at, and a look that failed waits as long. A thread asks the store and unpacks, the app's thread puts the folder in place. The version before waits in `.<id>.update-bak` until the new one runs, and comes back if it does not. An update that adds permissions is only listed until the user asks for it. The new version is loaded over the one that runs, so the extension hears of an update and keeps its alarms. An extension in use is reloaded at once, without runtime.onUpdateAvailable, and two profiles with the same extension download it twice. Never run against the real store.
-Extensions add nothing to page context menus. An icon given as pixels is not drawn.
+An icon given as pixels is not drawn.
 tests/support/addons is the only test of tab placement and of calls through the engine. Not checked on screen: every dialog, menu and popup of extensions, and a real folder of an earlier Lilo.
 
 ## History commands
@@ -925,7 +929,7 @@ spelling.rs keeps the choices of Spelling and Substitutions, which Stitch forget
 Shortcuts::record decides what recorded keys do: kept, refused for the action that has them, or waited for. The App Shortcuts of System Settings win: set_menu_bar reads what macOS gave each item, Settings shows those keys and they conflict like any other. They come by action, so each action needs a command of its own. They are read when the menus are set, so a change made in System Settings shows at the next one.
 words.rs checks that every text written in the sources, menus included, is in the 15 catalogs.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
-Missing, with its own lot: items for agents. Stitch lacks: context menus in cross-process frames.
+Missing, with its own lot: items for agents. press.rs holds the menu of a press on a page: Stitch asks for its items, those of the extensions included. Little windows, the pages of extensions and DevTools have Stitch's own items only. The drawn menu and a real press on a page are not checked on screen.
 tests/support/keys.rs hands App::press the keys Stitch would: recording, the switcher, Command over a link. Not checked on screen: the menus as macOS draws them, the same with real keys, the global shortcut pressed from another app, the page of Lilo Help, which is on the network.
 
 ## Packaging and updates

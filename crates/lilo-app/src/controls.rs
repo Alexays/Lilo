@@ -72,5 +72,6 @@ fn window_chrome_state_changed_follows_what_holds_the_buttons() {
     assert!(held(settings, false, true));
     settings.set("tabPosition", Some("right"));
     assert!(!held(settings, false, true));
+    lilo_store::drain();
     std::fs::remove_dir_all(dir).unwrap();
 }
