@@ -1,6 +1,6 @@
 //! Chromium's DevTools front end on a page, in a window of its own: a private session serves its files, and it talks to
 //! the page over a loopback socket Stitch opens for that origin alone.
-use crate::{Host, Result, addons, windows::App};
+use crate::{Host, Result, addons, scripts, windows::App};
 use std::{
     path::{Component, Path},
     rc::Rc,
@@ -128,6 +128,7 @@ impl Host {
         let config = ViewConfig::new(session.handle(), &url, state);
         let view = ViewHandle::create_with(&config, |_| {})?;
         let child = window.mount_view(&view.handle(), Rect::new(0., 0., width, height))?;
+        window.on_script(|call| scripts::nothing(&call))?;
         let shown = Rc::downgrade(&window);
         window.on_event(move |event| match event {
             WindowEvent::Resize { width, height } => {

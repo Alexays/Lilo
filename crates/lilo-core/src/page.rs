@@ -2,7 +2,7 @@
 mod navigation;
 use navigation::{Navigation, failure};
 mod hosted;
-pub use hosted::{Asked, Hosted, Owner, Place, on_close, on_open};
+pub use hosted::{Asked, Hosted, Owner, Place, on_address, on_close, on_open};
 mod registry;
 use lilo_store::tabs::Id;
 pub(crate) use registry::{Live, drain, hidden, left, live, views};

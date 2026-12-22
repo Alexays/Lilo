@@ -10,7 +10,8 @@ use std::{
 pub struct Package {
     /// The package's Resources, or the source tree.
     root: PathBuf,
-    shipped: bool,
+    /// Whether the program runs from its package.
+    pub(crate) shipped: bool,
     /// The default data folder, inside the home folder.
     pub data: PathBuf,
     /// `None` where no feed replaces this build.

@@ -1,4 +1,4 @@
-use super::{GLANCE_ENDED, Host, Id, Result, Value, parse_id};
+use super::{GLANCE_ENDED, Host, Id, Result, Value, parse_id, spotlight};
 use lilo_core::{chrome, handler::tabs::format_id};
 
 impl Host {
@@ -91,6 +91,7 @@ impl Host {
         for event in home.delete_profile(id, heir)? {
             chrome::broadcast(&event);
         }
+        spotlight::forget(id);
         Ok(())
     }
 

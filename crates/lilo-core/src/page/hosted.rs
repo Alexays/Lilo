@@ -89,6 +89,7 @@ pub struct Asked {
 thread_local! {
     static OPEN: Cell<fn(Asked)> = const { Cell::new(drop) };
     static CLOSE: Cell<fn(ViewHandle, Option<Id>)> = const { Cell::new(|_, _| ()) };
+    static ADDRESS: Cell<fn(Id)> = const { Cell::new(|_| ()) };
 }
 
 /// Hands `open` each page this thread's pages ask for.
@@ -99,6 +100,11 @@ pub fn on_open(open: fn(Asked)) {
 /// Hands `close` each of this thread's pages that a script closes, with its tab.
 pub fn on_close(close: fn(ViewHandle, Option<Id>)) {
     CLOSE.set(close);
+}
+
+/// Hands `address` each of this thread's tabs that goes to another address.
+pub fn on_address(address: fn(Id)) {
+    ADDRESS.set(address);
 }
 
 fn asked(view: ViewHandle, tab: Option<Id>, event: HostEvent) -> Option<Asked> {
@@ -255,6 +261,9 @@ impl Hosted {
                 }
                 if event.changed & METADATA == 0 {
                     return;
+                }
+                if event.changed & STITCH_CHANGED_URL != 0 {
+                    ADDRESS.get()(id);
                 }
                 if hung != state.unresponsive() {
                     hung = state.unresponsive();
