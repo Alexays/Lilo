@@ -44,7 +44,7 @@ body:
     attributes:
       label: Console errors
       description: |
-        Help > Diagnostics, Log tab, "Copy extension logs" copies what extensions logged. For errors on a page, Develop > Show Console (turn on the Develop menu in Settings > Advanced).
+        Develop > Show Console opens the console of the page or the extension page in front.
       render: text
     validations:
       required: false

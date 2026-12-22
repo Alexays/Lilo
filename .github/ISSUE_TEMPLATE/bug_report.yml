@@ -88,7 +88,7 @@ body:
     attributes:
       label: Diagnostics and logs
       description: |
-        In Lilo, open Help > Diagnostics and click "Copy report" (the copy button in the panel's header), then paste the report here.
+        In Lilo, open Help > Diagnostics and click **Copy Report**, then paste the report here.
         For a crash, attach the newest `Lilo-*.ips` from `~/Library/Logs/DiagnosticReports`.
       render: text
     validations:
