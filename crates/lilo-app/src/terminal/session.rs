@@ -127,7 +127,6 @@ pub struct Session {
     pub id: Id,
     settings: Arc<Settings>,
     pty: Arc<Pty>,
-    shell: String,
     /// What it is called to who cannot see it.
     name: String,
     input: Sender<Vec<u8>>,
@@ -206,13 +205,6 @@ impl Session {
     pub fn start(id: Id, launch: Launch, settings: Arc<Settings>) -> io::Result<Arc<Self>> {
         let mut command = login_shell(&launch.user.shell);
         command.env("HOME", &launch.user.home);
-        let shell = launch
-            .user
-            .shell
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
         for (key, value) in [
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
@@ -224,7 +216,7 @@ impl Session {
         if std::env::var_os("LANG").is_none() {
             command.env("LANG", lang());
         }
-        let zsh = shell == "zsh";
+        let zsh = launch.user.shell.ends_with("zsh");
         if zsh {
             let own = launch.integration.join("zsh");
             if own.is_dir() {
@@ -243,7 +235,7 @@ impl Session {
             }
         }
         let first = launch.command.clone().filter(|_| !zsh);
-        let session = Self::run(id, command, shell, launch, settings)?;
+        let session = Self::run(id, command, launch, settings)?;
         if let Some(first) = first {
             session.write(format!("{first}\r").into_bytes());
         }
@@ -254,7 +246,6 @@ impl Session {
     pub fn run(
         id: Id,
         mut command: std::process::Command,
-        shell: String,
         launch: Launch,
         settings: Arc<Settings>,
     ) -> io::Result<Arc<Self>> {
@@ -304,7 +295,6 @@ impl Session {
             id,
             settings,
             pty: Arc::clone(&pty),
-            shell,
             name: say("Terminal"),
             input,
             screen: Mutex::new(screen),
@@ -438,7 +428,7 @@ impl Session {
         if !tells_folder && program.cwd.is_some() {
             status.folder = program.cwd;
         }
-        if program.name == self.shell || program.name == "login" {
+        if program.shell {
             status.state = State::Idle;
         } else if status.state != State::Busy {
             status.state = State::Busy;
@@ -609,7 +599,7 @@ impl Session {
         }
         // The system knows of what no shell tells: a nested one, or one without its integration.
         let program = self.pty.foreground();
-        let program = program.filter(|p| p.name != self.shell && p.name != "login");
+        let program = program.filter(|program| !program.shell);
         let command = Some(status.command).filter(|c| status.state == State::Busy && !c.is_empty());
         program.map(|program| command.unwrap_or(program.name))
     }

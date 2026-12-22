@@ -70,7 +70,7 @@ impl App {
             ..Launch::default()
         };
         let settings = Arc::clone(&self.profiles.home.settings);
-        let session = Session::run(tab, command, String::new(), launch, settings).ok()?;
+        let session = Session::run(tab, command, launch, settings).ok()?;
         session.resize(SIZE);
         let hidden = &self.conversations.hidden;
         let old = hidden.borrow_mut().insert(tab, Arc::clone(&session));

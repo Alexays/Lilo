@@ -20,7 +20,7 @@ fn run(name: &str, script: &str, snapshot: Option<Vec<u8>>) -> (Arc<Session>, Pa
         snapshot,
         ..Launch::default()
     };
-    let session = Session::run(1, command, "sh".into(), launch, settings).unwrap();
+    let session = Session::run(1, command, launch, settings).unwrap();
     (session, dir)
 }
 
