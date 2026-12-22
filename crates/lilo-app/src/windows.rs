@@ -106,7 +106,9 @@ impl App {
             .open(dir.join("Lilo.lock"))?;
         lock.try_lock()
             .map_err(|_| format!("{} is in use by another Lilo", dir.display()))?;
-        let profiles = Profiles::open(Arc::new(AppCore::open(dir)?), key)?;
+        let home = AppCore::open(dir)?;
+        home.move_in()?;
+        let profiles = Profiles::open(Arc::new(home), key)?;
         let settings = Arc::clone(&profiles.home.settings);
         profiles.home.launched();
         settings.get("locale", words::speak);
@@ -235,7 +237,7 @@ impl App {
             true
         });
         let weak = Rc::downgrade(self);
-        runtime.on_should_terminate(move || {
+        runtime.on_should_terminate(move |_| {
             weak.upgrade()
                 .is_none_or(|app| app.closed.get() || app.may_quit())
         });

@@ -30,11 +30,17 @@ impl Core {
                 && node.tab().is_some_and(|t| t.get(Field::Title).is_none());
         let committed = live.committed(state);
         if let Some((url, title)) = committed {
-            tabs.update(id, &[(Field::Url, Some(url)), (Field::Title, Some(title))])?;
+            let fields = [(Field::Url, Some(url)), (Field::Title, Some(title))];
+            // A page that failed to load has no name: its tab keeps the one it had there.
+            let kept = title.is_empty()
+                && state.error_domain() != 0
+                && node.tab().and_then(|tab| tab.get(Field::Url)) == Some(url);
+            tabs.update(id, &fields[..if kept { 1 } else { 2 }])?;
         }
         let regular = tabs.space(space).is_some_and(|s| !s.props.private);
-        if regular && !matches!(mode, Checkpoint::Metadata) {
-            if committed.is_none() || state.history_count() < 2 {
+        // A load under way replaces nothing: the history on disk is still the tab's.
+        if regular && committed.is_some() && !matches!(mode, Checkpoint::Metadata) {
+            if state.history_count() < 2 {
                 self.forget_history(space, id)?;
             } else {
                 let bytes = live.view.save_history().map_err(io::Error::other)?;
