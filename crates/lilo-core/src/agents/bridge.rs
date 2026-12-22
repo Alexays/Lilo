@@ -1,6 +1,6 @@
 //! What an agent launches as its MCP server: it hands standard input and output to Lilo's socket, comes back to it when
 //! Lilo restarts, and answers alone with the reason when Lilo cannot take the agent.
-use super::value::{self, Json, string};
+use super::value::{self, Json, ToJson, string};
 use crate::object;
 use std::{
     collections::HashMap,
@@ -11,7 +11,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use stitch_sdk::json::Value;
+use stitch_sdk::{
+    json::Value,
+    window::{Peer, Shell},
+};
 
 /// Longer than Lilo's own deadline for a tool, so that only a frozen Lilo hits it.
 const ANSWER: Duration = Duration::from_secs(90);
@@ -44,6 +47,8 @@ impl State {
 struct Bridge {
     socket: PathBuf,
     conversation: Option<String>,
+    /// The program at the other end of standard input, when that is a socket: only then does the kernel name it.
+    program: Option<(UnixStream, Peer)>,
     state: Mutex<State>,
     /// A request came: the earliest deadline may have changed.
     came: Condvar,
@@ -76,15 +81,24 @@ fn id_of(message: &Json) -> Option<&Json> {
 }
 
 /// Puts `item` in the `_meta` of a handshake.
-fn note(greeting: &mut Json, key: &'static str, item: &str) {
+fn note(greeting: &mut Json, key: &'static str, item: impl ToJson) {
     let mut params = greeting
         .get("params")
         .cloned()
         .unwrap_or_else(|| object! {});
     let mut meta = params.get("_meta").cloned().unwrap_or_else(|| object! {});
-    value::set(&mut meta, key, item);
+    value::set(&mut meta, key, item.json());
     value::set(&mut params, "_meta", meta);
     value::set(greeting, "params", params);
+}
+
+/// What an approval binds to: the team that signed the program, whose updates keep it, else where the program is.
+fn identity(program: &Peer) -> String {
+    let team = program.team.as_ref();
+    team.map_or_else(
+        || program.executable.to_string_lossy().into_owned(),
+        |team| format!("team {team}"),
+    )
 }
 
 impl Bridge {
@@ -158,6 +172,12 @@ impl Bridge {
             if greets && let Some(conversation) = &self.conversation {
                 note(&mut message, "lilo/conversation", conversation);
             }
+            if greets && let Some((_, program)) = &self.program {
+                let agent = object! {
+                    "identity" => identity(program), "executable" => shown(&program.executable),
+                };
+                note(&mut message, "lilo/agent", agent);
+            }
             let mut state = self.state();
             if let Some(reason) = state.unavailable.clone() {
                 drop(state);
@@ -230,7 +250,12 @@ impl Bridge {
                 lilo = back;
                 continue;
             }
-            let reply = value::read(&text).filter(|message| string(message, "method").is_none());
+            let message = value::read(&text);
+            if let Some(answer) = message.as_ref().and_then(|message| self.prove(message)) {
+                self.state().send(&answer);
+                continue;
+            }
+            let reply = message.filter(|message| string(message, "method").is_none());
             if let Some((reply, id)) = reply
                 .as_ref()
                 .and_then(|reply| Some((reply, id_of(reply)?)))
@@ -289,6 +314,22 @@ impl Bridge {
         None
     }
 
+    /// The answer to Lilo's challenge: its own words, unless the agent's end of standard input is another program's by
+    /// now.
+    fn prove(&self, message: &Json) -> Option<Json> {
+        if string(message, "method") != Some("lilo/challenge") {
+            return None;
+        }
+        let (agent, program) = self.program.as_ref()?;
+        let same = Shell::peer(agent).is_ok_and(|now| now == *program);
+        let nonce = message
+            .get("params")
+            .and_then(|params| string(params, "nonce"));
+        let nonce = nonce.filter(|_| same);
+        let params = object! { "nonce" => nonce };
+        Some(object! { "jsonrpc" => "2.0", "method" => "lilo/answer", "params" => params })
+    }
+
     /// The agent already has the answer to its handshake: this one is kept from it.
     fn greet(&self, lilo: UnixStream, accepted: &mut Json) -> Option<BufReader<UnixStream>> {
         lilo.set_read_timeout(Some(ANSWER)).ok()?;
@@ -302,6 +343,9 @@ impl Bridge {
             let Some(reply) = value::read(&text) else {
                 continue;
             };
+            if let Some(answer) = self.prove(&reply) {
+                (&lilo).write_all(&line(&answer)).ok()?;
+            }
             if string(&reply, "method").is_some() || id_of(&reply) != id_of(accepted) {
                 continue;
             }
@@ -318,6 +362,20 @@ impl Bridge {
             return Some(reader);
         }
     }
+}
+
+/// `path` as the user knows it.
+fn shown(path: &Path) -> String {
+    let home = std::env::home_dir();
+    let own = home.and_then(|home| {
+        path.strip_prefix(home)
+            .ok()
+            .map(|rest| Path::new("~").join(rest))
+    });
+    own.as_deref()
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// The next handshake says which session it takes back.
@@ -344,17 +402,20 @@ fn limit(message: &Json) -> Duration {
     ANSWER + Duration::from_secs_f64(asked) + Duration::from_secs(consent)
 }
 
-/// Serves the agent until it leaves, or Lilo does for good.
+/// Serves the agent until it leaves, or Lilo does for good. `end` is a handle on `agent` when that is a socket.
 pub fn run(
     folder: &Path,
     conversation: Option<String>,
+    end: Option<UnixStream>,
     agent: impl Read + Send + 'static,
     out: impl Write + Send + 'static,
 ) {
+    let program = end.and_then(|end| Shell::peer(&end).ok().map(|program| (end, program)));
     let (end, ended) = mpsc::channel();
     let bridge = Arc::new(Bridge {
         socket: folder.join("agent.sock"),
         conversation,
+        program,
         state: Mutex::default(),
         came: Condvar::new(),
         out: Mutex::new(Box::new(out)),
@@ -400,7 +461,8 @@ mod tests {
             .unwrap();
         let (path, conversation) = (folder.0.clone(), conversation.map(str::to_owned));
         let out = helper.try_clone().unwrap();
-        let running = thread::spawn(move || run(&path, conversation, helper, out));
+        let end = helper.try_clone().ok();
+        let running = thread::spawn(move || run(&path, conversation, end, helper, out));
         (BufReader::new(agent), running)
     }
 
@@ -419,10 +481,27 @@ mod tests {
             let meta = message.get("params").and_then(|params| params.get("_meta"));
             meta.and_then(|meta| string(meta, key)).map(str::to_owned)
         };
+        let greeting = read(&mut first);
         assert_eq!(
-            meta(&read(&mut first), "lilo/conversation").as_deref(),
+            meta(&greeting, "lilo/conversation").as_deref(),
             Some("secret")
         );
+        let agent_named = greeting.get("params").and_then(|p| p.get("_meta"));
+        let agent_named = agent_named.and_then(|meta| meta.get("lilo/agent")).unwrap();
+        let own = std::env::current_exe().unwrap().canonicalize().unwrap();
+        assert_eq!(string(agent_named, "identity"), own.to_str());
+        let nonce = |message: &Json| {
+            assert_eq!(string(message, "method"), Some("lilo/answer"));
+            string(message.get("params").unwrap(), "nonce").map(str::to_owned)
+        };
+        let challenge = |nonce: &str| {
+            format!("{{\"method\":\"lilo/challenge\",\"params\":{{\"nonce\":\"{nonce}\"}}}}\n")
+        };
+        first
+            .get_mut()
+            .write_all(challenge("n1").as_bytes())
+            .unwrap();
+        assert_eq!(nonce(&read(&mut first)).as_deref(), Some("n1"));
         let accept = |token: &str| {
             let meta = object! { "lilo/session" => token };
             line(&result(Json::Int(1), object! { "_meta" => meta }))
@@ -446,6 +525,11 @@ mod tests {
             meta(&read(&mut second), "lilo/session").as_deref(),
             Some("one")
         );
+        second
+            .get_mut()
+            .write_all(challenge("n2").as_bytes())
+            .unwrap();
+        assert_eq!(nonce(&read(&mut second)).as_deref(), Some("n2"));
         second.get_mut().write_all(&accept("two")).unwrap();
         assert_eq!(
             string(&read(&mut second), "method"),

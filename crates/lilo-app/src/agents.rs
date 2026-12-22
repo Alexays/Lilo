@@ -23,6 +23,7 @@ use office::Office;
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    path::Path,
     rc::{Rc, Weak},
     sync::{Arc, mpsc},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -189,9 +190,9 @@ impl App {
         let home = &self.profiles.home;
         let office = Arc::new(Office::new(home.folder(), Arc::clone(&home.settings)));
         let desk: Arc<Office> = Arc::clone(&office);
-        let server = Server::start(home.folder(), desk)?;
-        *agents.open.borrow_mut() = Some((server, office));
         let registry = self.registry();
+        let server = Server::start(home.folder(), Path::new(&registry.helper), desk)?;
+        *agents.open.borrow_mut() = Some((server, office));
         std::thread::spawn(move || registry.repair());
         Ok(())
     }
