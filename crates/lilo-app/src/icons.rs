@@ -75,7 +75,7 @@ impl App {
         if self.icon.replace(file.clone()) == file {
             return;
         }
-        let png = std::fs::read(self.package.resources.join("AppIcons").join(&file));
+        let png = std::fs::read(self.package.resource("Lilo/Resources/AppIcons").join(&file));
         // Out of a package there are no images, and the program keeps its icon.
         if let (Some(runtime), true) = (self.runtime(), file.is_empty() || png.is_ok()) {
             let png = png.ok().filter(|_| !file.is_empty());
@@ -87,7 +87,11 @@ impl App {
 impl Host {
     /// `appIconsLoaded`, with those the package has.
     pub(super) fn list_icons(&self) {
-        let folder = self.app.package.resources.join("chrome-ui/app-icons");
+        let folder = self
+            .app
+            .package
+            .resource("build/chrome-ui")
+            .join("app-icons");
         let mut out = String::from(r#"{"event":"appIconsLoaded","icons":["#);
         let shipped = |variant: &&&str| folder.join(format!("{variant}.png")).exists();
         for (at, variant) in VARIANTS.iter().filter(shipped).enumerate() {

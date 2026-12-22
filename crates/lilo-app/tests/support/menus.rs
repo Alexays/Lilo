@@ -40,7 +40,7 @@ fn command(items: &[(String, String, bool)], title: &str) -> String {
 }
 
 /// The context menus of the sidebar, on the active tab and a folder made from it.
-fn contexts(b: &Browser) -> Result<()> {
+fn contexts(b: &Browser, app: &WindowApp) -> Result<()> {
     let tab = b.active().unwrap();
     let on_tab = format!(r#"{{"id":"{}"}}"#, format_id(tab));
     let tab_menu = || context(b, "showTabContextMenu", &on_tab);
@@ -69,12 +69,18 @@ fn contexts(b: &Browser) -> Result<()> {
     assert!(command(&closed, "Edit Folder").contains(r#""event":"editTabFolder""#));
     b.choose(&command(&closed, "Open Folder"));
     b.choose(&command(&tab_menu()?, "Remove from Folder"));
-    // The interface confirms first, with the number of the question.
-    let delete = command(&folder_menu()?, "Delete Folder");
-    b.choose(&delete);
+    // The interface confirms first, on Cancel: Delete is one Tab further.
+    b.choose(&command(&folder_menu()?, "Delete Folder"));
+    app.run_until(Duration::from_millis(400), || false);
     assert!(!folder_menu()?.is_empty());
-    b.choose(&delete.replace("}}", r#","requestId":"1","confirmed":true}}"#));
-    assert!(folder_menu()?.is_empty());
+    for (code, text) in [(48, "\t"), (36, "\r")] {
+        b.window().dispatch_ui_key_text(b.child(), code, text)?;
+    }
+    assert!(
+        app.run_until(WAIT, || folder_menu().is_ok_and(|menu| menu.is_empty())),
+        "the folder is still there"
+    );
+    app.run_until(Duration::from_millis(400), || false);
     assert_eq!(b.active(), Some(tab));
 
     let ids = format!(
@@ -206,7 +212,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
         "the page is not in the history"
     );
 
-    contexts(b)?;
+    contexts(b, app)?;
 
     // A tab of another space, by the switcher: the space comes with it.
     b.post(
