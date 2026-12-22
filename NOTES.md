@@ -164,7 +164,7 @@ App::place_tabs tells the engine where each loaded tab is, from App::settle and 
 A popup opens in two steps: the engine first grants the tab to the extension, then asks for its popup.
 Keys of extension commands are hidden items of the menu bar. An action of Lilo keeps its keys.
 Missing, for lack of an API in stitch-sdk: installs from the store and updates (fetch, unpack_extension), the count of blocked requests, the list of chrome.debugger sessions and their end.
-Extensions add nothing to page context menus. An icon given as pixels is not drawn. A menu item an extension creates only when installed is absent after a relaunch.
+Extensions add nothing to page context menus. An icon given as pixels is not drawn.
 Written but not run: the journey in tests/support/addons, the only test of tab placement and of calls through the engine. Not checked on screen: every dialog, menu and popup of extensions, and a real folder of the Swift app.
 
 ## History commands
@@ -946,16 +946,17 @@ The mute flag reaches the engine through the tabs given to extensions.
 
 ## Terminals and Changes
 
-Both are pages of the app's own (Hosted::own) in a tab: served by served.rs from a profile in memory, so no site, history or extension knows of them. Selection, copy, input methods, zoom and find's bar come from the engine.
+Both are pages of the app's own (Hosted::own) in a tab: served by served.rs, each from a profile in memory of its own, since Stitch serves an app to the first page of its profile, at `/`, and to none of an incognito one. So no site, history or extension knows of them. Selection, copy, input methods, zoom and find's bar come from the engine.
 crates/lilo-terminal wraps libghostty-vt and holds its unsafe code. It links what `make vt-build` puts in Vendor, or GHOSTTY_VT_DIR.
-terminal/session.rs is one shell: a thread sleeps in read, another writes. The page asks for a frame and the answer waits until something changed: only the changed rows go, and the page asks again at its next animation frame. A silent terminal runs nothing, a flood draws once a frame, and the reader lets go of the screen when a frame waits for it. Lock order: screen, then news.
+terminal/session.rs is one shell: a thread sleeps in read, another writes. The page asks for a frame and gets it once something changed, from the thread that changed it: a request that waits holds no thread. Only the changed rows go, and the page asks again at its next animation frame. A program that holds the screen, or fills a read, is drawn a little later by a timer. A silent terminal runs nothing, a flood draws once a frame, and the reader lets go of the screen when a frame waits for it. Lock order: screen, then news.
 The shell belongs to the tab, not to its page: the page can sleep. Closing a tab or quitting writes its screen to Terminals/, kept 30 days, and reopening prints it above a new shell.
-changes.rs reads git when the view opens and when its window takes the focus. Nothing watches the folder.
+Files dropped on a terminal are typed as their paths, other text is pasted.
+changes.rs reads git when the view opens and when its window takes the focus, on a thread for each request. Nothing watches the folder.
 `cat` through the state machine: 562 MB/s, a 120x40 screen as markup: 80 microseconds (one run on a loaded machine, core-test profile, `cargo test -p lilo-terminal -- --ignored`).
 terminal/awake.rs holds the machine awake while a command prints or has been silent for less than 5 minutes, or until it ends for one marked so. One timer, armed only while it holds.
 Secure input is on while the shown terminal has the keys and its program reads a line without showing it. Output is told to VoiceOver once per line, after the cursor leaves it, from an aria-live region of its own: a redraw says nothing. The hidden field always holds a space, or the menu bar's Select All would not reach the page.
 Limits: the automatic theme takes the space's base color, not what the time, the page or the wallpaper adds to it, which only the interface knows. A crash loses the screens. Diffs over 12 MB are not shown. Notifications have no answer buttons. Keeping awake with the lid closed needs a helper with more rights: the interface leaves its settings out. The question before quitting also comes at logout, which Stitch does not tell apart. It counts the commands and the downloads. The list of fonts is read on the main thread, only for the settings, not measured.
-Stitch lacks: a status item in the menu bar, why the app is asked to quit, the paths of files dropped on a page, a folder's changes, answers served later (a waiting frame holds one of the eight threads, so a profile has at most six of these pages).
+Stitch lacks: a status item in the menu bar, why the app is asked to quit, a folder's changes.
 Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening, and has not run yet.
 
 ## Agents and conversations
