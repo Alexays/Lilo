@@ -10,7 +10,7 @@ fn send(b: &Browser, action: &str, payload: &str) -> Result<()> {
 }
 
 /// The window's terminal once its screen has `text`.
-fn printed(b: &Browser, app: &WindowApp, text: &str) -> Id {
+pub fn printed(b: &Browser, app: &WindowApp, text: &str) -> Id {
     let tab = b.active().unwrap();
     let shown = || b.terminal_text(tab);
     let done = app.run_until(WAIT, || shown().is_some_and(|screen| screen.contains(text)));
@@ -18,7 +18,7 @@ fn printed(b: &Browser, app: &WindowApp, text: &str) -> Id {
     tab
 }
 
-fn git(folder: &Path, args: &[&str]) -> Result<()> {
+pub fn git(folder: &Path, args: &[&str]) -> Result<()> {
     let mut git = Command::new("git");
     git.args([
         "-c",

@@ -2,6 +2,7 @@ use super::{Result, json};
 use crate::WAIT;
 use lilo_core::chrome;
 use std::{
+    collections::VecDeque,
     ops::{Deref, DerefMut},
     path::Path,
 };
@@ -11,6 +12,26 @@ use stitch_sdk::{Context, ScriptedPage, Size, app::UiPageHandle, window::WindowA
 pub struct Watch<'a> {
     page: ScriptedPage<'a>,
     interface: Option<UiPageHandle>,
+    /// What came with the event last waited for, and after it.
+    left: VecDeque<String>,
+}
+
+impl Watch<'_> {
+    /// Waits for the event `name` that `seen` accepts, after the last one waited for.
+    pub fn hear(&mut self, app: &WindowApp, name: &str, seen: impl Fn(&json::Value<'_>) -> bool) {
+        let arrived = app.run_until(WAIT, || {
+            let left = &mut self.left;
+            drain(&mut self.page, |msg| left.push_back(msg.to_string())).unwrap();
+            while let Some(raw) = left.pop_front() {
+                let event = json::parse(&raw).unwrap();
+                if event.get("event").and_then(json::Value::as_str) == Some(name) && seen(&event) {
+                    return true;
+                }
+            }
+            false
+        });
+        assert!(arrived, "no {name}");
+    }
 }
 
 impl<'a> Deref for Watch<'a> {
@@ -37,7 +58,11 @@ impl Drop for Watch<'_> {
 pub fn watch(context: &Context) -> Result<Watch<'_>> {
     let page = open(context)?;
     let interface = chrome::redirect(1, page.ui_handle());
-    Ok(Watch { page, interface })
+    Ok(Watch {
+        page,
+        interface,
+        left: VecDeque::new(),
+    })
 }
 
 pub fn open(context: &Context) -> Result<ScriptedPage<'_>> {

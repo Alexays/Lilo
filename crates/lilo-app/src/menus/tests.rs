@@ -183,3 +183,59 @@ fn the_help_menu_records_a_performance_session() {
     assert_eq!(title.as_deref(), Some("Record Performance Session"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_terminals_have_their_items_and_keys() {
+    crate::words::speak(Some("en"));
+    let (dir, shortcuts) = open("terminals");
+    let mut items = Vec::new();
+    walk(&bar(&shortcuts), &mut |item| {
+        if let MenuItem::Item {
+            title,
+            action: MenuAction::Command(command),
+            shortcut,
+            ..
+        } = item
+        {
+            let keys = shortcut.as_ref().map(|s| (s.key.clone(), s.modifiers));
+            items.push((title.clone(), command.clone(), keys));
+        }
+    });
+    let listed = actions();
+    for (id, title, command, key, modifiers) in [
+        (
+            "terminal.newTab",
+            "New Terminal Tab",
+            "newTerminal",
+            "`",
+            CONTROL,
+        ),
+        (
+            "terminal.newBeside",
+            "New Terminal Beside",
+            "newTerminalBeside",
+            "d",
+            META,
+        ),
+        (
+            "terminal.newBelow",
+            "New Terminal Below",
+            "newTerminalBelow",
+            "d",
+            META | SHIFT,
+        ),
+        (
+            "terminal.nextWaiting",
+            "Show Next Waiting Terminal",
+            "showNextWaitingTerminal",
+            "j",
+            META | CONTROL,
+        ),
+    ] {
+        assert!(listed.iter().any(|action| action.id == id), "{id}");
+        let keys = Some((key.to_owned(), modifiers));
+        let expected = (title.to_owned(), command.to_owned(), keys);
+        assert!(items.contains(&expected), "{expected:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

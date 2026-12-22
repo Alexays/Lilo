@@ -15,7 +15,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | answerConversation | done | crates/lilo-app/tests/support/agents.rs |
 | answerConversationQuestion | untested | |
 | answerConversationSignIn | done | crates/lilo-app/tests/support/agents.rs |
-| answerTerminal | untested | |
+| answerTerminal | done | crates/lilo-app/tests/support/terminals.rs |
 | applyShortcutPreset | done | crates/lilo-app/tests/support/menus.rs |
 | authenticateConversation | done | crates/lilo-app/tests/support/agents.rs |
 | beginTabFolderLockSetup | done | crates/lilo-app/tests/restore/checkpoint/snapshot/folder.rs |
@@ -104,14 +104,14 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getShortcuts | done | crates/lilo-app/tests/support/menus.rs |
 | getSitePermissions | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | getStartupMetrics | untested | |
-| getTerminalOptions | untested | |
+| getTerminalOptions | done | crates/lilo-app/tests/support/terminals.rs |
 | getUpdaterStatus | untested | |
 | getWebsiteData | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getZoomLevels | done | crates/lilo-app/tests/support/events.rs |
 | goBack | done | crates/lilo-app/tests/restore/checkpoint.rs |
 | goForward | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
 | hideTabGlance | done | crates/lilo-app/tests/support/glance.rs |
-| importTerminalTheme | untested | |
+| importTerminalTheme | done | crates/lilo-app/tests/support/terminals.rs |
 | initialStateApplied | untested | |
 | installExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | installUpdate | done | crates/lilo-app/examples/update.rs |
@@ -137,7 +137,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | muteTab | done | crates/lilo-app/tests/support/menus.rs |
 | navigate | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
 | newSplitView | done | crates/lilo-core/tests/split.rs |
-| newTerminal | untested | |
+| newTerminal | done | crates/lilo-app/tests/support/terminals.rs |
 | omniboxDeleteSuggestion | done | crates/lilo-app/tests/support/addons/commands.rs |
 | omniboxInputCancelled | done | crates/lilo-app/tests/support/addons/commands.rs |
 | omniboxInputChanged | done | crates/lilo-app/tests/support/addons/commands.rs |
@@ -186,17 +186,17 @@ States: `done` names the test that covers it, `untested` is written without one,
 | resizeSplit | done | crates/lilo-core/tests/split/resize.rs |
 | restoreArchivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | restoreClosedTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
-| restoreClosedTerminal | untested | |
+| restoreClosedTerminal | done | crates/lilo-app/tests/support/terminals.rs |
 | restoreConversation | untested | |
 | resumeDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
 | retryDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
 | returnTabHome | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | revealAgentClientConfig | untested | |
-| revealTerminal | untested | |
+| revealTerminal | done | crates/lilo-app/tests/support/terminals.rs |
 | revokeAgentClient | untested | |
 | revokeSitePermission | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | runImport | done | crates/lilo-app/tests/support/onboarding.rs |
-| runInTerminal | untested | |
+| runInTerminal | done | crates/lilo-app/tests/support/terminals.rs |
 | sampleScreenColor | untested | |
 | savePageAs | untested | |
 | scanImportSources | done | crates/lilo-app/tests/support/onboarding.rs |
@@ -234,7 +234,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | shareTabInstead | done | crates/lilo-app/tests/support/share.rs |
 | showBackHistoryMenu | untested | |
 | showCachedCopy | done | crates/lilo-app/tests/support/system.rs |
-| showChanges | untested | |
+| showChanges | done | crates/lilo-app/tests/support/terminals.rs |
 | showConversation | untested | |
 | showDownloadContextMenu | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | showDownloadInFinder | untested | |
@@ -244,7 +244,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | showFolderContextMenu | done | crates/lilo-app/tests/support/menus.rs |
 | showForwardHistoryMenu | untested | |
 | showHistoryRowMenu | done | crates/lilo-app/tests/support/menus.rs |
-| showNextWaitingTerminal | untested | |
+| showNextWaitingTerminal | done | crates/lilo-app/tests/support/terminals.rs |
 | showSidebarContextMenu | done | crates/lilo-app/tests/support/menus.rs |
 | showTabContextMenu | done | crates/lilo-app/tests/support/menus.rs |
 | showTabGlance | done | crates/lilo-app/tests/support/glance.rs |
@@ -268,7 +268,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | switchTab | done | crates/lilo-app/tests/restore/checkpoint.rs |
 | switchToRecentTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer.rs |
 | tabShare.resolve | done | crates/lilo-core/src/chrome/share.rs |
-| terminalCompletions | untested | |
+| terminalCompletions | done | crates/lilo-app/tests/support/terminals.rs |
 | terminateProcess | done | crates/lilo-app/tests/support/system.rs |
 | toggleBlockerAllowlist | done | crates/lilo-app/tests/support/addons/commands.rs |
 | togglePerfRecording | done | crates/lilo-app/src/menus/tests.rs |
@@ -434,8 +434,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | tabSwitcherClosed | untested | |
 | tabSwitcherMoved | untested | |
 | tabSwitcherOpened | done | crates/lilo-app/tests/support/events.rs |
-| terminalActivity | untested | |
-| terminalCompletionResults | untested | |
+| terminalActivity | done | crates/lilo-app/tests/support/terminals.rs |
+| terminalCompletionResults | done | crates/lilo-app/tests/support/terminals.rs |
 | terminalOptions | done | crates/lilo-app/src/terminal/theme.rs |
 | toggleCommandBar | done | crates/lilo-app/tests/support/events.rs |
 | toggleFindBar | done | crates/lilo-app/tests/support/events.rs |
@@ -466,9 +466,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | window.new: File, New Window | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | littleWindow.new: File, New Little Window | done | crates/lilo-app/src/menus/tests.rs |
 | space.newPrivate: File, New Private Space | done | crates/lilo-app/tests/support/events.rs |
-| terminal.newTab: File, New Terminal Tab | untested | |
-| terminal.newBeside: File, New Terminal Beside | untested | |
-| terminal.newBelow: File, New Terminal Below | untested | |
+| terminal.newTab: File, New Terminal Tab | done | crates/lilo-app/src/menus/tests.rs |
+| terminal.newBeside: File, New Terminal Beside | done | crates/lilo-app/src/menus/tests.rs |
+| terminal.newBelow: File, New Terminal Below | done | crates/lilo-app/src/menus/tests.rs |
 | agents.ask: File, Ask an Agent | done | crates/lilo-app/tests/support/agents.rs |
 | location.open: File, Open Location... | done | crates/lilo-app/tests/support/focus.rs |
 | file.open: File, Open File... | untested | |
@@ -551,7 +551,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | app.processManager: Develop, Process Manager | done | crates/lilo-app/src/menus/tests.rs |
 | window.minimize: Window, Minimize | done | crates/lilo-app/src/menus/tests.rs |
 | window.zoom: Window, Zoom | done | crates/lilo-app/src/menus/tests.rs |
-| terminal.nextWaiting: Window, Show Next Waiting Terminal | untested | |
+| terminal.nextWaiting: Window, Show Next Waiting Terminal | done | crates/lilo-app/src/menus/tests.rs |
 | downloads.show: Window, Downloads | done | crates/lilo-app/tests/support/events.rs |
 | help.shortcuts: Help, Keyboard Shortcuts | done | crates/lilo-app/tests/support/events.rs |
 | space.select1 to space.select9: Spaces | done | crates/lilo-app/src/menus/tests.rs |
@@ -574,9 +574,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | New Window | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | New Little Window | done | crates/lilo-app/src/menus/tests.rs |
 | New Private Space | done | crates/lilo-app/tests/support/events.rs |
-| New Terminal Tab | untested | |
-| New Terminal Beside | untested | |
-| New Terminal Below | untested | |
+| New Terminal Tab | done | crates/lilo-app/src/menus/tests.rs |
+| New Terminal Beside | done | crates/lilo-app/src/menus/tests.rs |
+| New Terminal Below | done | crates/lilo-app/src/menus/tests.rs |
 | Ask an Agent | done | crates/lilo-app/tests/support/agents.rs |
 | Open Location... | done | crates/lilo-app/tests/support/focus.rs |
 | Open File... | untested | |
@@ -670,7 +670,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Design System | done | crates/lilo-app/src/menus/tests.rs |
 | Minimize | done | crates/lilo-app/src/menus/tests.rs |
 | Zoom | done | crates/lilo-app/src/menus/tests.rs |
-| Show Next Waiting Terminal | untested | |
+| Show Next Waiting Terminal | done | crates/lilo-app/src/menus/tests.rs |
 | Downloads | done | crates/lilo-app/tests/support/events.rs |
 | Bring All to Front | done | crates/lilo-app/src/menus/tests.rs |
 | Lilo Help | untested | |
@@ -722,11 +722,11 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| Paste | untested | |
-| Cancel | untested | |
-| Copy | untested | |
-| Select All | untested | |
-| Clear Screen | untested | |
+| Paste | done | crates/lilo-app/tests/support/terminals.rs |
+| Cancel | done | crates/lilo-app/tests/support/terminals.rs |
+| Copy | done | crates/lilo-app/tests/support/terminals.rs |
+| Select All | done | crates/lilo-app/tests/support/terminals.rs |
+| Clear Screen | done | crates/lilo-app/tests/support/terminals.rs |
 
 ## Menus of MainWindowController+ContextMenus.swift
 

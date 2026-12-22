@@ -92,6 +92,9 @@ fn main() -> Result<()> {
     if runs("terminal") {
         support::terminal::exercise(&b, &app, &root)?;
     }
+    if runs("terminals") {
+        support::terminals::exercise(&b, &app, &root)?;
+    }
     if runs("agents") {
         support::agents::exercise(&b, &app, &url, &root)?;
     }
