@@ -59,7 +59,7 @@ use std::rc::Rc;
 use stitch_sdk::window::{ChildId, ItemState, MenuAction, MenuItem, Shell, Window, WindowApp};
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
-    ViewHandle, ViewKind,
+    ViewHandle,
     json::{self, Value},
 };
 use surfaces::Surface;
@@ -438,11 +438,7 @@ impl Host {
                 }
             }
             "closeExtensionSurface" => close_extension(None)?,
-            "peekURL" if !url.is_empty() => {
-                if self.peek.open(self, url, ViewKind::Tab)? {
-                    chrome::send(self.id, br#"{"event":"peekChanged","visible":true}"#);
-                }
-            }
+            "peekURL" if !url.is_empty() => self.open_peek(url, 0)?,
             "closePeek" => close_peek(Some(self.page()))?,
             "openPeek" => self.promote_peek()?,
             "copyPageURL" => self.copy_page_url(),
