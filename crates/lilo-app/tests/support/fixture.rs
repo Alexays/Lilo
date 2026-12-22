@@ -60,6 +60,7 @@ pub fn open(
     dir: &Path,
     create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
 ) -> Result<(Rc<WindowApp>, Browser)> {
+    let _ = lilo_app::ALERT.set(|text| panic!("Lilo shows an alert: {text}"));
     settle(root(dir))?;
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
     let browser = Browser::open(&app, context, root(dir), create, |_| Ok([42; 32]))?;
