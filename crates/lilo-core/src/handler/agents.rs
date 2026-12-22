@@ -290,6 +290,9 @@ mod tests {
         let space = own.make_agents_space("Agents").unwrap();
         assert_eq!(own.make_agents_space("Agents").unwrap(), space);
         assert_eq!(home.agents_space(profile), Some(space));
+        // The user's last space is not deleted for the agents' to be all there is.
+        assert_eq!(home.other_space(space), Some(1));
+        assert_eq!(home.other_space(1), None);
 
         let task = own.add_agent_folder(space, "Signup").unwrap();
         let first = own.add_agent_tab(space, Some(task)).unwrap();
