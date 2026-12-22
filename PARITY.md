@@ -275,8 +275,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | togglePinActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | toggleReader | done | crates/lilo-app/tests/support/tools.rs |
 | toggleSidebar | done | crates/lilo-app/tests/support/menus.rs |
-| traceSpaceDnd | missing | proposed as dropped, needs approval: sent only when the Swift app traces, which no setting turns on here |
-| traceSpaceSwipe | missing | proposed as dropped, needs approval: sent only when the Swift app traces, which no setting turns on here |
+| traceSpaceDnd | dropped | agreed on 2026-12-22: sent only when the Swift app traces, which no setting turns on here |
+| traceSpaceSwipe | dropped | agreed on 2026-12-22: sent only when the Swift app traces, which no setting turns on here |
 | translatePage | done | crates/lilo-app/tests/support/tools.rs |
 | unbookmarkTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | undoConversationFile | done | crates/lilo-app/tests/support/talk.rs |
@@ -318,7 +318,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | browserStateChanged | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer/recent.rs |
 | browserStatePatch | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
 | browsingDataSizesLoaded | done | crates/lilo-core/src/handler/visits.rs |
-| cancelDrag | missing | proposed as dropped, needs approval: a press in the interface takes the keys, so its own Escape works |
+| cancelDrag | dropped | agreed on 2026-12-22: a press in the interface takes the keys, so its own Escape works |
 | captureCopied | done | crates/lilo-app/tests/support/captures.rs |
 | closeCommandBarAfterNavigation | done | crates/lilo-app/tests/support/events.rs |
 | closePageShell | done | crates/lilo-app/tests/support/events.rs |
@@ -391,7 +391,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | powerModeChanged | done | crates/lilo-app/src/system.rs |
 | processManagerActionCompleted | done | crates/lilo-app/tests/support/guard.rs |
 | processSnapshotUpdated | done | crates/lilo-core/src/handler/processes.rs |
-| profileActivated | missing | proposed as dropped, needs approval: `browserStateChanged` names the profile |
+| profileActivated | dropped | agreed on 2026-12-22: `browserStateChanged` names the profile |
 | profileCreated | done | crates/lilo-app/tests/support/events.rs |
 | profileDeleted | done | crates/lilo-core/tests/home_folder.rs |
 | profileExtensionsLoaded | untested | |
@@ -403,11 +403,11 @@ States: `done` names the test that covers it, `untested` is written without one,
 | runningApps | done | crates/lilo-app/src/system.rs |
 | screenColorSampled | done | crates/lilo-app/tests/support/captures.rs |
 | screenshotCaptured | done | crates/lilo-app/tests/support/captures.rs |
-| screenshotCapturing | missing | nothing to do: the Swift app never sends it either |
+| screenshotCapturing | dropped | agreed on 2026-12-22: the Swift app never sends it either |
 | screenshotError | done | crates/lilo-app/tests/support/captures.rs |
 | screenshotSaved | done | crates/lilo-app/tests/support/captures.rs |
 | searchSuggestions | done | crates/lilo-app/tests/support/guard.rs |
-| sessionRestoreDegraded | missing | proposed as dropped, needs approval: the Swift app never sends it |
+| sessionRestoreDegraded | dropped | agreed on 2026-12-22: the Swift app never sends it |
 | settingsActionCompleted | done | crates/lilo-app/tests/support/events.rs |
 | settingsLoaded | done | crates/lilo-core/src/handler/tabs.rs |
 | shortcutConflict | done | crates/lilo-app/src/shortcuts.rs |
@@ -419,13 +419,13 @@ States: `done` names the test that covers it, `untested` is written without one,
 | spaceDeleted | done | crates/lilo-app/tests/support/events.rs |
 | spacesReordered | done | crates/lilo-core/tests/space_order.rs |
 | spaceUpdated | done | crates/lilo-app/tests/support/editor.rs |
-| splitPaneDrag | missing | nothing left to send: the interface draws the handle and drags the pane itself |
+| splitPaneDrag | dropped | agreed on 2026-12-22: the interface draws the handle and drags the pane itself |
 | startOnboarding | done | crates/lilo-app/src/menus/tests.rs |
 | startupMetricsLoaded | done | crates/lilo-app/src/diagnostics.rs |
 | storesSaved | untested | |
 | tabClosedUndoable | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | tabGlanceEnded | done | crates/lilo-app/tests/support/events.rs |
-| tabGlancePointer | missing | proposed as dropped, needs approval: the interface gets the pointer over its own surface |
+| tabGlancePointer | dropped | agreed on 2026-12-22: the interface gets the pointer over its own surface |
 | tabLayoutChanged | done | crates/lilo-core/tests/layout.rs |
 | tabListMenuAction | done | crates/lilo-app/tests/support/menus.rs |
 | tabMemoryUpdated | done | crates/lilo-app/src/usage.rs |
@@ -656,7 +656,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | --- | --- | --- |
 | About Lilo | done | crates/lilo-app/src/menus/tests.rs |
 | Check for Updates... | done | crates/lilo-app/examples/update.rs |
-| Re-import from Lilo... | missing | proposed as dropped, needs approval: only the Swift Nightly has it, to copy the data of Lilo again. The Rust Nightly starts from its own folder and imports in the onboarding, LILO_PROFILE opens a copy, and a repeated copy would replace what the Nightly kept |
+| Re-import from Lilo... | dropped | agreed on 2026-12-22: only the Swift Nightly has it, to copy the data of Lilo again. The Rust Nightly starts from its own folder and imports in the onboarding, LILO_PROFILE opens a copy, and a repeated copy would replace what the Nightly kept |
 | Settings... | done | crates/lilo-app/tests/support/events.rs |
 | Hide Lilo | done | crates/lilo-app/src/menus/tests.rs |
 | Hide Others | done | crates/lilo-app/src/menus/tests.rs |
@@ -778,8 +778,8 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Open Popup | untested | |
 | Manage Extensions | done | crates/lilo-app/tests/support/addons/commands.rs |
 | Check for Extension Updates | done | crates/lilo-app/tests/support/addons/commands.rs |
-| Import and Relaunch | missing | proposed as dropped, needs approval: the button of Re-import from Lilo... |
-| Cancel | missing | proposed as dropped, needs approval: the other button of Re-import from Lilo... |
+| Import and Relaunch | dropped | agreed on 2026-12-22: the button of Re-import from Lilo... |
+| Cancel | dropped | agreed on 2026-12-22: the other button of Re-import from Lilo... |
 
 ## Menus of AgentBackgroundHost.swift
 
