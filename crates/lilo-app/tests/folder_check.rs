@@ -301,7 +301,8 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
             }
         }
         for tab in lines(&report, "stack") {
-            if !after.rows("tab histories").contains_key(&tab) {
+            let kept = after.rows("tab histories").get(&tab);
+            if kept.is_none_or(|history| history["restores"] != "yes") {
                 unexplained += 1;
                 told.push(format!(
                     "{name}: quitting during a load lost the tab's history"
@@ -346,6 +347,16 @@ fn check(root: &Path, before: &Census, quiet: bool) -> Result<()> {
         out,
         "apart, not carried over: the cookie files, {signed_in:?} bytes before, {:?} after",
         cookies(root)
+    )?;
+    let restorable = |census: &Census| {
+        let rows = census.rows("tab histories").values();
+        rows.filter(|row| row["restores"] == "yes").count()
+    };
+    writeln!(
+        out,
+        "tab histories that can be restored: {} before, {:?} after",
+        restorable(before),
+        taken.iter().map(restorable).collect::<Vec<_>>()
     )?;
     let screens = fs::read_dir(root.join("Terminals")).into_iter().flatten();
     writeln!(

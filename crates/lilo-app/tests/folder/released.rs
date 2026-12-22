@@ -100,7 +100,11 @@ fn encode(value: &Plist, objects: &mut Vec<Vec<u8>>) -> u16 {
                 out.extend(encode(value, objects).to_be_bytes());
             }
         }
-        Plist::Null | Plist::Data(_) => unreachable!("a sidebar holds neither"),
+        Plist::Data(value) => {
+            sized(&mut out, 0x40, value.len());
+            out.extend(value);
+        }
+        Plist::Null => unreachable!("no list made here holds one"),
     }
     objects[at] = out;
     u16::try_from(at).unwrap()
@@ -126,6 +130,25 @@ fn bplist(value: &Plist) -> Vec<u8> {
 
 fn dict<const N: usize>(fields: [(&str, Plist); N]) -> Plist {
     Plist::Dict(fields.map(|(name, value)| (name.into(), value)).into())
+}
+
+/// The history WebKit saves for `pages`, an address and a title each, standing on `at`.
+pub fn webkit_history(at: i64, pages: &[[String; 2]]) -> Vec<u8> {
+    let entries = pages.iter().map(|[url, title]| {
+        dict([
+            ("SessionHistoryEntryURL", string(url)),
+            ("SessionHistoryEntryTitle", string(title)),
+        ])
+    });
+    let history = dict([
+        ("SessionHistoryCurrentIndex", Plist::Int(at)),
+        ("SessionHistoryEntries", Plist::Array(entries.collect())),
+        ("SessionHistoryVersion", Plist::Int(1)),
+    ]);
+    let mut state = vec![0, 0, 0, 2];
+    state.extend(bplist(&dict([("SessionHistory", history)])));
+    let objects = vec![string("$null"), Plist::Data(state)];
+    bplist(&dict([("$objects", Plist::Array(objects))]))
 }
 
 fn string(value: &str) -> Plist {

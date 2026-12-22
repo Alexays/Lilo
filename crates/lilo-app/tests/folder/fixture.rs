@@ -1,4 +1,5 @@
 //! A made-up folder laid out as the Swift app leaves it. Its pages are on a closed port of this machine.
+use super::released::webkit_history;
 use crate::Result;
 use lilo_core::handler::tabs::format_id;
 use lilo_store::{
@@ -88,7 +89,20 @@ fn profile(dir: &Path, spaces: &[&IndexedSpace], now: i64, released: bool) -> Re
         tabs.finish(now)?;
         let states = dir.join("states").join(format_id(space.id));
         fs::create_dir_all(&states)?;
-        fs::write(states.join(format_id(at(1))), b"a made-up history")?;
+        let page = |name: &str| [format!("{HOST}/{name}"), name.to_owned()];
+        // Three pages as WebKit saved them, standing on the second.
+        let saved = webkit_history(1, &[page("before"), page("mail"), page("after")]);
+        fs::write(states.join(format_id(at(1))), saved)?;
+        if !released {
+            // Two pages as Stitch saves them, standing on the last.
+            let mut stack = vec![1];
+            stack.extend([1_u32, 2].map(u32::to_le_bytes).concat());
+            for text in [page("before"), page("calendar")].iter().flatten() {
+                stack.extend(u32::try_from(text.len())?.to_le_bytes());
+                stack.extend(text.as_bytes());
+            }
+            fs::write(states.join(format_id(at(2))), stack)?;
+        }
     }
     if !released {
         let id = spaces[0].id * 1000 + 9;

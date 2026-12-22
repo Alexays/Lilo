@@ -8,6 +8,7 @@ use lilo_store::{
     favicons::{self, Favicons},
     history::{History, site_host},
     settings::Settings,
+    states::States,
     tabs::{Field, Kind, Tab, Tabs},
     zoom::Zoom,
 };
@@ -17,6 +18,7 @@ use std::{
     hash::{BuildHasher, DefaultHasher, Hasher, RandomState},
     path::Path,
 };
+use stitch_sdk::{ProfileHandle, ViewConfig, ViewState};
 
 pub type Fields = BTreeMap<String, String>;
 pub type Rows = BTreeMap<String, Fields>;
@@ -90,6 +92,27 @@ fn files(dir: &Path, skip: &[&str]) -> Result<BTreeMap<String, String>> {
         }
     }
     Ok(found)
+}
+
+/// The place in a history Stitch saved with its addresses, then its titles.
+fn stack(bytes: &[u8]) -> Option<(String, String)> {
+    let (&1, mut rest) = bytes.split_first()? else {
+        return None;
+    };
+    let number = |rest: &mut &[u8]| {
+        let value = u32::from_le_bytes(rest.split_off(..4)?.try_into().ok()?);
+        usize::try_from(value).ok()
+    };
+    let (at, count) = (number(&mut rest)?, number(&mut rest)?);
+    let (mut urls, mut titles) = (at.to_string(), String::new());
+    for _ in 0..count {
+        for (sep, all) in [(' ', &mut urls), ('\n', &mut titles)] {
+            let length = number(&mut rest)?;
+            all.push(sep);
+            all.push_str(std::str::from_utf8(rest.split_off(..length)?).ok()?);
+        }
+    }
+    rest.is_empty().then_some((urls, titles))
 }
 
 impl Census {
@@ -280,16 +303,51 @@ impl Census {
             self.put("archived tabs", format_id(entry.id), fields);
         }
         for entry in tabs.recently_closed() {
-            let fields = one("tabs", &format!("{:?} {:?}", entry.at, entry.tabs));
+            let mut fields = one("tabs", &format!("{:?} {:?}", entry.at, entry.tabs));
+            // The address each comes back on, with the history of its id.
+            fields.extend(entry.tabs.iter().map(|placed| {
+                let url = placed.tab.get(Field::Url).unwrap_or_default();
+                (format_id(placed.id), url.to_owned())
+            }));
             self.put("recently closed", format!("{profile} {}", entry.id), fields);
         }
     }
 
     /// What the engine and the extensions keep beside the stores.
     fn disk(&mut self, profile: &str, dir: &Path) -> Result<()> {
-        for (name, digest) in files(&dir.join("states"), &[])? {
-            let tab = name.rsplit('/').next().unwrap_or_default().to_owned();
-            self.put("tab histories", tab, one("content", &digest));
+        let mut states = States::open(dir);
+        for name in files(&dir.join("states"), &[])?.into_keys() {
+            let (space, tab) = name.split_once('/').unwrap_or_default();
+            let bytes = states.read(space, tab)?.unwrap_or_default();
+            let open = self.rows("tabs").get(tab).and_then(|tab| tab.get("url"));
+            let mut closed = self.rows("recently closed").values();
+            let url = open.or_else(|| closed.find_map(|entry| entry.get(tab)));
+            let (state, pages) = (ViewState::new(1., 1., 1.), stack(&bytes));
+            let config = ViewConfig::new(
+                ProfileHandle::from_raw(1),
+                url.map_or("", String::as_str),
+                state,
+            );
+            let restores = match &pages {
+                _ if !config
+                    .session_state_if_current(&bytes)
+                    .session_state
+                    .is_empty() =>
+                {
+                    "yes"
+                }
+                Some(_) if url.is_none() => "no tab",
+                Some(_) => "stands elsewhere",
+                None if bytes.is_empty() => "no page",
+                None => "unreadable",
+            };
+            let (urls, titles) = pages.unwrap_or_default();
+            let fields = row([
+                ("restores", restores.to_owned()),
+                ("pages", urls),
+                ("titles", titles),
+            ]);
+            self.put("tab histories", tab.to_owned(), fields);
         }
         for folder in ["Extensions", "UnpackedExtensions"] {
             for entry in fs::read_dir(dir.join(folder)).into_iter().flatten() {
@@ -305,20 +363,32 @@ impl Census {
         }
         let data = dir.join("Stitch/extensions");
         for name in files(&data, &[])?.into_keys() {
+            // The engine moves an area to a second format, which holds the items one level down, and may keep the first.
+            let (area, moved) = match name.strip_suffix(".v2.json") {
+                Some(area) => (area, true),
+                None => (name.trim_end_matches(".json"), false),
+            };
+            if !moved && data.join(format!("{area}.v2.json")).exists() {
+                continue;
+            }
             let bytes = fs::read(data.join(&name))?;
             let value = crate::json::parse(std::str::from_utf8(&bytes).unwrap_or_default());
-            match value.as_ref().map(Value::as_object) {
-                Ok(Some(entries)) => {
-                    for (key, value) in entries {
-                        let key = format!("{profile} {name} {key}");
-                        self.put("extension data", key, one("value", value));
-                    }
+            let value = value.as_ref().ok();
+            let items = value.and_then(|value| {
+                if moved {
+                    value.get("items")
+                } else {
+                    Some(value)
                 }
-                _ => self.put(
-                    "extension data",
-                    format!("{profile} {name}"),
-                    one("bytes", &bytes.len()),
-                ),
+            });
+            if let Some(entries) = items.and_then(Value::as_object) {
+                for (key, value) in entries {
+                    let key = format!("{profile} {area} {key}");
+                    self.put("extension data", key, one("value", value));
+                }
+            } else {
+                let row = one("bytes", &bytes.len());
+                self.put("extension data", format!("{profile} {area}"), row);
             }
         }
         for folder in [
