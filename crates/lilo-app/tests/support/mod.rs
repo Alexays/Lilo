@@ -1,4 +1,5 @@
 pub mod addons;
+pub mod agents;
 pub mod editor;
 pub mod fixture;
 pub mod focus;

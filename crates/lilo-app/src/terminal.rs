@@ -2,7 +2,7 @@
 //! as its tab first shows, and goes on in tabs out of sight.
 mod complete;
 mod frame;
-mod prompt;
+pub(super) mod prompt;
 pub(super) mod session;
 #[cfg(test)]
 mod tests;
@@ -85,7 +85,10 @@ pub(super) fn listen(app: &Rc<App>) {
     // Refused outside a bundle, where notifications are too.
     let _ = Notifications::on_click(|id| {
         if let Some(app) = self::app()
-            && let Some(tab) = id.strip_prefix("terminal.").and_then(parse_id)
+            && let Some(tab) = ["terminal.", super::conversations::NOTIFICATION]
+                .iter()
+                .find_map(|start| id.strip_prefix(start))
+                .and_then(parse_id)
             && let Some(host) = app.window_of(tab)
         {
             host.window.focus();
@@ -255,6 +258,11 @@ impl Terminals {
             .map(|r| Arc::clone(&r.session))
     }
 
+    /// The tabs whose terminal runs.
+    pub fn ids(&self) -> Vec<Id> {
+        self.running.borrow().keys().copied().collect()
+    }
+
     fn sessions(&self) -> Vec<Arc<Session>> {
         let running = self.running.borrow();
         running.values().map(|r| Arc::clone(&r.session)).collect()
@@ -378,6 +386,10 @@ impl App {
         };
         let before = std::mem::replace(&mut known.heard, status.clone());
         drop(running);
+        let over = before.state == State::Busy && status.state != State::Busy;
+        if over || status.state == State::Exited {
+            self.terminal_done(id);
+        }
         let Some(profile) = self.profile_of(id) else {
             return Ok(());
         };
@@ -577,6 +589,7 @@ impl App {
                 continue;
             }
             self.terminals.running.borrow_mut().remove(&id);
+            self.terminal_done(id);
             self.profiles.pages.forget(id);
             let _ = Notifications::withdraw(&notification(id));
             let exited = session.screen().status.state == State::Exited;
@@ -702,6 +715,7 @@ impl Host {
                 folder,
                 &self.app.profiles.home.settings,
                 false,
+                None,
             ))
         } else {
             match self.app.terminal(&core, id, &tab) {
@@ -756,6 +770,10 @@ impl Host {
 
     /// What the commands of a web page do in a tab of the app's own; false for the others.
     pub(super) fn own_page_action(&self, action: &str, payload: &Value<'_>) -> Result<bool> {
+        // A conversation keeps its tab too.
+        if action == "navigate" && self.active_kind("agent").is_some() {
+            return self.command("createTab", payload).map(|()| true);
+        }
         if !self.own_page() || self.peek.view().is_some() && action != "navigate" {
             return Ok(false);
         }
@@ -852,7 +870,7 @@ impl Host {
                 self.restore_terminal(usize::try_from(index).unwrap_or(usize::MAX))?;
             }
             "showNextWaitingTerminal" => self.next_waiting()?,
-            "showChanges" => self.show_changes(tab())?,
+            "showChanges" => self.show_changes(tab(), None)?,
             "requestTabPreview" => {
                 let Some(id) = tab() else { return Ok(true) };
                 let mut fields = vec![("tabId", string(&format_id(id)))];
@@ -872,7 +890,7 @@ impl Host {
     }
 
     /// Opens a terminal, in a split of the window's tab when `below` tells on which side, in the folder one is in.
-    fn new_terminal(&self, command: Option<&str>, below: Option<bool>) -> Result<()> {
+    pub(super) fn new_terminal(&self, command: Option<&str>, below: Option<bool>) -> Result<()> {
         let settings = &self.app.profiles.home.settings;
         if settings.get("terminalEnabled", |on| on == Some("false")) {
             return Ok(());

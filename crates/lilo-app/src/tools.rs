@@ -88,7 +88,7 @@ fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
 }
 
 /// Runs `work` on `window` if it is still open, once the engine's answer to a call is over.
-fn back(window: u64, work: impl FnOnce(&Host) -> Result<()> + Send + 'static) {
+pub(super) fn back(window: u64, work: impl FnOnce(&Host) -> Result<()> + Send + 'static) {
     WindowApp::post(move || {
         let windows = addons::app().map(|app| app.windows()).unwrap_or_default();
         if let Some(host) = windows.iter().find(|host| host.id == window) {

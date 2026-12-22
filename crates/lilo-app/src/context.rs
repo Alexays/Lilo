@@ -333,6 +333,9 @@ impl Host {
     }
 
     fn folder_menu(&self, menu: &mut Menu, id: Id) {
+        if self.conversation_menu(menu, id) {
+            return;
+        }
         let core = self.core();
         let space = self.space();
         let Some((folder, nests, held)) = core.with_tabs(|tabs| {

@@ -955,6 +955,29 @@ Limits: the automatic theme does not take the space's tint. A crash loses the sc
 Stitch lacks: keeping the system awake, the list of fonts, secure input for passwords, the paths of files dropped on a page, a folder's changes, a question before quitting, answers served later (a waiting frame holds one of the eight threads, so a profile has at most six of these pages).
 Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening, and has not run yet.
 
+## Agents and conversations
+
+Nothing of this runs while its setting is off (agentControlEnabled, agentsEnabled): no thread, no socket, no process.
+
+### Agents that drive the browser
+
+lilo_core::agents is the server: a Unix socket in Lilo's folder that only the user can open, one thread for each connection, and the Claude in Chrome tool set with the Swift app's names and schemas. `lilo-mcp` is the program the agents' apps start: it relays its input to the socket. No tool touches a window: each asks a `Desk` (lilo-app's agents/office.rs and desk.rs), which goes to the main thread for the step it needs and waits there.
+A page is read and driven over its own DevTools protocol (agents/pages.rs, ViewHandle::open_inspector), so an agent sees what DevTools sees. A tab an agent drives is marked in the runtime overlay from the folders it holds, computed again after each change.
+An agent gets a space of its own in a profile of its own. One of the user's profiles, or a private space for isolated tabs, is asked for. No tool lists or reaches the user's private spaces.
+clients.rs edits the agents' configuration files: only the entry named after this Lilo, and never in a file it cannot parse. Tests run in a home folder of their own (Browser::import_from).
+Limits: the server cannot tell which program connects, so every connection asks, and access to a profile lasts for the session. Recordings are animated PNGs. The apps of the agents have no icon. No cursor is drawn in the page. `lilo-mcp` does not start Lilo. The package does not hold it yet: the Makefile's app-rs-bundle and scripts/package-app-rs.sh have to list it beside Stitch's helpers. A question about a page makes no notification.
+
+### Conversations
+
+lilo_core::conversations::Host holds them, each behind a lock of its own, and speaks the Agent Client Protocol in both versions over the agent's pipes. What waits on an agent has its own thread. The app hears `News` and only posts them to the main thread, since they are told with locks held. Lock order: starting, then talk. One clock thread sleeps until the next idle stop, save or count.
+An agent starts at its conversation's first use and stops after 10 minutes without work, unless it cannot take a session back. Threads are in Agents/Conversations, readiness in Agents/readiness.json, in the Swift app's format.
+In the tree a conversation is a folder that its agent tab heads, then the pages its agent opens. Closing the tab closes them first, so that reopening brings the conversation back before its pages. Its thread stays on disk until Lilo quits.
+A sign-in on a terminal runs on a session no tab shows, wide enough for a link, whose screen the thread draws. It can move to a terminal tab.
+Changes opens over a conversation on what it changed since its first prompt, untracked files included.
+Limits: notifications have no answer buttons. Changes kept in a tab lose the comparison with the first prompt. A file opens by its extension, any other is shown in the Finder. Local images of a thread do not show: the interface asks for them at lilo-chrome://ui/conversation-file/, which nothing serves. A turn that runs does not keep the Mac awake.
+Stitch lacks: who is at the other end of a socket (process and signature), a status item, asking for the user's attention, a GIF encoder, other apps' icons, buttons on notifications, a page's resources answered by the app (`Context::load_script_file` with a callback for unknown paths), and keeping the system awake.
+Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. It has not run.
+
 ## Page tools
 
 pages.rs loads the command bar's top hit out of sight for a blank tab, and hands the page over when that tab goes to the same address. It also wakes the page of the space a slide brings in. Host::rest, after each show, freezes or drops what was made ready. Any other tab only connects to the site.

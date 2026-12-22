@@ -1,4 +1,5 @@
 //! What git knows of a folder. Every call blocks: none runs on the main thread but the reads of `.git`.
+use lilo_core::conversations::checkpoints;
 use std::{
     fs,
     io::Read as _,
@@ -189,15 +190,32 @@ fn default_branch(root: &Path) -> Option<String> {
     })
 }
 
-/// The working tree against its last commit, or against where its branch left the default one.
-pub fn diff(root: &Path, against_branch: bool) -> Option<Diff> {
+/// What the working tree is compared with.
+#[derive(Clone, Copy, Debug)]
+pub enum Against<'a> {
+    Head,
+    /// Where its branch left the default one.
+    Branch,
+    /// A conversation's checkpoint, which holds the files git does not know too.
+    Tree(&'a str),
+}
+
+pub fn diff(root: &Path, against: Against<'_>) -> Option<Diff> {
     let mut diff = Diff::default();
-    if against_branch {
-        diff.base = default_branch(root)?;
-        diff.target = line(&["merge-base", &diff.base, "HEAD"], root)?;
-    } else {
-        let head = line(&["rev-parse", "--verify", "--quiet", "HEAD"], root);
-        diff.target = head.unwrap_or_else(|| EMPTY_TREE.to_owned());
+    let mut now = None;
+    match against {
+        Against::Branch => {
+            diff.base = default_branch(root)?;
+            diff.target = line(&["merge-base", &diff.base, "HEAD"], root)?;
+        }
+        Against::Head => {
+            let head = line(&["rev-parse", "--verify", "--quiet", "HEAD"], root);
+            diff.target = head.unwrap_or_else(|| EMPTY_TREE.to_owned());
+        }
+        Against::Tree(tree) => {
+            tree.clone_into(&mut diff.target);
+            now = Some(checkpoints::snapshot(root)?);
+        }
     }
     let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M"];
     args.extend([
@@ -206,13 +224,16 @@ pub fn diff(root: &Path, against_branch: bool) -> Option<Diff> {
         "--unified=3",
         &diff.target,
     ]);
+    args.extend(now.as_deref());
     let patch = run(&args, root)?;
     if patch.len() > LARGEST {
         diff.too_large = true;
         return Some(diff);
     }
     diff.patch = patch;
-    diff.untracked = untracked(root);
+    if now.is_none() {
+        diff.untracked = untracked(root);
+    }
     Some(diff)
 }
 
@@ -262,7 +283,7 @@ pub mod tests {
         assert_eq!(super::root(&inside), Some(&*root));
         assert_eq!(branch(&root).as_deref(), Some("main"));
         assert_eq!(count(&root), Some((5, 2)));
-        let diff = diff(&root, false).unwrap();
+        let diff = diff(&root, Against::Head).unwrap();
         assert!(String::from_utf8_lossy(&diff.patch).contains("+four"));
         assert_eq!(
             diff.untracked,
@@ -284,7 +305,7 @@ pub mod tests {
         assert_eq!(project(&linked), root);
         assert_eq!(worktrees(&linked).len(), 2);
         fs::write(linked.join("two.txt"), "other\n").unwrap();
-        let diff = diff(&linked, true).unwrap();
+        let diff = diff(&linked, Against::Branch).unwrap();
         assert_eq!(diff.base, "main");
         assert!(String::from_utf8_lossy(&diff.patch).contains("+other"));
         for dir in [linked, root] {

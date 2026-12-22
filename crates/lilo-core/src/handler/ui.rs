@@ -87,18 +87,7 @@ pub(super) fn run(settings: &Settings, action: &str, payload: &Value<'_>, out: &
             );
         }
         "toggleToolbar" => {}
-        "getSettings" => {
-            out.extend_from_slice(br#"{"event":"settingsLoaded","settings":{"#);
-            settings.each(|key, value| {
-                if out.last() != Some(&b'{') {
-                    out.push(b',');
-                }
-                json::string(out, key);
-                out.push(b':');
-                json::string(out, value);
-            });
-            out.extend_from_slice(b"}}");
-        }
+        "getSettings" => settings::loaded(settings, out),
         "setSetting" => settings::set(settings, payload, out),
         _ => unreachable!(),
     }

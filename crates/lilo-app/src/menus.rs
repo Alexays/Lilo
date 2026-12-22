@@ -126,6 +126,7 @@ pub(super) static BAR: &[Entry] = &[
                 &["⇧⌘d"],
                 Run("newTerminalBelow"),
             ),
+            Item("agents.ask", "Ask an Agent", &["⇧⌘a"], Run("askAgent")),
             Line,
             Item("location.open", "Open Location…", &["⌘l"], Run("address")),
             Item("file.open", "Open File…", &[], Run("openFile")),

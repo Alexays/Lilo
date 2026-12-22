@@ -189,7 +189,17 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     let spaces = filled(b, "spaces");
     let other = spaces.iter().find(|item| item.2).unwrap().clone();
     assert!(other.0.ends_with("Menus"), "{spaces:?}");
+    let shown = b.active();
     b.choose("recentNext");
+    app.run_until(Duration::from_millis(600), || false);
+    let (width, height) = b.window().content_size();
+    // The tiles are centered beside the sidebar: past the middle, one is there and it is never the first.
+    let (x, y) = ((260.0 + width) / 2.0 + 60.0, height * 0.5);
+    b.window().dispatch_ui_mouse_click(b.child(), x, y)?;
+    assert!(
+        app.run_until(WAIT, || b.active() != shown),
+        "a click in the switcher shows no tab: {shown:?} at {x}x{y}"
+    );
     let recent = format!(r#"{{"id":"{}"}}"#, format_id(second));
     b.command("switchToRecentTab", &json::parse(&recent)?)?;
     assert_eq!(b.active(), Some(second));
@@ -228,7 +238,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
         assert_eq!(state("toggleToolbar").title.as_deref(), Some(title));
         b.choose("toggleToolbar");
     }
-    address("sidebar");
+    address("tabs");
 
     // Its keys go to another action and come back.
     let set = r#"{"action":"setShortcut","payload":{"id":"tab.duplicate","combo":"⌃1"}}"#;

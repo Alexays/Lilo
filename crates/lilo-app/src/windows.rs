@@ -1,7 +1,10 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
     Cell, ChildId, Context, Host, Id, Package, Path, Rc, RefCell, Result, ScriptedPage, Surface,
-    Value, Window, WindowApp, addons, chrome,
+    Value, Window, WindowApp, addons,
+    agents::Agents,
+    chrome,
+    conversations::Conversations,
     diagnostics::Diagnostics,
     filters, folder,
     imports::Imports,
@@ -52,6 +55,8 @@ pub(super) struct App {
     pub diagnostics: Diagnostics,
     pub launch: Launch,
     pub imports: Imports,
+    pub agents: Agents,
+    pub conversations: Conversations,
     pub devtools: RefCell<Vec<tools::DevTools>>,
     pub terminals: Terminals,
 }
@@ -111,6 +116,8 @@ impl App {
             diagnostics,
             launch,
             imports: Imports::new(),
+            agents: Agents::default(),
+            conversations: Conversations::default(),
             devtools: RefCell::default(),
             terminals: Terminals::default(),
         });
@@ -129,6 +136,8 @@ impl App {
                 (number, parse_frame(&w.frame), Self::reopening(&w))
             });
         app.add_window(number, opening, frame)?;
+        app.follow_agents().unwrap_or_else(Host::alert);
+        app.follow_conversations();
         if saved.len() > 0 {
             // The first window is on screen before the others start.
             let weak = Rc::downgrade(&app);
@@ -229,6 +238,9 @@ impl App {
         }
         chrome::broadcast(&shortcuts.hints());
         drop(shortcuts);
+        if let Some(host) = self.conversations.host() {
+            host.speak(words::say);
+        }
         self.extension_keys()
     }
 
@@ -370,6 +382,7 @@ impl App {
 
     /// Shows in every window what a change made in one of them left behind, and drops what it no longer has.
     pub fn settle(&self) -> Result<()> {
+        self.mark_agents();
         self.release(&[])
     }
 
@@ -393,6 +406,7 @@ impl App {
         self.tell_activity();
         self.settle_devtools();
         self.end_terminals();
+        self.prune_conversations();
         result
     }
 
@@ -414,6 +428,7 @@ impl App {
         }
         let host = windows.remove(at);
         drop(windows);
+        self.conversations.leave(id);
         host.leave();
         self.profiles.home.index().remove_window(id);
         let shown = host.profile();
@@ -434,6 +449,8 @@ impl App {
         if self.closed.replace(true) {
             return;
         }
+        self.stop_agents();
+        self.end_conversations();
         drop(self.littles.take());
         self.devtools.take();
         let windows = self.windows.take();
