@@ -258,13 +258,13 @@ mod tests {
 
     #[test]
     fn installed_browsers_offer_what_each_profile_has() {
+        const SUPPORT: &str = "Library/Application Support";
         let folder = Folder::new("scan");
         let home = &folder.0;
         let apps = home.join("Applications");
         for app in ["Google Chrome", "Arc", "Opera", "Firefox", "Zen"] {
             std::fs::create_dir_all(apps.join(format!("{app}.app"))).unwrap();
         }
-        const SUPPORT: &str = "Library/Application Support";
         let under = |path: &str| format!("{SUPPORT}/{path}");
         write(
             home,
