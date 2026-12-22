@@ -4,9 +4,10 @@ use super::{
     App, Host, Id, Rc, RefCell, Result, Value, WindowApp, chrome, json, profiles::Profile,
 };
 use crate::words::say;
+use lilo_core::outside::outside;
 use lilo_store::import::scan::{Source, scan};
 use std::{cell::Cell, io::Write as _, path::PathBuf, time::Duration};
-use stitch_sdk::window::{Secrets, Shell};
+use stitch_sdk::window::Secrets;
 
 /// Long enough for the interface to paint a step before the next one holds the main loop.
 const PAINT: Duration = Duration::from_millis(32);
@@ -238,7 +239,7 @@ impl Host {
                 imports.sources.take();
             }
             "openFullDiskAccessSettings" => {
-                Shell::open_external(
+                outside().open_url(
                     "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles",
                 )?;
             }

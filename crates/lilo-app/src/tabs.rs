@@ -6,6 +6,7 @@ use lilo_core::{
         tabs::{format_id, ids},
         ui,
     },
+    outside::outside,
     page,
 };
 use lilo_store::{
@@ -13,7 +14,7 @@ use lilo_store::{
     tabs::{Field, MAX_PANES, Node, Section, Tabs},
 };
 use std::{cell::RefCell, io::Write as _, time::SystemTime};
-use stitch_sdk::window::{Clipboard, Dialog, ItemState, MenuAction, MenuItem};
+use stitch_sdk::window::{ItemState, MenuAction, MenuItem};
 
 /// Rows the switcher lists: its panel shows about ten and scrolls through the rest.
 const SWITCHER_ROWS: usize = 20;
@@ -205,7 +206,7 @@ impl Host {
             "copyPageLink" => self.copy_page_link(),
             "copyText" => {
                 let text = payload.get("text").and_then(Value::as_str);
-                Clipboard::write(&plain(text.unwrap_or_default()))?;
+                outside().copy(&plain(text.unwrap_or_default()))?;
             }
             "copyLinks" => self.copy_links(&ids(payload, "ids")),
             "createFolder" => self.create_folder(payload)?,
@@ -275,7 +276,7 @@ impl Host {
         if links.is_empty() {
             return;
         }
-        let copied = Clipboard::write(&plain(&links)).is_ok();
+        let copied = outside().copy(&plain(&links)).is_ok();
         let event = if copied { "urlCopied" } else { "urlCopyFailed" };
         chrome::send(self.id, format!(r#"{{"event":"{event}"}}"#).as_bytes());
     }
@@ -303,7 +304,7 @@ impl Host {
         let title = say("Delete %@?").replace("%@", &space.props.name);
         drop(index);
         let text = say("The space and all its tabs are deleted permanently.");
-        if Dialog::confirm(&title, &text, &say("Delete"), &say("Cancel"))? {
+        if outside().confirm(&title, &text, &say("Delete"), &say("Cancel"))? {
             self.change_space("deleteSpace", payload)?;
         }
         Ok(())

@@ -23,19 +23,22 @@ use super::{
     spelling,
     spotlight::Spotlight,
     status::Status,
-    surfaces, tabs,
+    surfaces, system, tabs,
     terminal::{self, Terminals},
     tools,
     updates::Updates,
     usage::Usage,
     words,
 };
-use lilo_core::handler::{Opening, app::AppCore};
+use lilo_core::{
+    handler::{Opening, app::AppCore},
+    outside::outside,
+};
 use lilo_store::app;
 use std::{rc::Weak, sync::Arc, time::Duration};
 use stitch_sdk::{
     Size,
-    window::{HotKey, Quit, Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{HotKey, Quit, Rect, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
@@ -75,6 +78,7 @@ pub(super) struct App {
     pub sharing: RefCell<Vec<Id>>,
     pub usage: Usage,
     pub hot_key: RefCell<Option<HotKey>>,
+    pub keys: RefCell<Option<system::Keys>>,
     /// The file of the icon shown, empty for the package's own.
     pub icon: RefCell<String>,
     pub status: Status,
@@ -149,6 +153,7 @@ impl App {
             sharing: RefCell::default(),
             usage: Usage::default(),
             hot_key: RefCell::default(),
+            keys: RefCell::default(),
             icon: RefCell::default(),
             status: Status::default(),
             devices: Watched::default(),
@@ -226,8 +231,12 @@ impl App {
                 app.choose(command);
             }
         });
-        super::system::follow(runtime);
+        system::follow(runtime);
         self.hear_keys(None);
+        let app = Rc::downgrade(self);
+        runtime.on_keys(Some(Box::new(move |event| {
+            app.upgrade().is_some_and(|app| app.press(event))
+        })));
         self.hear_anywhere();
         let app = Rc::downgrade(self);
         // Opening a window here would run inside the callback the system waits on.
@@ -391,7 +400,7 @@ impl App {
         let hints = String::from_utf8(self.shortcuts.borrow().hints())?;
         let boot = format!(
             r#"window.__liloBootstrapEvents=[{{"biometricsAvailable":{},{},{hints}];"#,
-            Secrets::biometrics_available(),
+            outside().has_biometrics(),
             initial.trim_start_matches('{'),
         );
         let window = (self.create)(&WindowConfig {
@@ -588,7 +597,7 @@ impl Host {
         }
     }
 
-    fn window_event(self: &Rc<Self>, event: WindowEvent) {
+    pub(super) fn window_event(self: &Rc<Self>, event: WindowEvent) {
         let notify = |event: &str, key: &str, value: bool| {
             let msg = format!(r#"{{"event":"{event}","{key}":{value}}}"#);
             chrome::send(self.id, msg.as_bytes());

@@ -2,13 +2,25 @@
 use std::{
     borrow::Cow,
     cell::RefCell,
+    io,
     path::{Path, PathBuf},
     rc::Rc,
 };
 use stitch_sdk::{
     Result,
-    window::{Clipboard, Dialog, FileDialogOptions, MenuItem, Rect, ShareItem, Shell, Window},
+    window::{
+        Clipboard, Dialog, FileDialogOptions, MenuItem, Rect, SearchIndex, SearchItem, Secrets,
+        ShareItem, Shell, Window,
+    },
 };
+
+/// The system's store of secrets, which any thread can reach: each has a service and an account.
+#[derive(Clone, Copy, Debug)]
+pub struct Store {
+    pub read: fn(&str, &str) -> io::Result<Option<Vec<u8>>>,
+    pub write: fn(&str, &str, &[u8]) -> io::Result<()>,
+    pub remove: fn(&str, &str) -> io::Result<bool>,
+}
 
 /// The system itself, unless `replace` puts another in its place where nobody is at the screen.
 pub trait Outside {
@@ -60,6 +72,47 @@ pub trait Outside {
     /// Where a request of Lilo's own to `url` goes.
     fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
         Cow::Borrowed(url)
+    }
+    /// Moves the window with the pointer, whose button must be down.
+    fn start_drag(&self, window: &Window) -> Result<()> {
+        window.start_drag()
+    }
+    fn zoom(&self, window: &Window) {
+        window.zoom();
+    }
+    fn open_url(&self, url: &str) -> Result<bool> {
+        Shell::open_external(url)
+    }
+    fn is_default_browser(&self) -> bool {
+        Shell::is_default_browser()
+    }
+    fn make_default_browser(&self, done: Box<dyn FnOnce(bool)>) -> Result<()> {
+        Shell::make_default_browser(done)
+    }
+    fn has_biometrics(&self) -> bool {
+        Secrets::biometrics_available()
+    }
+    fn authenticate(&self, reason: &str, done: Box<dyn FnOnce(bool)>) -> Result<()> {
+        Secrets::authenticate(reason, done)
+    }
+    fn secrets(&self) -> Store {
+        Store {
+            read: Secrets::read,
+            write: Secrets::write,
+            remove: Secrets::remove,
+        }
+    }
+    fn index(
+        &self,
+        group: &str,
+        add: Vec<SearchItem>,
+        remove: Vec<String>,
+        done: Box<dyn FnOnce(bool)>,
+    ) -> Result<()> {
+        SearchIndex::update(group, add, remove, done)
+    }
+    fn clear_index(&self, group: &str, done: Box<dyn FnOnce(bool)>) -> Result<()> {
+        SearchIndex::clear(group, done)
     }
 }
 

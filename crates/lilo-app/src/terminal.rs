@@ -24,7 +24,10 @@ use super::{
 };
 use awake::Awake;
 use complete::Completions;
-use lilo_core::handler::{Core, tabs::format_id};
+use lilo_core::{
+    handler::{Core, tabs::format_id},
+    outside::outside,
+};
 use lilo_store::tabs::{Field, MAX_PANES, Node, Section, Tab, Tabs};
 use lilo_terminal::Rgb;
 use session::{Launch, QUIET, Session, State, Status, User, now};
@@ -439,7 +442,9 @@ impl App {
         let Some(why) = quitting(&commands, downloads.sum()) else {
             return true;
         };
-        Dialog::confirm(&say("Quit Lilo?"), &why, &say("Quit"), &say("Cancel")).unwrap_or(true)
+        outside()
+            .confirm(&say("Quit Lilo?"), &why, &say("Quit"), &say("Cancel"))
+            .unwrap_or(true)
     }
 
     /// The open profile with the open tab `id`.
@@ -777,7 +782,7 @@ impl App {
                     say("%@ is still running and will be stopped.").replace("%@", &command)
                 };
                 let title = say("Close this terminal?");
-                if !Dialog::confirm(&title, &why, &say("Close"), &say("Cancel"))? {
+                if !outside().confirm(&title, &why, &say("Close"), &say("Cancel"))? {
                     continue;
                 }
             }

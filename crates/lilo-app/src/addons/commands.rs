@@ -16,11 +16,12 @@ use lilo_core::{
     chrome,
     extensions::{answer_reply, send_event, side_panel_info_json, stitch_id},
     handler::{Core, tabs::parse_id},
+    outside::outside,
 };
 use std::rc::Rc;
 use stitch_sdk::{
     ProfileHandle, ViewHandle, ViewKind, json,
-    window::{Clipboard, Dialog, MenuAction, MenuItem},
+    window::{MenuAction, MenuItem},
 };
 
 /// The engine's id of an extension that runs.
@@ -385,7 +386,7 @@ impl Host {
         let manifest = super::Manifest::read(dir)?;
         let title = say("Install %@?").replace("%@", &manifest.name);
         let (install, cancel) = (say("Install"), say("Cancel"));
-        if !Dialog::confirm(&title, &manifest.review(), &install, &cancel)? {
+        if !outside().confirm(&title, &manifest.review(), &install, &cancel)? {
             acknowledge(path, "install", Some(""));
             return Ok(());
         }
@@ -509,8 +510,9 @@ impl Host {
                 self.completed(action, "Extension diagnostics cleared", true);
             }
             "copyExtensionDiagnostics" => {
-                let copied =
-                    Clipboard::write(&plain(&log(&self.profile().addons.borrow()))).is_ok();
+                let copied = outside()
+                    .copy(&plain(&log(&self.profile().addons.borrow())))
+                    .is_ok();
                 let told = if copied {
                     "Extension diagnostics copied"
                 } else {

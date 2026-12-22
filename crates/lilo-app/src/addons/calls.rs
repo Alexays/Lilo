@@ -6,6 +6,7 @@ use lilo_core::{
     chrome,
     extensions::{self, Asked, Call, answer_reply},
     handler::tabs::format_id,
+    outside::outside,
 };
 use lilo_store::tabs::{Field, Insert, Node, Section};
 use std::{
@@ -15,7 +16,7 @@ use std::{
 use stitch_sdk::{
     Navigate, ProfileEvent, ViewKind,
     json::{self, Value},
-    window::{Dialog, WindowApp},
+    window::WindowApp,
 };
 
 thread_local! {
@@ -373,7 +374,10 @@ impl Caller<'_> {
                 addon.map_or_else(String::new, |addon| addon.name().to_owned())
             };
             let (remove, cancel) = (say("Remove"), say("Cancel"));
-            if !Dialog::confirm(&name, "", &remove, &cancel).map_err(failed)? {
+            if !outside()
+                .confirm(&name, "", &remove, &cancel)
+                .map_err(failed)?
+            {
                 return Err("User canceled uninstall".into());
             }
         }

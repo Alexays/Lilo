@@ -48,6 +48,7 @@ mod updates;
 mod usage;
 mod windows;
 mod words;
+use lilo_core::outside::outside;
 use lilo_core::{
     chrome,
     handler::{
@@ -65,8 +66,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::SystemTime;
 use stitch_sdk::window::{
-    CalendarEvent, ChildId, ItemState, MenuAction, MenuItem, ScriptCall, ScriptValue, Shell,
-    Window, WindowApp,
+    CalendarEvent, ChildId, ItemState, KeyEvent, MenuAction, MenuItem, Quit, ScriptCall,
+    ScriptValue, UsagePage, Window, WindowApp, WindowEvent,
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
@@ -200,6 +201,26 @@ impl Browser {
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
         self.app.choose(command);
+    }
+    /// Whether Lilo ends when it is asked to.
+    pub fn may_quit(&self, by: Quit) -> bool {
+        self.app.may_quit(by)
+    }
+    /// Whether the app takes a key, as when the system hands it one before the menus.
+    pub fn press(&self, event: &KeyEvent) -> bool {
+        self.app.press(event)
+    }
+    /// Tells the front window what the system tells it.
+    pub fn window_event(&self, event: WindowEvent) {
+        self.front().window_event(event);
+    }
+    /// Each pane on screen, with the page Screen Time counts there.
+    pub fn usage(&self) -> Vec<(&'static str, Option<UsagePage>)> {
+        self.front().usage()
+    }
+    /// Covers the page of a pane, as a limit of the user does.
+    pub fn block(&self, pane: &str) -> Result<()> {
+        self.front().silence(pane)
     }
     /// Shows the card of `events` as if the calendars had them.
     pub fn meet(&self, events: &[CalendarEvent]) {
@@ -391,8 +412,8 @@ impl Host {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
             // Refused once the button is up again.
-            "startWindowDrag" => drop(self.window.start_drag()),
-            "maximizeWindow" => self.window.zoom(),
+            "startWindowDrag" => drop(outside().start_drag(&self.window)),
+            "maximizeWindow" => outside().zoom(&self.window),
             "sidebarOverlayChanged" | "setSidebarCollapseLocked" => {
                 self.sidebar_changed(action, payload);
             }
@@ -567,7 +588,7 @@ impl Host {
             "getDefaultBrowserStatus" | "setDefaultBrowser" => self.default_browser(action),
             "getPageMetrics" => self.page_metrics()?,
             "openLoginItemsSettings" => {
-                Shell::open_external(
+                outside().open_url(
                     "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
                 )?;
             }
@@ -701,7 +722,7 @@ impl Host {
                 self.answer_meeting(action, text("id").unwrap_or_default())?;
             }
             "openPasswordsApp" => {
-                Shell::open_external("file:///System/Applications/Passwords.app")?;
+                outside().open_url("file:///System/Applications/Passwords.app")?;
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
             _ if self.terminal_action(action, payload)? => {}
