@@ -847,10 +847,10 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | A profiles page in Settings and a New Space panel (name, icon, color, profile) | done | crates/lilo-app/tests/restore/checkpoint/snapshot/profiles.rs |
 | Peek (a link from a pinned tab, or a Shift-click, opens over the page) and page popups in a window of their own | done | crates/lilo-app/tests/support/peek.rs |
 | Little window with a global shortcut, and link rules that send links from other apps to a Space or a Little window | untested | |
-| Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | missing | unproven: extensions, which wait for `unpack_extension(crx)` |
+| Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | done | crates/lilo-app/tests/support/store.rs |
 | Fully custom keyboard shortcuts, with the Lilo and Arc presets, and a `Ctrl+Tab` switcher in recent order | untested | |
-| Onboarding with browser import and password manager install | missing | unproven: the password manager install, which waits for `unpack_extension(crx)` |
-| Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | missing | |
+| Onboarding with browser import and password manager install | done | crates/lilo-app/tests/support/store.rs |
+| Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | done | crates/lilo-app/tests/support/store.rs |
 | Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer | done | crates/lilo-app/tests/support/guard.rs |
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | done | crates/lilo-app/tests/support/captures.rs |
