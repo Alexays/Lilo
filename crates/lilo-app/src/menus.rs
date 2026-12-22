@@ -887,3 +887,25 @@ pub(super) fn bar(keys: &Shortcuts) -> Vec<MenuItem> {
     }
     bar
 }
+
+#[test]
+fn lilo_help_opens_the_guide_in_a_tab() {
+    let (dir, shortcuts) = super::shortcuts::tests::open("help");
+    let bar = bar(&shortcuts);
+    let Some(MenuItem::Submenu { items, .. }) = bar.last() else {
+        panic!("{bar:?}");
+    };
+    let MenuItem::Item { title, action, .. } = &items[0] else {
+        panic!("{items:?}");
+    };
+    assert_eq!(title, "Lilo Help");
+    let MenuAction::Command(command) = action else {
+        panic!("{action:?}");
+    };
+    let message = super::json::parse(command).unwrap();
+    assert_eq!(message.get("action").unwrap().as_str(), Some("createTab"));
+    let url = message.get("payload").unwrap().get("url").unwrap();
+    assert!(super::web_url(url.as_str().unwrap()));
+    lilo_store::drain();
+    std::fs::remove_dir_all(dir).unwrap();
+}

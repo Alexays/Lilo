@@ -108,7 +108,10 @@ impl Core {
     }
 
     pub fn has_unlocked_folder(&self) -> bool {
-        self.with_tabs(|tabs| tabs.spaces().any(|(space, _)| !unlocked(tabs, space).is_empty()))
+        self.with_tabs(|tabs| {
+            tabs.spaces()
+                .any(|(space, _)| !unlocked(tabs, space).is_empty())
+        })
     }
 
     /// Locks every folder left open, in all spaces. Returns the tabs whose pages have to end.

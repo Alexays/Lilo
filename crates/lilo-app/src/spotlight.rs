@@ -1,9 +1,9 @@
 //! The bookmarks of each profile in the system's search. The profile's folder keeps what the search holds, so that a
 //! change sends the difference alone.
 use super::{App, Host, Id, Rc, WindowApp, json, tabs::now, updates::back};
-use lilo_core::handler::tabs::format_id;
+use lilo_core::{handler::tabs::format_id, outside::outside};
 use std::{cell::RefCell, collections::BTreeMap, fs, io, path::Path, time::Duration};
-use stitch_sdk::window::{SearchIndex, SearchItem};
+use stitch_sdk::window::SearchItem;
 
 const WEEK: i64 = 7 * 24 * 3_600_000;
 /// An extension that syncs makes many changes at once.
@@ -61,7 +61,7 @@ pub(super) fn look(profile: Id) {
 /// The profile is gone.
 pub(super) fn forget(profile: Id) {
     // Refused outside a package, where nothing was indexed.
-    let _ = SearchIndex::clear(&group(profile), |_| {});
+    let _ = outside().clear_index(&group(profile), Box::new(|_| {}));
 }
 
 impl App {
@@ -97,11 +97,11 @@ impl App {
         }
         let Some(known) = known.as_deref().and_then(titles) else {
             let done = move |done| ended(profile, done, &file, week, "[]");
-            return SearchIndex::clear(&group, done).ok();
+            return outside().clear_index(&group, Box::new(done)).ok();
         };
         let (new, gone) = difference(&known, titles(&pages)?);
         let done = move |done| ended(profile, done, &file, week, &pages);
-        SearchIndex::update(&group, new, gone, done).ok()
+        outside().index(&group, new, gone, Box::new(done)).ok()
     }
 }
 

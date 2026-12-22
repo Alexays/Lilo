@@ -1,8 +1,12 @@
 //! What the system says of the app and asks of it: the default browser, its hints on looks and power, the Dock's menu,
 //! the keys heard outside pages, and the other apps.
-use super::{App, Host, Rc, Value, WindowApp, chrome, json, onboarding::INVITED, words::say};
+use super::{App, Cell, Host, Rc, Value, WindowApp, chrome, json, onboarding::INVITED, words::say};
+use lilo_core::outside::outside;
 use lilo_store::settings::Settings;
-use stitch_sdk::window::{KeyEvent, KeyHandler, META, MenuItem, RunningApp, Shell, SystemHints};
+use stitch_sdk::window::{KeyEvent, META, MenuItem, RunningApp, Shell, SystemHints};
+
+/// Hears a key before the menus and the pages, and says whether it takes it.
+pub(super) type Keys = Rc<dyn Fn(&KeyEvent) -> bool>;
 
 fn hints(hints: SystemHints) -> [String; 2] {
     let (constrained, reduce) = (hints.low_power, hints.reduce_transparency);
@@ -59,19 +63,19 @@ impl Host {
     pub(super) fn default_browser(&self, action: &str) {
         let status = default_browser(
             &self.app.profiles.home.settings,
-            Shell::is_default_browser(),
+            outside().is_default_browser(),
         );
         chrome::send(self.id, status.as_bytes());
         if action == "setDefaultBrowser" {
             let app = Rc::downgrade(&self.app);
             let window = self.id;
-            let asked = Shell::make_default_browser(move |done| {
+            let asked = outside().make_default_browser(Box::new(move |done| {
                 if let Some(app) = app.upgrade() {
                     let status = default_browser(&app.profiles.home.settings, done);
                     chrome::broadcast(status.as_bytes());
                 }
                 answer(window, done);
-            });
+            }));
             if asked.is_err() {
                 answer(self.id, false);
             }
@@ -134,14 +138,11 @@ fn names(ids: &[Value<'_>], name: impl Fn(&str) -> Option<String>) -> Vec<u8> {
 
 impl App {
     /// Gives the app's keys to `handler`. Without one only ⌘ is heard, which shows where a hovered link would open.
-    pub fn hear_keys(self: &Rc<Self>, handler: Option<KeyHandler>) {
-        let Some(runtime) = self.runtime() else {
-            return;
-        };
+    pub fn hear_keys(self: &Rc<Self>, handler: Option<Keys>) {
         let handler = handler.unwrap_or_else(|| {
             let app = Rc::downgrade(self);
-            let mut last = None;
-            Box::new(move |event| {
+            let last = Cell::new(None);
+            Rc::new(move |event| {
                 if app.upgrade().is_some_and(|app| app.hold_to_quit(event)) {
                     return true;
                 }
@@ -150,7 +151,7 @@ impl App {
                     KeyEvent::Modifiers(modifiers) => *modifiers,
                 };
                 let down = modifiers & META != 0;
-                if last.replace(down) != Some(down)
+                if last.replace(Some(down)) != Some(down)
                     && let Some(front) = app.upgrade().and_then(|app| app.front())
                 {
                     let event = format!(r#"{{"event":"commandKeyChanged","down":{down}}}"#);
@@ -159,7 +160,14 @@ impl App {
                 false
             })
         });
-        runtime.on_keys(Some(handler));
+        self.keys.replace(Some(handler));
+    }
+
+    /// Whether the app's keys take `event`, which then reaches no menu and no page.
+    pub fn press(&self, event: &KeyEvent) -> bool {
+        // The handler can put another in its place.
+        let keys = self.keys.borrow().clone();
+        keys.is_some_and(|keys| keys(event))
     }
 
     /// The keys of New Little Window open one from any app, unless the settings say no.

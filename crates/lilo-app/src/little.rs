@@ -17,13 +17,14 @@ use super::{
 };
 use lilo_core::{
     handler::{Core, tabs::format_id},
+    outside::outside,
     page::{Asked, Owner, Place},
 };
 use lilo_store::{import::host, tabs::Tab};
 use std::{io::Write as _, sync::Arc, time::Duration};
 use stitch_sdk::{
     Navigate, PageState, ReplyHandle, ViewConfig,
-    window::{Clipboard, ItemState, Rect, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{ItemState, Rect, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 /// Little windows are numbered past every browser window, which count from 1.
@@ -381,7 +382,7 @@ impl Little {
             }
             "littleCopyLink" | "copyPageURL" => {
                 if let Some(view) = self.view() {
-                    Clipboard::write(&plain(view.state()?.url()))?;
+                    outside().copy(&plain(view.state()?.url()))?;
                 }
             }
             "littleClose" | "closeTab" | "closeWindow" => self.close()?,
@@ -400,7 +401,7 @@ impl Little {
             "permissionResponse" => {
                 chrome::permission::respond(&self.profile.core, self.id, self.view(), payload);
             }
-            "startWindowDrag" => drop(self.window.start_drag()),
+            "startWindowDrag" => drop(outside().start_drag(&self.window)),
             "focusPage" if self.view().is_some() => {
                 self.window.focus_embedded(self.child, "page")?;
             }

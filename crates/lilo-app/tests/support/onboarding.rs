@@ -1,6 +1,13 @@
-use super::{Browser, Result, Value, WAIT, WindowApp, json};
+use super::{
+    Browser, Result, Value, WAIT, WindowApp,
+    around::{Heard, text},
+    json,
+};
 use std::{fs, path::Path};
-use stitch_sdk::window::{MenuAction, MenuItem};
+use stitch_sdk::{
+    Context,
+    window::{MenuAction, MenuItem},
+};
 
 const SIDEBAR: &[u8] = include_bytes!("../../../lilo-store/fuzz/corpus/arc/sidebar.json");
 
@@ -37,9 +44,22 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
         now.retain(|space| !before.contains(space));
         now
     };
+    let context = Context::new()?;
+    let heard = Heard::new(app, &context, 1)?;
     for _ in 0..2 {
         b.command("scanImportSources", &Value::Null)?;
         b.command("runImport", &selection)?;
+        let of_step = |event: &Value<'_>| {
+            let step = ["sourceId", "profileId", "kind"].map(|key| text(event, key).to_owned());
+            step == ["arc", "Default", "tabs"]
+        };
+        heard.hears("importProgress", of_step);
+        heard.hears("importFinished", |event| {
+            let steps = event.get("summary").and_then(Value::as_array).unwrap();
+            assert!(steps.len() == 1 && steps[0].get("error").is_none());
+            let imported = steps[0].get("imported").and_then(Value::as_i64);
+            of_step(&steps[0]) && imported.is_some()
+        });
         assert!(
             app.run_until(WAIT, || imported().len() == 3),
             "{:?}",
@@ -47,6 +67,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
         );
         app.run_until(std::time::Duration::from_millis(100), || false);
     }
+    drop(heard);
     // Nothing is offered any more.
     b.command("scanImportSources", &Value::Null)?;
     b.command("closeImport", &Value::Null)?;

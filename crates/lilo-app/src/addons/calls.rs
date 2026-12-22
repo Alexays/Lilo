@@ -488,6 +488,10 @@ impl Caller<'_> {
                 window.open_extension(&self.id).map_err(failed)?;
                 null
             }
+            "management.uninstallSelf" => {
+                let confirm = args.get(1).and_then(|to| to.get("showConfirmDialog"));
+                self.uninstall(confirm == Some(&Value::Bool(true)))
+            }
             "permissions.request" => self.ask(first.unwrap_or(&Value::Null), reply),
             "permissions.addHostAccessRequest" | "permissions.removeHostAccessRequest" => {
                 let details = first.unwrap_or(&Value::Null);
