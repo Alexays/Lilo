@@ -319,11 +319,11 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     assert!(digit(b));
 
     b.choose("closeTab");
-    b.choose(&space.1);
+    // Straight to a tab: the space's own is blank, and would open the command bar.
+    b.command("switchToRecentTab", &crate::payload("id", first))?;
+    assert_eq!(b.active(), Some(first));
     let id = other.1.split('"').find(|part| part.len() == 36).unwrap();
     b.command("deleteSpace", &json::parse(&format!(r#"{{"id":"{id}"}}"#))?)?;
-    b.command("switchTab", &crate::payload("id", first))?;
-    assert_eq!(b.active(), Some(first));
     app.run_until(Duration::from_millis(100), || false);
     b.command("focusPage", &Value::Null)
 }
