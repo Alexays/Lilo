@@ -373,7 +373,7 @@ impl Core {
         self.stitch_profile.store(profile, Ordering::Release);
     }
 
-    fn runtime(&self) -> std::sync::MutexGuard<'_, runtime::Overlay> {
+    pub(crate) fn runtime(&self) -> std::sync::MutexGuard<'_, runtime::Overlay> {
         self.runtime.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

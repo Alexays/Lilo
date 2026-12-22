@@ -145,8 +145,10 @@ impl Hosted {
                     OPEN.get()(asked);
                 }
             }
+            let shares = crate::chrome::share::take(&mut event.events);
             if (event.changed & (METADATA | STITCH_CHANGED_ACTIVITY | STITCH_CHANGED_FIND) != 0
-                || !event.events.is_empty())
+                || !event.events.is_empty()
+                || !shares.is_empty())
                 && let Some(&id) = target.get()
                 && let Some(page) = super::live(id).filter(|p| p.view.raw() == event.view)
                 && let Some(core) = core.upgrade()
@@ -157,6 +159,7 @@ impl Hosted {
                 }
                 core.view_downloads(id, &mut event.events);
                 crate::chrome::permission::receive(&core, id, page.view, &state, &mut event.events);
+                crate::chrome::share::receive(&core, id, page.view, &state, shares);
                 crate::chrome::find::changed(page.view, &state, event.changed);
                 if event.changed & STITCH_CHANGED_ACTIVITY != 0 {
                     core.page_activity(id, state.activity());
@@ -229,6 +232,7 @@ impl Hosted {
 impl Drop for Hosted {
     fn drop(&mut self) {
         crate::chrome::permission::cancel(self.handle(), None);
+        crate::chrome::share::cancel(self.handle(), None);
         if let Some(&tab) = self.tab.get() {
             media::ended(tab);
         }
