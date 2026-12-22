@@ -82,6 +82,8 @@ struct Addon {
     manifest: Option<Manifest>,
     /// Why it cannot run; it is not tried again until the user acts on it.
     error: String,
+    /// Whether the diagnostics lack `error`.
+    unlogged: bool,
     /// The user's action its load ends.
     pending: Option<&'static str>,
     /// A newer version the store has, listed for the user to ask for it.
@@ -105,6 +107,7 @@ impl Addon {
             access,
             manifest: None,
             error: String::new(),
+            unlogged: false,
             pending: None,
             available: String::new(),
             updating: false,
@@ -131,6 +134,7 @@ impl Addon {
             Ok(manifest) => self.manifest = Some(manifest),
             Err(error) => self.error = error.to_string(),
         }
+        self.unlogged = !self.error.is_empty();
     }
 
     fn text(&self, key: &str) -> &str {
@@ -416,6 +420,7 @@ impl Catalog {
         self.log.drain(..extra);
         if let Some(item) = self.get_mut(id) {
             item.error = error;
+            item.unlogged = false;
         }
     }
 
@@ -532,10 +537,17 @@ impl Profiles {
             item.wanted(false, false).is_some()
                 && extensions::stitch_id(regular, &item.id).is_none()
         };
-        let refused = catalog.items.iter().filter(refused);
-        let refused: Vec<_> = refused.map(|item| item.id.clone()).collect();
-        for id in refused {
-            catalog.fail(&id, say("Couldn't load extension"));
+        let failure = |item: &Addon| {
+            let error = if refused(&item) {
+                say("Couldn't load extension")
+            } else {
+                item.unlogged.then(|| item.error.clone())?
+            };
+            Some((item.id.clone(), error))
+        };
+        let failed: Vec<_> = catalog.items.iter().filter_map(failure).collect();
+        for (id, error) in failed {
+            catalog.fail(&id, error);
         }
     }
 
