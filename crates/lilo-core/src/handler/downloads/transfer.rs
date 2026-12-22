@@ -1,5 +1,5 @@
 use super::{Download, Lists, now};
-use crate::{chrome, handler::Core};
+use crate::{chrome, handler::Core, outside::outside};
 use lilo_store::{downloads::Downloads, tabs::Id};
 use std::{
     io,
@@ -10,11 +10,7 @@ use stitch_embed::{
     STITCH_DOWNLOAD_DONE, STITCH_DOWNLOAD_FAILED, STITCH_DOWNLOAD_PAUSED, STITCH_EVENT_DOWNLOAD,
     STITCH_EVENT_DOWNLOAD_PROGRESS, StitchStatus,
 };
-use stitch_sdk::{
-    Decision, HostEvent,
-    json::Value,
-    window::{Dialog, FileDialogOptions},
-};
+use stitch_sdk::{Decision, HostEvent, json::Value, window::FileDialogOptions};
 
 /// The source of rows whose resume data is what Stitch names their body with; the Swift app's rows have their own.
 const STITCH: &str = "stitch";
@@ -102,11 +98,12 @@ impl Core {
         {
             return available(&dir, name);
         }
-        Dialog::save_file(&FileDialogOptions {
-            default_name: Some(name.into()),
-            ..FileDialogOptions::default()
-        })
-        .ok()?
+        outside()
+            .save_file(&FileDialogOptions {
+                default_name: Some(name.into()),
+                ..FileDialogOptions::default()
+            })
+            .ok()?
     }
 
     fn start_download(&self, private: Option<Id>, e: &mut HostEvent) -> Option<Vec<u8>> {
@@ -218,13 +215,14 @@ impl Core {
     }
 
     pub fn pick_folder() -> stitch_sdk::Result<Option<PathBuf>> {
-        Ok(Dialog::open_file(&FileDialogOptions {
-            can_choose_directories: true,
-            can_choose_files: false,
-            ..FileDialogOptions::default()
-        })?
-        .into_iter()
-        .next())
+        Ok(outside()
+            .open_file(&FileDialogOptions {
+                can_choose_directories: true,
+                can_choose_files: false,
+                ..FileDialogOptions::default()
+            })?
+            .into_iter()
+            .next())
     }
 
     pub fn choose_downloads_folder(&self) -> stitch_sdk::Result<()> {
