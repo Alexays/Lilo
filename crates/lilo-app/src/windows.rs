@@ -237,7 +237,7 @@ impl App {
             true
         });
         let weak = Rc::downgrade(self);
-        runtime.on_should_terminate(move || {
+        runtime.on_should_terminate(move |_| {
             weak.upgrade()
                 .is_none_or(|app| app.closed.get() || app.may_quit())
         });
