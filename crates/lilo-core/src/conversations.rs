@@ -654,11 +654,15 @@ impl Host {
         self.folder.join("Conversations").join(name)
     }
 
-    /// Writes the thread to the disk.
+    /// Writes the thread to the disk, unless its conversation is gone for good.
     fn save(&self, conversation: &Conversation) {
         let one = lock(&self.writing);
+        let tab = conversation.tab;
+        if self.find(tab).is_none() && !lock(&self.closed).contains(&tab) {
+            return;
+        }
         let text = conversation.talk().thread.write();
-        let file = self.file(conversation.tab);
+        let file = self.file(tab);
         let folder = file.parent().map_or(Ok(()), fs::create_dir_all);
         let saved = folder.and_then(|()| catalog::replace(&file, &text));
         drop(one);

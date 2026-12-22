@@ -175,8 +175,11 @@ fn a_prompt_goes_through_its_permission_to_an_answer_kept_on_disk() {
     rig.done();
     let end = rig.entry("lilo_turn_end");
     assert_eq!(string(&end, "stopReason"), Some("cancelled"));
+    let conversation = rig.host.find(TAB).unwrap();
     rig.host.close(TAB);
     assert_eq!(rig.host.quit(), [TAB]);
+    // A save that waited its turn meanwhile brings nothing back.
+    rig.host.save(&conversation);
     assert!(!rig.host.file(TAB).exists());
 }
 
