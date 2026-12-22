@@ -396,14 +396,15 @@ function typed(event) {
 	send(...event);
 }
 
-let layout;
-navigator.keyboard?.getLayoutMap?.().then((map) => (layout = map), () => {});
+// What each key types alone, learned as it is pressed: no event tells it with Option down.
+const layout = new Map();
 let side = 1;
 const mods = (event) => event.shiftKey | (event.ctrlKey << 1) | (event.altKey << 2) | (event.metaKey << 3);
 
 function key(event, up) {
 	const typedText = [...event.key].length === 1 ? event.key : "";
-	const plain = layout?.get(event.code) ?? (event.altKey ? "" : typedText.toLowerCase());
+	if (typedText && !mods(event)) layout.set(event.code, typedText);
+	const plain = layout.get(event.code) ?? (event.altKey ? (event.code.match(/^(?:Key|Digit)(.)$/)?.[1] ?? "") : typedText).toLowerCase();
 	return ["k", event.code, typedText, plain, mods(event), event.altKey ? side : 0, event.repeat, up];
 }
 
