@@ -926,7 +926,11 @@ The `chrome.*` calls the engine leaves to Lilo.
 | Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | done | crates/lilo-app/tests/support/store.rs |
 | Fully custom keyboard shortcuts, with the Lilo and Arc presets, and a `Ctrl+Tab` switcher in recent order | done | crates/lilo-app/tests/support/keys.rs |
 | Onboarding with browser import and password manager install | done | crates/lilo-app/tests/support/store.rs |
+<<<<<<< HEAD
 | Chrome MV3 extensions with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | done | crates/lilo-app/tests/support/addons/commands.rs |
+=======
+| Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | done | crates/lilo-app/tests/support/addons/commands.rs |
+>>>>>>> feat/lilo-app-internal
 | Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer | done | crates/lilo-app/tests/support/guard.rs |
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | done | crates/lilo-app/tests/support/captures.rs |

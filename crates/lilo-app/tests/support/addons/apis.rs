@@ -81,12 +81,14 @@ pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     // Another window on the same space is the same window to extensions: it closes with the call.
     b.command("newWindow", &Value::Null)?;
     assert_eq!(b.windows(), 2);
+    let blank = b.active().filter(|tab| *tab != first).ok_or("no tab")?;
     checks.start("window")?;
     assert!(
         app.run_until(WAIT, || b.windows() == 1),
         "{}",
         checks.badge()
     );
+    b.command("closeTab", &crate::payload("id", blank))?;
     let space = r#"{"name":"Told","icon":"star"}"#;
     let desk = Desk::new(b, app, &context)?;
     desk.run("createSpace", space)?;
