@@ -35,17 +35,18 @@ There is no bug bounty: Lilo is an unfunded open-source project.
 
 In scope:
 
-- The Lilo app itself (Swift backend, Svelte chrome UI)
-- The Gap API / extension surface exposed to extensions
-- The JS bridge between the chrome UI and Swift
+- The Lilo app itself (the Rust program and its Svelte interface)
+- What extensions reach through Lilo (`chrome.*` calls on tabs, windows, history and bookmarks)
+- The bridge between the interface and the app
 - The Chrome Web Store install pipeline (CRX download, signature verification, extraction)
 - Download quarantine handling
 - AI agent control: the agent socket, `lilo-mcp`, and the consent and approval prompts
 - Browser import (reading and decrypting other browsers' data on this Mac)
+- Stitch, Lilo's engine: its sandbox, its origin and cookie checks, its parsers
 
 Out of scope:
 
-- Bugs in the WebKit engine itself: report those to the [WebKit project](https://bugs.webkit.org/)
+- Bugs in V8: report those to the [Chromium project](https://issues.chromium.org/)
 - Vulnerabilities in third-party extensions
 - Content served by filter lists (EasyList, EasyPrivacy, uBO assets)
 

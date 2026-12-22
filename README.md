@@ -2,7 +2,7 @@
 
 # Lilo
 
-**The Arc-style Mac browser on WebKit, not Chromium.**
+**The Arc-style Mac browser on its own engine, not Chromium.**
 
 Your Chrome extensions, terminal tabs beside your pages and a built-in MCP server for your AI agents. Free, open source, no account.
 
@@ -31,7 +31,7 @@ Your Chrome extensions, terminal tabs beside your pages and a built-in MCP serve
 </div>
 
 Lilo is a Mac browser for people who live in a sidebar, and it is not another Chromium fork. It is
-native Swift and AppKit on the WebKit engine already in macOS, and it still runs the Chrome
+written in Rust on Stitch, an engine of its own, and it still runs the Chrome
 extensions you rely on. It puts terminal tabs beside your pages, and lets the AI agents you already
 use drive it over a built-in MCP server, in a Space of their own. Free, MIT licensed, no account. If
 you are leaving Arc, it imports your Spaces, pinned tabs and folders in a few clicks.
@@ -51,20 +51,18 @@ Arc shuts down on December 22, 2026. Lilo keeps its sidebar way of browsing, and
 - **Extensions**: the ones from the Chrome Web Store install again from the store. You pick which.
 - **Shortcuts**: start from the Arc preset, then remap any of them.
 
-What changes is the engine: WebKit instead of Chromium. With the same tabs, Chrome draws about 3 times Lilo's power ([measured](docs/ENERGY.md)), and a few Chrome extension APIs still differ ([COMPATIBILITY.md](COMPATIBILITY.md)). [The Arc alternative page](https://getlilo.app/arc-alternative/) compares both, feature by feature.
+What changes is the engine: Stitch instead of Chromium. Some Chrome extension APIs and web features still differ ([COMPATIBILITY.md](COMPATIBILITY.md)). [The Arc alternative page](https://getlilo.app/arc-alternative/) compares both, feature by feature.
 
 ## Why Lilo
 
 Most Arc alternatives are Chromium with a new sidebar. Lilo keeps the sidebar and changes the rest.
 
-- **Not Chromium.** No Chromium, no Electron: Swift, AppKit and WebKit, with the sidebar and
-  settings in Svelte. Lower memory use, a battery that lasts the day, and Apple's security updates
-  with every macOS release. Lilo runs on the WebKit that ships with macOS, Safari's engine; on Apple
-  silicon it can also bring engine fixes ahead of macOS with its own build, used only while that build
-  holds every security fix of your macOS ([how](docs/WEBKIT_FORK.md)).
+- **Not Chromium.** No Chromium, no Electron: Lilo and its engine are written in Rust, with the
+  sidebar and settings in Svelte. Pages run in sandboxed processes, one per site, background tabs go
+  to sleep, and nothing runs when you do nothing.
 - **Private by default.** No account, no telemetry, no analytics, no server: nothing you do is
-  sent to the project. Ads and trackers are blocked out of the box, cross-site tracking is blocked
-  as in Safari, and Global Privacy Control is on (macOS 27). Every request Lilo makes on its own is
+  sent to the project. Ads and trackers are blocked out of the box, cross-site tracking is blocked,
+  and Global Privacy Control is on. Every request Lilo makes on its own is
   [listed, with how to turn it off](PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Chrome extensions anyway.** Leaving Chromium usually means leaving its extensions. In Lilo,
   Chrome Web Store extensions install with one click on the address bar's install button
@@ -74,8 +72,8 @@ Most Arc alternatives are Chromium with a new sidebar. Lilo keeps the sidebar an
   server, in their own Space and throwaway profile, and ask you before they send, pay or delete.
 - **A terminal beside your pages.** Ghostty-based terminal tabs live in the sidebar with your sites,
   showing the branch and pending changes of their repository.
-- **Yours.** MIT licensed. The whole interface is a Svelte layer over WebKit that you can change
-  and rebuild in seconds.
+- **Yours.** MIT licensed. The whole interface is a Svelte app that you can change and rebuild
+  in seconds.
 
 ## Features
 
@@ -104,11 +102,11 @@ Most Arc alternatives are Chromium with a new sidebar. Lilo keeps the sidebar an
 
 **Extensions and the web**
 
-- **Chrome extensions**: Manifest V3 through WebKit's native extension runtime, plus small Swift
-  handlers for the APIs WebKit lacks ([COMPATIBILITY.md](COMPATIBILITY.md)).
+- **Chrome extensions**: Manifest V3, run by the engine itself; what still differs from Chrome is
+  listed in [COMPATIBILITY.md](COMPATIBILITY.md).
 - **Password managers**: setup offers the one you use (1Password, Bitwarden, Dashlane, KeePassXC,
   NordPass, Proton Pass).
-- **Streaming**: protected video and music through FairPlay; YouTube in 4K HDR.
+- **Streaming**: protected video and music through FairPlay.
 - **Content blocking**: EasyList, EasyPrivacy and uBlock Origin lists, kept up to date, with
   cosmetic filtering and scriptlets.
 - **Screenshots**: a capture floats as a card over the page, ready to edit with markup, save or
@@ -117,7 +115,7 @@ Most Arc alternatives are Chromium with a new sidebar. Lilo keeps the sidebar an
 
 **For people who build**
 
-- **Terminal tabs**: libghostty-vt terminals on a Metal renderer, beside your pages
+- **Terminal tabs**: libghostty-vt terminals beside your pages
   (`Cmd+D` beside, `Cmd+Shift+D` below), with the branch and pending changes in the sidebar.
 - **Changes view**: every diff of the repository, images included.
 - **Stays awake while it works**: a long command keeps the Mac awake, even with the lid closed,
@@ -127,7 +125,7 @@ Most Arc alternatives are Chromium with a new sidebar. Lilo keeps the sidebar an
 ## For AI agents
 
 Lilo has a built-in MCP server. Turn it on, and the agents you already run (Claude Code, Claude
-Desktop, Codex, Cursor or any MCP client) drive a real WebKit browser beside you. Lilo ships no AI
+Desktop, Codex, Cursor or any MCP client) drive a real browser beside you. Lilo ships no AI
 of its own.
 
 - **Their own Space.** Agents open their tabs in a folder of the Agents Space, in a throwaway
@@ -157,7 +155,7 @@ The tools cover:
 - **Network mocks and emulation**: mocked, failed or delayed requests; user agent, color scheme,
   reduced motion, print media, extra headers, init scripts; viewport size.
 - **Performance**: load and paint metrics, memory, and timeline profiles.
-- **Web Inspector**: WebKit's own inspector protocol, commands and events.
+- **DevTools**: the Chrome DevTools Protocol, commands and events.
 - **Scripting**: JavaScript in the page, `fetch` from a tab with its cookies, and `run` or
   `browser_batch` to chain many calls in one round trip.
 - **Profiles**: list them, borrow one after you allow it, or reset the throwaway one.
@@ -176,20 +174,21 @@ Either:
   brew install --cask alexays/tap/lilo
   ```
 
-Lilo updates itself through signed Sparkle updates.
+Lilo updates itself through signed updates.
 
 ### Requirements
 
-- macOS 26 or later. Global Privacy Control needs macOS 27.
+- macOS 26 or later.
 
 ## Build from source
 
-With Xcode 27 and Node.js 22.23.4+ installed ([full prerequisites](CONTRIBUTING.md#requirements)):
+With Xcode 27, Rust and Node.js 22.23.4+ installed ([full prerequisites](CONTRIBUTING.md#requirements)). The engine's
+repository is private for now, so building the app needs access to it; the interface alone does not:
 
 ```bash
 git clone https://github.com/Alexays/Lilo.git && cd Lilo
 make bootstrap                  # checks the prerequisites and fetches or builds what the app needs
-make install                    # Release build into /Applications, replacing an installed copy
+make install                    # builds Lilo into /Applications, replacing an installed copy
 open /Applications/Lilo.app
 ```
 
@@ -205,7 +204,6 @@ Apple ID.
 
 - [docs.getlilo.app](https://docs.getlilo.app/): how to use Lilo, from install to every shortcut, setting and MCP tool
 - [docs/](docs/README.md): architecture, debugging, localization, releasing, AI agents
-- [docs/WEBKIT_FORK.md](docs/WEBKIT_FORK.md): Lilo's WebKit build, its patches and how it stays as secure as macOS
 - [COMPATIBILITY.md](COMPATIBILITY.md): what still differs from Chrome for extensions and sites
 - [PRIVACY.md](PRIVACY.md): every request Lilo makes on its own
 - [ROADMAP.md](ROADMAP.md): what is shipped, what is next, and the non-goals
