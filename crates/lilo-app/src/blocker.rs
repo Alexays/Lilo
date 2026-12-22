@@ -1,5 +1,6 @@
 //! The sites the content blocker leaves alone.
 use super::{Host, Result, Value, chrome, json, page, parse_id};
+use lilo_core::session;
 use lilo_store::settings::Settings;
 use stitch_sdk::Navigate;
 
@@ -34,7 +35,10 @@ impl Host {
         let Some(host) = text("host").filter(|host| !host.is_empty()) else {
             return Ok(true);
         };
-        let list = toggle(&self.core().settings, host);
+        let settings = &self.core().settings;
+        let list = toggle(settings, host);
+        // The sessions block by site as the setting says.
+        session::changed(settings, ALLOWED);
         let event = format!(r#"{{"event":"blockerAllowlistChanged","allowlist":{list}}}"#);
         chrome::broadcast(event.as_bytes());
         chrome::broadcast(&self.core().handle(br#"{"action":"getSettings"}"#));
