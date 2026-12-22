@@ -914,7 +914,7 @@ Menus are filled and enabled as they open, nothing is kept up to date before. Ti
 A page gets its shortcuts first, as in Chrome, except the ones menus::reserved lists.
 The interface draws the recent tabs switcher. The keys are watched only while its modifiers are held.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
-Missing, each with its own lot: items for terminals, agents, captures, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
+Missing, each with its own lot: items for terminals, agents, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
 Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
 
 ## Sleep, archive and media
@@ -933,7 +933,16 @@ The report of a hang carries the origin only. The WebKit and macOS versions stay
 A tab in a locked folder never loads: view_for refuses it and the window shows the lock. Locking again moves the windows to another tab and ends the pages. Nothing unlocks a folder yet, nor sets a lock: that needs the Keychain, PBKDF2 and the system's authentication from Stitch. The Keychain item to stay compatible with is described in Lilo/Tabs/FolderLock.swift.
 Moving a pane swaps it with the one it touches on that side, from the layout's ratios.
 Opened files are tabs on file: addresses, left out of the history. The panel does not filter types: Stitch's has no filter.
-PARITY.md names the Stitch API each missing page tool waits for. The form of these calls is a proposal.
+tools.rs holds the tools on the shown page, tools/ one file each. Stitch answers off the event that asked: tools::back returns to the window if it is still open.
+A capture is copied at once and kept in memory until its card or the editor lets go. It travels to the interface as a PNG data URL, and an edited one comes back the same way, so messages of the editor may reach 256 MiB, the others 1 MiB. A crop is flattened by the interface. Previews are full-size PNGs, the next cost here: a scaled JPEG snapshot from Stitch would cut it. A captured area or full page leaves out cross-site frames.
+The reader runs the Swift app's scripts in the page's isolated world. A page without an article does nothing.
+View Page Source fills a blank tab by script, so it is blank after a relaunch. The QR code opens in Quick Look from a temporary file.
+DevTools is Chromium's front end from Vendor/devtools-frontend (make devtools-frontend), served to a private profile in a window of its own, never docked. Without that folder the commands say so.
+Responsive Design Mode clips a device larger than the room, it does not scale it. A split has none.
+A page's window opens as a tab beside its opener. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
+The desktop picture is read again when the window takes the focus: nothing tells that it changes.
+Missing from Stitch: PageState::hovered_link() (hoveredLinkChanged), Navigate::Cached { url } (showCachedCopy), an on-device Translator::translate(texts, target, done) with language detection (translatePage).
+tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture, since that replaces the clipboard, and asks no search engine. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
 Not checked on screen: the open panel, a real hang, the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
 
 ## Data folder
@@ -988,7 +997,7 @@ Files open through Shell::open_external with a file URL, programs after a questi
 ## Browsing data
 
 Clear Browsing Data opens its dialog, but clearBrowsingData is not handled: Stitch clears cookies, storage and caches in its C interface only, and clearing the history alone would claim more than it does. Until then the dialog's Clear button waits for an answer that never comes, and can be cancelled. Sizes give the history alone, a kind left out being one not measured.
-allowPopups keeps the site's answer and clears the tab's mark. Nothing reads or sets either yet: that comes with opening page popups (STITCH_EVENT_NEW_VIEW).
+allowPopups keeps the site's answer and clears the tab's mark.
 allowCertificateException waits too: session::allow_certificate and PageState::certificate are there, but nothing says the host requires HTTPS (HSTS), and such a host must get no exception, as in Chrome and the Swift app.
 
 Missing from the SDK, with the commands that wait:

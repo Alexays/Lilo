@@ -27,11 +27,16 @@ pub fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
 }
 
+/// The running app, for what the engine calls back on this thread.
+pub fn app() -> Option<Rc<App>> {
+    APP.with_borrow(Weak::upgrade)
+}
+
 pub fn receive(update: ProfileEvent) {
     if update.events.is_empty() {
         return;
     }
-    let Some(app) = APP.with_borrow(Weak::upgrade) else {
+    let Some(app) = app() else {
         return;
     };
     let raw = update.profile;

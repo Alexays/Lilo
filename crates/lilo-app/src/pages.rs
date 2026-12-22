@@ -33,7 +33,7 @@ impl Early {
 }
 
 /// `text` in a URL: every byte escaped but the unreserved ones and `kept`.
-fn escaped(text: &str, kept: u8) -> String {
+pub(super) fn escaped(text: &str, kept: u8) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) || byte == kept {
