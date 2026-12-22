@@ -164,6 +164,7 @@ App::place_tabs tells the engine where each loaded tab is, from App::settle and 
 A popup opens in two steps: the engine first grants the tab to the extension, then asks for its popup.
 Keys of extension commands are hidden items of the menu bar. An action of Lilo keeps its keys.
 Missing, for lack of an API in stitch-sdk: the count of blocked requests.
+Which tabs an extension debugs is what debugger.attach and debugger.detach said, less the sessions where the engine no longer runs it.
 Installs from the store are not written: Stitch has what they need (fetch, unpack_extension), as addons/updates.rs shows.
 addons/updates.rs looks for updates when the user asks, never by itself (the Swift app also does every five hours): a thread asks the store and unpacks, the app's thread puts the folder in place. The version before waits in `.<id>.update-bak` until the new one runs, and comes back if it does not. An update that adds permissions is only listed until the user asks for it. An extension in use is reloaded at once, without runtime.onUpdateAvailable, and two profiles with the same extension download it twice. Never run against the real store.
 Extensions add nothing to page context menus. An icon given as pixels is not drawn. A menu item an extension creates only when installed is absent after a relaunch.

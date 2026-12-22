@@ -93,6 +93,8 @@ struct Addon {
     requests: Vec<(u64, i32, String)>,
     menus: Vec<(u64, Value<'static>)>,
     suggestion: String,
+    /// The tabs it debugs, with their session.
+    debugs: Vec<(u64, i32)>,
 }
 
 impl Addon {
@@ -110,6 +112,7 @@ impl Addon {
             requests: Vec::new(),
             menus: Vec::new(),
             suggestion: String::new(),
+            debugs: Vec::new(),
         };
         addon.refresh();
         addon
@@ -121,6 +124,7 @@ impl Addon {
         self.shown.clear();
         self.menus.clear();
         self.requests.clear();
+        self.debugs.clear();
         let dir = self.path();
         match Manifest::read(dir) {
             _ if dir.join(PREPARED).exists() => self.error = say("Couldn't load extension"),
@@ -505,6 +509,8 @@ pub(super) struct Shared {
     asked: Cell<u64>,
     omnibox: RefCell<Option<omnibox::Session>>,
     look: RefCell<updates::Look>,
+    /// The extensions that debug a tab, as the windows were told: name, then id with its profile's.
+    debuggers: RefCell<Vec<(String, String)>>,
 }
 
 impl Profiles {

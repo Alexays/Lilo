@@ -22,7 +22,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | bookmarkTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | cancelConversation | done | crates/lilo-app/tests/support/agents.rs |
 | cancelDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
-| cancelExtensionDebugging | missing | |
+| cancelExtensionDebugging | done | crates/lilo-app/tests/support/addons/commands.rs |
 | changeTabFolderPassword | untested | |
 | checkAgent | done | crates/lilo-app/tests/support/agents.rs |
 | checkExtensionUpdates | done | crates/lilo-app/src/addons/updates.rs |
@@ -89,7 +89,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getContentBlockerStatus | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getDefaultBrowserStatus | untested | |
 | getDeviceSetup | missing | waits for the screens, cameras, microphones and outputs of the system in Stitch |
-| getExtensionDebuggers | missing | |
+| getExtensionDebuggers | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getExtensionDiagnostics | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getKeepAwakeState | done | crates/lilo-app/tests/support/terminal.rs |
 | getMediaActivity | done | crates/lilo-app/tests/support/events.rs |
@@ -340,7 +340,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | downloadUpdated | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
 | editTabFolder | done | crates/lilo-app/tests/support/menus.rs |
 | extensionActionCompleted | done | crates/lilo-app/tests/support/addons/commands.rs |
-| extensionDebuggers | missing | |
+| extensionDebuggers | done | crates/lilo-app/tests/support/addons/commands.rs |
 | extensionDiagnosticsLoaded | untested | |
 | extensionMenuAction | done | crates/lilo-app/tests/support/addons/commands.rs |
 | extensionPermissionRequested | untested | |

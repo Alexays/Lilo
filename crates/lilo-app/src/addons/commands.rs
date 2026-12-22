@@ -19,7 +19,7 @@ use lilo_core::{
 };
 use std::rc::Rc;
 use stitch_sdk::{
-    ViewHandle, ViewKind, json,
+    ProfileHandle, ViewHandle, ViewKind, json,
     window::{Clipboard, Dialog, MenuAction, MenuItem},
 };
 
@@ -61,6 +61,7 @@ impl App {
                 ended.push((item.id.clone(), action, item.error.clone()));
             }
         }
+        self.follow_debuggers();
         for window in self.windows() {
             if Rc::ptr_eq(&window.profile(), profile) {
                 window.list_addons();
@@ -78,6 +79,50 @@ impl App {
             }
             acknowledge(&id, action, Some(&*error).filter(|_| !runs));
         }
+    }
+
+    /// Tells every window which extensions debug a tab, when that changed. One the engine stopped debugs none.
+    pub(crate) fn follow_debuggers(&self) {
+        let mut debuggers = Vec::new();
+        for profile in self.profiles.opened() {
+            let mut catalog = profile.addons.borrow_mut();
+            let owner = catalog.owner.clone();
+            for addon in &mut catalog.items {
+                let id = &addon.id;
+                addon.debugs.retain(|&(raw, _)| running(raw, id).is_some());
+                if !addon.debugs.is_empty() {
+                    debuggers.push((addon.name().to_owned(), format!("{owner}/{id}")));
+                }
+            }
+        }
+        debuggers.sort_unstable();
+        if *self.addons.debuggers.borrow() != debuggers {
+            chrome::broadcast(&debugging(&debuggers));
+            self.addons.debuggers.replace(debuggers);
+        }
+    }
+
+    /// Ends every debugging of the extension `owner` names as `extensionDebuggers` does.
+    fn cancel_debugging(&self, owner: &str) -> Result<()> {
+        let Some((profile, id)) = owner.split_once('/') else {
+            return Ok(());
+        };
+        let mut opened = self.profiles.opened().into_iter();
+        let profile = opened.find(|known| known.addons.borrow().owner == profile);
+        let mut sessions: Vec<u64> = profile.map_or_else(Vec::new, |profile| {
+            let catalog = profile.addons.borrow();
+            let addon = catalog.get(id);
+            addon.map_or_else(Vec::new, |addon| {
+                addon.debugs.iter().map(|(raw, _)| *raw).collect()
+            })
+        });
+        sessions.dedup();
+        for raw in sessions {
+            if let Some(origin) = running(raw, id) {
+                ProfileHandle::from_raw(raw).detach_extension_debugger(&origin)?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn enable_addon(&self, profile: &Rc<Profile>, id: &str, on: bool) {
@@ -406,6 +451,11 @@ impl Host {
             "reloadExtension" => self.app.reload(&self.addons_of(payload)?, id),
             "updateExtension" => App::update_extension(&self.addons_of(payload)?, id),
             "checkExtensionUpdates" => self.app.look_for_extension_updates()?,
+            "getExtensionDebuggers" => {
+                let event = debugging(&self.app.addons.debuggers.borrow());
+                chrome::send(self.id, &event);
+            }
+            "cancelExtensionDebugging" => self.app.cancel_debugging(id)?,
             "setExtensionSiteAccess" | "setExtensionPrivateAccess" | "setExtensionUserScripts" => {
                 let (key, value) = match action {
                     "setExtensionPrivateAccess" => ("allowsPrivateAccess", allowed()),
@@ -546,6 +596,14 @@ impl Host {
         self.app.follow_addons(&profile);
         Ok(())
     }
+}
+
+fn debugging(debuggers: &[(String, String)]) -> Vec<u8> {
+    let rows = debuggers
+        .iter()
+        .map(|(name, id)| object(vec![("id", string(id)), ("name", string(name))]));
+    let rows = vec![("debuggers", Value::Array(rows.collect()))];
+    super::event("extensionDebuggers", rows)
 }
 
 /// The diagnostics as text, one a line.
