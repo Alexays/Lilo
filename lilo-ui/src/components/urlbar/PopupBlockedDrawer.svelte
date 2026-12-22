@@ -1,4 +1,4 @@
-<!-- A window the page opened without a click was refused. WebKit never offers it back, so allowing the site
+<!-- A window the page opened without a click was refused. It never comes back, so allowing the site
      lets its next try through: the page has to open it again. -->
 <script lang="ts">
   import { chromeActions } from "../../lib/bridge/actions";

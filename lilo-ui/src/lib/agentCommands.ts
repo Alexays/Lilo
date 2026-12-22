@@ -1,4 +1,4 @@
-// The agents settings: `agentCommands` lists the user's own commands, which Swift reads to start them, and
+// The agents settings: `agentCommands` lists the user's own commands, which the host reads to start them, and
 // `agentsHidden` the ids of the catalog agents the pickers leave out. A hidden agent keeps running where a
 // conversation already uses it.
 export interface AgentCommand {

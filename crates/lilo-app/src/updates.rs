@@ -58,7 +58,7 @@ fn status(settings: &Settings, available: bool) -> String {
     let (version, automatic) = (version(), automatic(settings));
     let last = looked(settings).map_or_else(|| "null".into(), |at| (at / 1000).to_string());
     format!(
-        r#"{{"event":"updaterStatus","version":"{version}","webKitVersion":"","webKitFork":false,"available":{available},"automatic":{automatic},"lastCheck":{last}}}"#
+        r#"{{"event":"updaterStatus","version":"{version}","available":{available},"automatic":{automatic},"lastCheck":{last}}}"#
     )
 }
 

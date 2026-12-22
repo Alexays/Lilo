@@ -23,7 +23,7 @@ function createDropConfirmation<T>(): DropConfirmationStore<T> {
 			...item,
 			createdAt: Date.now(),
 		};
-		// Safety fallback: clear pending if Swift never confirms within 1.5s.
+		// Safety fallback: clear pending if the host never confirms within 1.5s.
 		pendingTimeout = setTimeout(() => {
 			state.pending = null;
 			pendingTimeout = null;

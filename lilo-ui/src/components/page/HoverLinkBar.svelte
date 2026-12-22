@@ -9,14 +9,14 @@
   let href = $state("");
   let cmdDown = $state(false);
 
-  // Swift pushes the hovered content link (empty string when none). Non-interactive pill.
+  // The host pushes the hovered content link (empty string when none). Non-interactive pill.
   $effect(() =>
     on("hoveredLinkChanged", (data) => {
       href = data.href ?? "";
     }),
   );
   // The native hover event only fires over web content, so a tab/space switch clears the link. Read through $derived:
-  // a direct read would also clear it on every tab patch, and Swift never resends an unchanged link.
+  // a direct read would also clear it on every tab patch, and the host never resends an unchanged link.
   const activeTabId = $derived(getActiveTabId());
   const activeSpaceId = $derived(getActiveSpaceId());
   $effect(() => {

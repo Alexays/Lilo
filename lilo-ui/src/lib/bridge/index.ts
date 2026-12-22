@@ -121,7 +121,7 @@ export function takeBootstrapInitialState(): BridgeInitialStatePayload | undefin
 // one rethrown once everything is delivered, so the native call still fails and logs it.
 let handlerFailure: { error: unknown } | null = null;
 
-/** Dispatch an event received from Swift. */
+/** Dispatch an event received from the host. */
 function dispatch(data: DispatchableBridgePayload): void {
   const event = getEventName(data);
   if (!event) return;

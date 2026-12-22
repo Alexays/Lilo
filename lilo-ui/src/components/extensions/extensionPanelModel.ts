@@ -25,7 +25,7 @@ export function coerceRuntimeStatus(value: unknown): ExtensionRuntimeStatus {
   return value === "degraded" || value === "failed" ? value : "loaded";
 }
 
-/** True when the extension's background failed and WebKit could not revive it. */
+/** True when the extension's background failed and the engine could not revive it. */
 export function isExtensionDegraded(ext: ExtensionLike): boolean {
   return ext.runtimeStatus === "degraded";
 }

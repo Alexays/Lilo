@@ -1,7 +1,7 @@
 // Pure profile logic shared by the space editor, the Profiles settings and the space bar.
 // i18n-free so it runs under tsx.
 
-/** The Space color presets; profile avatars take the same pastels (Profile.palette in Swift). */
+/** The Space color presets; profile avatars take the same pastels. */
 export const PASTEL_COLORS = [
   "#92a8ff",
   "#b39df4",

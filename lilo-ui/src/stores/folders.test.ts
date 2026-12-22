@@ -891,7 +891,7 @@ test("getRootItems uses treeItems for pinned section", () => {
 	assert.deepEqual(withOrder.map((i) => i.id), ["p1", "p2"]);
 });
 
-test("applySidebarFolderInitialState hydrates treeItems from Swift initial payload", () => {
+test("applySidebarFolderInitialState hydrates treeItems from the host's initial payload", () => {
 	const spaceId = "initial-root-order-space";
 	const spaces = [
 		{ id: spaceId, name: "S", icon: "square", color: "#000", profileId: "p1", isPrivate: false, sortOrder: 0 },

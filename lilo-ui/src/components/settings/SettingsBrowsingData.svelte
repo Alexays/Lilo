@@ -68,7 +68,7 @@
 </script>
 
 <UiModal zone="clear-browsing-data" width={560} title={t("settings.clearData.title")} oncancel={closeClearBrowsingData} ondefault={clear}>
-  <!-- WebKit measures in the background: the summary keeps its room meanwhile, so nothing jumps. -->
+  <!-- The host measures in the background: the summary keeps its room meanwhile, so nothing jumps. -->
   <div class="browsing-data-summary">
     {#if sizes}
       <p class="browsing-data-total">
@@ -123,7 +123,7 @@
     </UiListRow>
   </UiInsetList>
 
-  <!-- WebKit sizes a site's data as a whole, not by when it was written: only an all-time clear has a known size. -->
+  <!-- The engine sizes a site's data as a whole, not by when it was written: only an all-time clear has a known size. -->
   <p class="browsing-data-note">
     {#if range !== "all"}
       {t("settings.clearData.rangeNote")}

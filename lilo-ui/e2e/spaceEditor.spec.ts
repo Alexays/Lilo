@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { frameBackground, bootChrome, sentCommands } from "./fakeHost";
 import { initialWorld } from "./fixtures";
 
-// The narrowest sidebar the native host allows (MainWindowController.sidebarWidthRange).
+// The narrowest sidebar the native host allows.
 const MIN_SIDEBAR_WIDTH = 200;
 
 async function openNewSpaceEditor(page: Page, sidebarWidth = MIN_SIDEBAR_WIDTH): Promise<void> {

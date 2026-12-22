@@ -18,7 +18,7 @@ export interface PostedMessage {
 }
 
 /**
- * Installs the minimal WKWebView bridge window, and a document only when asked, replacing whatever another
+ * Installs the minimal bridge window, and a document only when asked, replacing whatever another
  * test file left; returns the messages stores post to it. Call before freshStores so the bridge binds to it.
  */
 export function stubBridgeWindow(options: { document?: boolean } = {}): PostedMessage[] {

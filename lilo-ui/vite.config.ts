@@ -14,7 +14,7 @@ function cspPlugin(): Plugin {
 			if (htmlAsset.type !== "asset") return;
 
 			// Strict CSP for the privileged chrome, served over lilo-chrome://ui/
-			// (ChromeUIResources). Where the scheme's origin is opaque (Stitch), 'self' matches
+			// by the app. The scheme's origin is opaque to Stitch, so 'self' matches
 			// nothing: `lilo-chrome:` covers the entry script, lazy chunks and the stylesheet;
 			// style-src keeps 'unsafe-inline' for style attributes (pager pane opacity/blur);
 			// img-src covers the native file icons the scheme serves; img-src/font-src allow
@@ -83,14 +83,14 @@ export default defineConfig({
 	build: {
 		outDir: "../build/chrome-ui",
 		emptyOutDir: true,
-		// The bundle only ever runs in the app's WKWebView on macOS 27+ (Safari 27
-		// engine), so target it exactly and skip legacy transpilation/polyfills.
+		// The bundle only ever runs in Stitch, whose CSS and JS reach past Safari 27's
+		// set, so target that and skip legacy transpilation/polyfills.
 		target: "safari27",
 		cssMinify: "lightningcss",
 		assetsInlineLimit: 0,
-		// public/ holds images the app bundle ships as resources (project.yml); the embed is text only.
+		// public/ holds images the app bundle ships as resources (scripts/package-app.sh); the embed is text only.
 		copyPublicDir: false,
-		// WebKit supports <link rel="modulepreload"> natively.
+		// The engine supports <link rel="modulepreload"> natively.
 		modulePreload: { polyfill: false },
 		rolldownOptions: {
 			output: {

@@ -60,8 +60,8 @@ test("the light selected row is a lighter shade of the Space color, not white", 
 	}
 });
 
-test("a Space without a color takes the grey the native frame starts with", () => {
-	// MainWindowController.defaultSidebarCSSColor and global.css --sidebar-bg.
+test("a Space without a color takes the grey the stylesheet starts with", () => {
+	// global.css --sidebar-bg, and terminal/tint.rs.
 	assert.equal(deriveSidebarThemeVariables(undefined, false)["--sidebar-bg"], "#eaeaea");
 	assert.equal(deriveSidebarThemeVariables(undefined, true)["--sidebar-bg"], "#222222");
 });

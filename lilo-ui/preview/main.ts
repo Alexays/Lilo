@@ -189,7 +189,7 @@ function emptyWorld(): FakeHostWorld {
 	};
 }
 
-// The classic icon's four petals (Lilo/Resources/AppIcon.icon) on its light backdrop.
+// The classic icon's four petals (crates/lilo-app/resources/AppIcon.icon) on its light backdrop.
 function appIcon(): string {
 	const petal = "M0,-12 C58,-28 114,-108 114,-202 C114,-286 64,-344 0,-344 C-64,-344 -114,-286 -114,-202 C-114,-108 -58,-28 0,-12Z";
 	const petals = [[135, "#7C5DEE", "#4A2FC8"], [-135, "#A88DF8", "#795CEB"], [45, "#CDBAFF", "#9C82F6"], [-45, "#E4D8FF", "#B7A0FF"]] as const;
@@ -217,7 +217,7 @@ const settings: Record<string, string> = {
 	externalLinkRules: JSON.stringify([{ match: "host", pattern: "github.com", destination: "little" }]),
 };
 
-// The answers the Swift side gives to what the surfaces ask for when they open.
+// The answers the host gives to what the surfaces ask for when they open.
 const replies: Record<string, (payload: Record<string, unknown>) => Record<string, unknown>> = {
 	...systemReplies(WORK),
 	getSettings: () => ({ event: "settingsLoaded", settings }),

@@ -396,10 +396,10 @@ export const SITE_ROW_LIMIT = 100;
 export const BROWSING_DATA_KINDS: BridgeBrowsingDataKind[] = ["history", "cookies", "cache", "siteData"];
 
 export interface SiteSummary {
-  /** Registrable domain when WebKit reports data for it, otherwise the bare host. */
+  /** Registrable domain when the engine reports data for it, otherwise the bare host. */
   key: string;
   permissions: BridgeSitePermissionSnapshot[];
-  /** WebKit data record name to remove, when the site stores data. */
+  /** Data record name to remove, when the site stores data. */
   dataName: string | null;
   dataKinds: BridgeWebsiteDataSnapshot["kinds"];
   zoomLevels: BridgeZoomLevelSnapshot[];
@@ -424,7 +424,7 @@ function hostOf(origin: string): string {
 }
 
 /**
- * One row per site. WebKit names data records by registrable domain, so a host joins the record it falls under
+ * One row per site. The engine names data records by registrable domain, so a host joins the record it falls under
  * (meet.google.com joins google.com); hosts without data group by themselves, minus a leading "www.".
  */
 export function buildSites(

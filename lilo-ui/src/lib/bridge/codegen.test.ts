@@ -8,7 +8,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, "../../../../");
 
 // Import the pure generator functions (no file I/O side effects)
-const { generateTS, generateSwift } = await import(
+const { generateTS } = await import(
 	pathToFileURL(resolve(root, "scripts/generate_bridge_protocol.mjs")).href
 );
 
@@ -28,21 +28,8 @@ test("generated TS file is up-to-date with bridge-schema/tab.json", () => {
 	);
 });
 
-test("generated Swift file is up-to-date with bridge-schema/tab.json", () => {
-	const generated = generateSwift(fields);
-	const checkedIn = readFileSync(
-		resolve(root, "Lilo/Generated/TabBridgeSchema.gen.swift"),
-		"utf8",
-	);
-	assert.equal(
-		checkedIn,
-		generated,
-		"TabBridgeSchema.gen.swift is out of date. Run: make bridge-gen",
-	);
-});
-
 test("every snapshot field the host may leave out at its default coerces back to that default", async () => {
-	// Tab.snapshotData drops fields at false, 0 or "", except these.
+	// The host drops fields at false, 0 or "", except these.
 	const alwaysSent = new Set(["id", "url", "title", "faviconDataURL", "faviconDominantColor"]);
 	const { coerceTabSnapshot } = await import("./tabProtocol.gen");
 	const sparse = coerceTabSnapshot({ id: "a", url: "", title: "" }) as unknown as Record<string, unknown>;

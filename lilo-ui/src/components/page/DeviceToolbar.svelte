@@ -70,7 +70,7 @@
 
 <style>
   .device-toolbar {
-    /* Mirrors ResponsiveMode.margin and toolbarRoom in Swift: the preview starts under this band. */
+    /* Mirrors MARGIN and TOOLBAR in tools.rs: the preview starts under this band. */
     --device-toolbar-margin: 12px;
     --device-toolbar-room: 52px;
     position: fixed;

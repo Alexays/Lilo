@@ -5,7 +5,7 @@ import type { PermissionRequest } from "../../stores/urlBarDrawer.svelte";
 
 type DrawerIconName = "camera" | "microphone" | "location" | "notifications" | "clipboard" | "extension" | "agent";
 
-// The host reports WebKit's capture kinds by name; anything else falls back to the generic ask.
+// The host reports the capture kinds by name; anything else falls back to the generic ask.
 const SITE_PERMISSION_KINDS: Record<string, DrawerIconName> = {
   camera: "camera",
   microphone: "microphone",

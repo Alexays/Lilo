@@ -63,7 +63,7 @@
   const usage = $derived(spacesByProfile(getSpaces(), getAgentsSpaceIds()));
   const extensionCounts = $derived(getProfileExtensionCounts());
   const listFormat = $derived(new Intl.ListFormat(getFormatLocale(), { type: "conjunction" }));
-  // What the "New profile" choice will wear: the color Swift would pick, sent along explicitly.
+  // What the "New profile" choice will wear: the color the host would pick, sent along explicitly.
   const newProfileColor = $derived(nextProfileColor(getProfiles()));
   const editingSpace = $derived(getSpaces().find((space) => space.id === editorState().spaceId));
   const editing = $derived(editorState().mode === "edit");
@@ -138,7 +138,7 @@
   // Closing the editor unmounts it: what is still waiting goes out first.
   $effect(() => sendUpdate);
 
-  // Signed in as follows the Space's profile, a new one included once Swift has made it.
+  // Signed in as follows the Space's profile, a new one included once the host has made it.
   const editingProfileId = $derived(editingSpace?.profileId);
   $effect(() => {
     const id = editingProfileId;

@@ -901,7 +901,7 @@ export function questionFields(schema: unknown): QuestionField[] {
     const names = Array.isArray(property.enumNames) ? property.enumNames : [];
     return Array.isArray(property.enum) ? property.enum.map((value, index) => ({ value: String(value), title: text(names[index]) || String(value), description: "" })) : [];
   };
-  // The form reaches the chrome through a Swift dictionary, which keeps no key order: keys in natural
+  // The form may reach the chrome without the agent's key order: keys in natural
   // order put question_1 after question_0, and each one's companion field right after it.
   const properties = Object.entries(record(root.properties)).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
   return properties.map(([key, value]) => {

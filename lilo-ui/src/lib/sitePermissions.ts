@@ -22,7 +22,7 @@ interface SitePermissionRow {
 }
 
 /**
- * Must match Swift's PermissionOriginKey: scheme://host, plus the port when non-default. Empty for URLs without a
+ * Must match the host's origin key: scheme://host, plus the port when non-default. Empty for URLs without a
  * host (about:, data:, ...).
  */
 export function permissionOriginFromURL(url: string): string {

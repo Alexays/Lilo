@@ -68,7 +68,7 @@ export interface CommandActionDefinition {
 	// A line icon name from LINE_ICONS (components/commandbar/commandBarIcons.ts).
 	icon: string;
 	keywords: readonly string[];
-	// The native action whose keys the row shows (an id of KeyboardShortcuts.swift).
+	// The native action whose keys the row shows (an id of crates/lilo-app/src/menus.rs).
 	shortcutId?: string;
 }
 
@@ -131,7 +131,6 @@ export const COMMAND_ACTIONS = [
 		keywords: [
 			"process manager",
 			"processes",
-			"webkit processes",
 			"task manager",
 			"process diagnostics",
 		],

@@ -360,7 +360,7 @@ test("optimisticallyActivateTab is corrected by an authoritative patch with a di
 		flushSync();
 		assert.equal(getSpaceSidebar(sidebarSpaceId).activeTabId, "t2");
 
-		// Host says t1 is still active (e.g. Swift rejected the switch): held briefly, then applied.
+		// Host says t1 is still active (e.g. the host rejected the switch): held briefly, then applied.
 		receive?.({
 			event: "browserStatePatch",
 			operations: [{ kind: "sidebarChanged", spaceId: sidebarSpaceId, activeTabId: "t1", treeItems: null }],

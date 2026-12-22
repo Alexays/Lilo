@@ -1,5 +1,5 @@
 // Echoing fake host: applies each mutating command to a minimal state model and pushes browserStateChanged back, as
-// the Swift host does. Unhandled commands are recorded but not echoed.
+// the host does. Unhandled commands are recorded but not echoed.
 import type { Page } from "@playwright/test";
 import type {
 	AddressPlacement,
@@ -91,7 +91,7 @@ export async function installFakeHost(
 			return null;
 		}
 
-		// The Swift side owns the section flags: a drop that changes section flips them.
+		// The host owns the section flags: a drop that changes section flips them.
 		function setTabSection(
 			spaceId: string,
 			tabId: string,
@@ -209,7 +209,7 @@ export async function installFakeHost(
 			return { ...layout, first, second };
 		}
 
-		// Mirrors MainWindowController.unsplitTab plus the repair that dissolves a split under two panes.
+		// Mirrors the host's `unsplitTab` plus the repair that dissolves a split under two panes.
 		function unsplitTab(tabId: string): void {
 			const spaceId = findTabSpace(tabId);
 			const folders = spaceId ? (state.foldersBySpace?.[spaceId] ?? []) : [];

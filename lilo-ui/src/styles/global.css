@@ -57,9 +57,8 @@
   --folder-well: rgba(255, 255, 255, 0.38);
 
   --sidebar-width: 256px;
-  /* Mirrors MainWindowController.sidebarRailWidth. */
   --sidebar-rail-width: 84px;
-  /* A Space without a color: the grey sidebarTheme.ts derives, mirrored by MainWindowController.defaultSidebarCSSColor. */
+  /* A Space without a color: the grey sidebarTheme.ts derives. */
   --sidebar-bg: #eaeaea;
   --sidebar-contrast: #1d1d1f;
   --content-inset: 8px;
@@ -157,11 +156,11 @@
      Svelte transitions, which need a function. */
   --motion-ease-bounce: linear(0, 0.029, 0.103, 0.202, 0.313, 0.426, 0.535, 0.634, 0.721, 0.796, 0.858, 0.908, 0.947, 0.976, 0.997, 1.012, 1.021, 1.026, 1.028, 1.028, 1.026, 1.024, 1.021, 1.018, 1.014, 1.011, 1.009, 1.007, 1.005, 1.003, 1.002, 1.001, 1);
 
-  /* Mirror MainWindowController's topStripHeight and pageToolbarHeight; the tabs at the bottom take the top strip's height. */
+  /* The tabs at the bottom take the top strip's height. */
   /* A bar over the page is a card inside the content inset, centered on the traffic lights at 26px. */
   --top-strip-height: 44px;
   --page-toolbar-height: 44px;
-  /* The sidebar narrows before the content gets under 320px, as MainWindowController.minimumContentWidth does. */
+  /* The sidebar narrows before the content gets under 320px. */
   --sidebar-fitted-width: min(var(--sidebar-width), 100vw - 2 * var(--content-inset) - 320px);
   /* The sidebar's column spans the content gutter too. */
   --sidebar-column: calc(var(--sidebar-fitted-width) + var(--content-inset));
@@ -190,7 +189,7 @@
   --chrome-floating-shadow: var(--shadow-md);
   /* Global backdrop-blur cap. Every translucent overlay derives from this token or
      --chrome-overlay-backdrop-blur; never hardcode a blur radius in a component. The chrome
-     overlay is composited above the content WKWebView, so each blurred surface costs a GPU
+     overlay is composited above the content view, so each blurred surface costs a GPU
      backdrop pass per frame, and a small radius keeps that sampling cheap. */
   --chrome-floating-blur: 10px;
   /* Gray film grain, blended over a Space's color by the Grain material: a file, so only a grain Space loads it. */

@@ -1,4 +1,4 @@
-// What the Swift side answers for the system screens (History, Downloads, Process Manager, Diagnostics), with made-up data.
+// What the host answers for the system screens (History, Downloads, Process Manager, Diagnostics), with made-up data.
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;

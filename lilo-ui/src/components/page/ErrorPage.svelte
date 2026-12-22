@@ -86,7 +86,7 @@
 
   function proceed(): void {
     if (isBlocked) postMessage("loadBypassingContentBlocker", {});
-    // Swift adds the per-host trust exception for this session and reloads.
+    // The host adds the per-host trust exception for this session and reloads.
     else postMessage("allowCertificateException", { host });
   }
 

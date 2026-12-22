@@ -100,7 +100,7 @@
     else showProfileExtensions("");
   });
 
-  // Listing every site's data walks the whole WebKit data store: once per opening, when a page shows sites.
+  // Listing every site's data walks the whole data store: once per opening, when a page shows sites.
   let websiteDataRequested = false;
   $effect(() => {
     if (!shellOpen) websiteDataRequested = false;

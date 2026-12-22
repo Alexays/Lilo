@@ -1,4 +1,4 @@
-// Extension store: tracks installed extensions from Swift backend.
+// Extension store: tracks installed extensions from the host.
 
 import {
 	on,

@@ -12,7 +12,7 @@ function record(
 	return { id, origin, type, decision, updatedAt: 0 };
 }
 
-test("permissionOriginFromURL matches the Swift origin key", () => {
+test("permissionOriginFromURL matches the host's origin key", () => {
 	const cases: Array<[string, string]> = [
 		["https://Example.com/path?q=1", "https://example.com"],
 		["https://example.com:443/x", "https://example.com"],

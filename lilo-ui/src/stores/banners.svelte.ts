@@ -1,4 +1,4 @@
-// Latches the banner events Swift sends right after initialState, before the lazily mounted
+// Latches the banner events the host sends right after initialState, before the lazily mounted
 // banners exist to subscribe: the bridge has no replay, so a critical store holds them.
 
 import { on } from "../lib/bridge";
