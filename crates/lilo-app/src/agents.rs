@@ -479,6 +479,7 @@ impl App {
             if let Some((profile, ..)) = self.holder(tab) {
                 profile.core.set_agent_controlled(tab, on);
             }
+            self.tell_screen_time(tab);
             if !on {
                 self.agents.pages.forget(tab);
                 if let Some(office) = self.office() {

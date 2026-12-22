@@ -8,6 +8,7 @@ use super::{
     links::opens,
     page, parse_id,
     profiles::Profile,
+    scripts,
     surfaces::detached,
     tabs::plain,
     ui,
@@ -320,6 +321,7 @@ impl Little {
                 little.drain(ui);
             }
         })?;
+        self.window.on_script(|call| scripts::nothing(&call))?;
         let weak = Rc::downgrade(self);
         self.window.on_event(move |event| {
             if let Some(little) = weak.upgrade() {

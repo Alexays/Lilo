@@ -1,6 +1,6 @@
 use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
-    WindowApp, addons, chrome, filters, parse_id, served,
+    WindowApp, addons, chrome, filters, parse_id, served, spotlight,
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
 use std::sync::Arc;
@@ -67,7 +67,12 @@ impl Profiles {
     }
 
     fn open_one(home: &Arc<AppCore>, key: &Key, engine: &EngineHandle, id: Id) -> Result<Profile> {
-        let core = Arc::new(Core::open_profile(home, id, tell_saved)?);
+        let core = Arc::new(Core::open_profile(home, id, move |change| {
+            tell_saved(change);
+            if change.starts_with(br#"{"bookmarks":"#) {
+                spotlight::look(id);
+            }
+        })?);
         let session = core.dir().join("Stitch");
         let cookie_key = key(&session)?;
         let addons = RefCell::new(addons::Catalog::open(home, id));
@@ -100,6 +105,7 @@ impl Profiles {
         let profile = Rc::new(Self::open_one(&self.home, &self.key, &self.engine, id)?);
         if resume {
             self.sync_addons(&profile, true);
+            spotlight::look(id);
         }
         self.open.borrow_mut().push(Rc::clone(&profile));
         Ok(profile)

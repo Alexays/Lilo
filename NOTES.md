@@ -999,8 +999,9 @@ chrome/share.rs answers a page's getDisplayMedia: the interface's picker for a t
 A shared tab stays visible to the engine out of sight, and neither sleeps nor is archived. A share ends with its page's document.
 share::switch puts another tab in the place of the shared one, the page's track kept.
 Limits: only a tab the call could have been offered takes the place, so one of its own profile. Sharing another app's window does not bring it forward. The system asks once for the right to record the screen, then Lilo's alert leads to System Settings: when the system had been refused before Lilo's first request, that request shows nothing.
-Meetings come from the calendar in the Swift app, with no code per site: the card waits for a calendar in Stitch. The card of a call in progress comes from what the page captures, on any site.
-Stitch lacks: bringing a shared window forward, Calendar::authorize(done), Calendar::events(from, to), Calendar::on_change(run).
+Meetings come from the calendar (meetings.rs), with no code per site. The card of a call in progress comes from what the page captures, on any site.
+The system asks for the calendars only when the user turns the setting on. One read covers 24 hours, then one timer waits for the next time the card changes. A change of the calendars or a wake reads again. Off, nothing is read and nothing waits. A refusal turns the setting back off, and one given earlier opens System Settings, the only place that can change it.
+Stitch lacks: bringing a shared window forward.
 Not checked on screen: all of it. tests/support/share.rs covers a tab share, a switch, its stop and a refusal, and has not run yet.
 
 ## Page tools
@@ -1060,7 +1061,8 @@ Not imported nor offered: extensions, which wait for the Web Store installs. A b
 Safari and the browsers macOS protects are offered locked. They are looked at again when the window takes the focus, for as long as the offer is open.
 A folder without a space gets the onboarding, one with spaces never does. onboarding.rs keeps the step, the last version whose news were shown and whether the last run ended, in settings.log. The Swift app keeps the last two in its user defaults, so a folder moved from it shows the news of its version once. The refresh rate choice is always offered.
 diagnostics.rs times the launch from App::open, not from the start of the process, and keeps the interface's errors in memory. A broken page's report names its host, never its path.
-Missing until Stitch offers it: the cameras and sound devices of each set of displays, and a relaunch (Re-import from Lilo).
+setups.rs keeps the camera, microphone and speaker of each set of displays, in the Swift app's format, and puts them back for 10 seconds after the displays change. It only watches while the setting is on. tests/support/services.rs asks with the setting off, since on it would change the devices of the machine.
+Missing until Stitch offers it: a relaunch (Re-import from Lilo).
 Not checked on screen: the onboarding, the import panel, What's New, the diagnostics screen, the crash banner, opening System Settings and Passwords. tests/support/onboarding.rs is written and was not run.
 
 ## Little windows, links and processes
@@ -1083,46 +1085,26 @@ Not checked on screen: all of the above. tests/support/system.rs is written and 
 
 Under Stitch the interface and the page share one window and one input path, so some signals of the Swift app have nothing to say. Their rows stay missing until the drop is approved: cancelDrag (a press in the interface takes the keys, so its own Escape works), tabGlancePointer (the pointer over the preview is the interface's), profileActivated (the state names the profile), sessionRestoreDegraded (never sent), traceSpaceSwipe and traceSpaceDnd (off unless the app traces). splitPaneDrag joins them: the interface draws the handle and drags the pane itself.
 
-### AppleScript, Shortcuts, Focus, Spotlight, Screen Time
+### AppleScript, Spotlight, Screen Time
 
-Design only. Each is a door into commands Lilo has. The bundle declares what the system reads before launch (the dictionary, the intents), Stitch turns the system's calls into one callback on the main loop, and lilo-app answers with the code its menus run. Nothing is registered that is not in the bundle, and nothing runs until a call comes.
+AppleScript: scripts.rs answers Window::on_script by the keys of Lilo/Resources/Lilo.sdef, which both apps share. The package script only swaps the class and the method the dictionary names for Stitch's. A private space, a Little window and DevTools answer no tab. A tab of a locked folder is not reachable. The dictionary has no command that runs a script in a page, as in the Swift app.
+Spotlight: spotlight.rs sends the links of `bookmarks.urls`, the store extensions write to, as the Swift app does. The bookmarked tabs of the sidebar are in neither. A change waits a second, then sends only its difference from the profile's `spotlight` file, written once the system confirmed. Nothing tells that the system lost its index, so the first look of a week clears the group and sends it all. The groups have the Swift app's names, so that look also removes its entries. A chosen result comes back through on_open_urls. With 2,000 bookmarks (174 kB) a look that finds nothing new takes 1.8 ms of the main loop and one that finds a new link 6.5 ms, file included (medians of 21 runs of an unoptimized build on a busy M4 Pro). The system's own indexing was not measured, since tests never reach the real index.
+Two data folders under the same bundle share the group of a profile with the same id, as a throwaway folder would.
+Screen Time: Host::tell_screen_time tells the page of each pane as panes mount, as an address changes and as an agent takes or leaves a tab. A private space and an agent's tab pass `private`: the limits hold and nothing is recorded, as in the Swift app. A covered page has its media paused. Peek, glances and Little windows are not told, as in the Swift app. Media that starts after the cover is not silenced. Run from the source tree, lilo-app tells nothing, so no test reaches the user's record.
+Not checked on screen: all of it. Spotlight and Screen Time stop at Stitch's edge in tests, on purpose. tests/support/services.rs covers scripts through Browser::script, without an Apple event, and was not run.
 
-AppleScript and Shortcuts are the same thing: a named request with text arguments and a text answer.
+### Shortcuts and Focus
+
+Design only: Stitch has no way yet to answer the system's intents. A named request with text arguments and a text answer is enough.
 
     /// Runs on the main loop. The caller waits for the reply; dropping it answers nothing.
     WindowApp::on_request(FnMut(Request))
     struct Request { name: String, args: Vec<(String, String)>, reply: Reply }
     Reply::ok(self, text: &str) / Reply::fail(self, message: &str)
 
-- On macOS Stitch maps an Apple event of the bundle's dictionary, and an intent of its extension, to a Request. Elsewhere the same call can come from D-Bus or a command line, so lilo-app does not change.
-- lilo-app: one file, requests.rs, one match. `open {url}` is App::open_link. `space {id}` is App::window_on. `spaces` answers the regular spaces as JSON, for the picker of Shortcuts. `tab` answers the active tab of the front window. `windows` answers windows and tabs, which the dictionary's objects read. `reload`, `back`, `forward`, `close`, `select {tab}` and `load {tab, url}` are existing commands.
-- A private space is never listed and answers nothing, as in the Swift app. The dictionary keeps its codes, so scripts written for the Swift app run.
-- The object model (windows, tabs, active tab index) is resolved by Stitch over the `windows` answer, never kept in sync.
-- The dictionary also runs scripts in pages. That waits for ViewHandle::evaluate and an answer given later, which Reply allows.
-
-Focus filter: no API of its own. The filter is an intent whose request is `space {id}`, sent when a Focus starts.
-
-Spotlight: a set of links per profile, replaced whole.
-
-    /// Off the main loop. The system drops what the set no longer has.
-    SearchIndex::set(domain: &str, items: &[IndexItem]) / SearchIndex::clear(domain: &str)
-    struct IndexItem { id: String, title: String, url: String }
-
-- lilo-app: when the bookmarks change, once a second at most, it sends the profile's bookmarks if their hash differs from the last sent, kept in settings.log. Deleting a profile clears its domain. A chosen result comes back through on_open_urls, since the item's id is its address.
-- Private spaces have no bookmarks to send. A setting turned off clears the domain.
-
-Screen Time: what the window shows, and whether it is allowed.
-
-    /// `None` when the surface shows no web page. `private`: limits apply, nothing is recorded.
-    Window::report_usage(child: ChildId, surface: &str, page: Option<UsagePage>)
-    struct UsagePage { url: String, private: bool }
-    WindowEvent::UsageBlocked { surface: String, blocked: bool }
-
-- Stitch owns the system's view and lays it over the surface, so a blocked page is covered without lilo-app drawing anything.
-- lilo-app: Panes::mount reports each pane as it mounts and the page's change of address reports it again. Agent pages and private spaces pass `private`. On UsageBlocked it pauses the page's media.
-- Where the system has no such service the call does nothing.
-
-Order: on_request first (three features for one callback), then SearchIndex, then Screen Time.
+- Stitch maps an intent of the bundle's extension to a Request. Elsewhere the same call can come from D-Bus or a command line, so lilo-app does not change.
+- lilo-app: one match. `open {url}` is App::open_link. `space {id}` is App::window_on. `spaces` answers the regular spaces as JSON, for the picker of Shortcuts. `tab` answers the active tab of the front window. A private space is never listed and answers nothing.
+- The Focus filter is an intent whose request is `space {id}`, sent when a Focus starts.
 
 ## Private spaces
 

@@ -11,13 +11,17 @@ use super::{
     imports::Imports,
     json,
     little::Little,
+    meetings::Meetings,
     menus,
     onboarding::Launch,
     page, pages,
     profiles::{Key, Profile, Profiles},
+    screen_time, scripts,
+    setups::Watched,
     share,
     shortcuts::Shortcuts,
     spelling,
+    spotlight::Spotlight,
     status::Status,
     surfaces, tabs,
     terminal::{self, Terminals},
@@ -74,6 +78,9 @@ pub(super) struct App {
     /// The file of the icon shown, empty for the package's own.
     pub icon: RefCell<String>,
     pub status: Status,
+    pub devices: Watched,
+    pub meetings: Meetings,
+    pub spotlight: Spotlight,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -144,11 +151,15 @@ impl App {
             hot_key: RefCell::default(),
             icon: RefCell::default(),
             status: Status::default(),
+            devices: Watched::default(),
+            meetings: Meetings::default(),
+            spotlight: Spotlight::default(),
         });
         addons::listen(&app);
         tools::listen();
         terminal::listen(&app);
         share::listen();
+        screen_time::listen();
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
@@ -552,6 +563,12 @@ impl Host {
                 host.window_event(event);
             }
         });
+        let weak = Rc::downgrade(self);
+        self.window.on_script(move |call| {
+            let host = weak.upgrade();
+            host.map_or_else(|| scripts::nothing(&call), |host| host.script(&call))
+        })?;
+        self.follow_limits();
         Ok(())
     }
 
