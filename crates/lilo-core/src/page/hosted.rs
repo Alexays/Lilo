@@ -1,12 +1,16 @@
 use super::Navigation;
 use crate::handler::{Core, media, session::Checkpoint, tabs::format_id};
 use lilo_store::{import::host, tabs::Id};
-use std::sync::{Arc, OnceLock};
+use std::{
+    cell::Cell,
+    sync::{Arc, OnceLock},
+};
 use stitch_embed::{
     STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_BLOCKED, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND, STITCH_CHANGED_HISTORY,
     STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
+    STITCH_DISPOSITION_BACKGROUND_TAB, STITCH_DISPOSITION_SAVE_TO_DISK, STITCH_EVENT_NEW_VIEW,
 };
-use stitch_sdk::{OwnedView, ViewConfig, ViewHandle, json};
+use stitch_sdk::{HostEvent, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json};
 
 const METADATA: u32 = STITCH_CHANGED_ERROR
     | STITCH_CHANGED_HISTORY
@@ -34,6 +38,59 @@ fn responsiveness(tab: Id, responsive: bool, url: &str) -> Vec<u8> {
     out
 }
 
+/// Sees the page's address, title and load change until a tab adopts it.
+pub type Watch = Box<dyn FnMut(&Core, &PageState) + Send>;
+
+/// Where a page asks for another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Front,
+    Behind,
+    /// A file, for its address.
+    Disk,
+}
+
+/// A page's request for another; dropping it refuses it.
+#[derive(Debug)]
+pub struct Asked {
+    pub view: ViewHandle,
+    pub tab: Option<Id>,
+    pub url: String,
+    pub place: Place,
+    /// Whether the user's own action asks.
+    pub user: bool,
+    /// Opens the page that answers (`ViewConfig::opener`).
+    pub reply: ReplyHandle,
+}
+
+thread_local! {
+    static OPEN: Cell<fn(Asked)> = const { Cell::new(drop) };
+}
+
+/// Hands `open` each page this thread's pages ask for.
+pub fn on_open(open: fn(Asked)) {
+    OPEN.set(open);
+}
+
+fn asked(view: ViewHandle, tab: Option<Id>, event: HostEvent) -> Option<Asked> {
+    // A sandboxed document's popup comes without its address.
+    if !super::web_url(&event.url) && event.disposition != STITCH_DISPOSITION_SAVE_TO_DISK {
+        return None;
+    }
+    Some(Asked {
+        view,
+        tab,
+        place: match event.disposition {
+            STITCH_DISPOSITION_BACKGROUND_TAB => Place::Behind,
+            STITCH_DISPOSITION_SAVE_TO_DISK => Place::Disk,
+            _ => Place::Front,
+        },
+        user: event.user_gesture,
+        reply: event.reply?,
+        url: event.url,
+    })
+}
+
 #[derive(Debug)]
 pub struct Hosted {
     view: OwnedView,
@@ -43,6 +100,14 @@ pub struct Hosted {
 
 impl Hosted {
     pub fn new(core: &Arc<Core>, config: &ViewConfig<'_>) -> stitch_sdk::Result<Self> {
+        Self::watched(core, config, None)
+    }
+
+    pub fn watched(
+        core: &Arc<Core>,
+        config: &ViewConfig<'_>,
+        mut watch: Option<Watch>,
+    ) -> stitch_sdk::Result<Self> {
         let core = Arc::downgrade(core);
         let tab = Arc::new(OnceLock::new());
         let target = Arc::clone(&tab);
@@ -51,6 +116,21 @@ impl Hosted {
         let mut controls = None;
         let mut hung = false;
         let view = ViewHandle::create_with(config, move |event| {
+            let view = ViewHandle::from_raw(event.view);
+            if event.changed & METADATA != 0
+                && target.get().is_none()
+                && let Some(watch) = &mut watch
+                && let Some(core) = core.upgrade()
+                && let Ok(state) = view.state()
+            {
+                watch(&core, &state);
+            }
+            let opens = |event: &mut HostEvent| event.kind == STITCH_EVENT_NEW_VIEW;
+            for event in event.events.extract_if(.., opens) {
+                if let Some(asked) = asked(view, target.get().copied(), event) {
+                    OPEN.get()(asked);
+                }
+            }
             if (event.changed & HEARD != 0
                 || !event.events.is_empty())
                 && let Some(&id) = target.get()
@@ -115,7 +195,7 @@ impl Hosted {
     }
 
     /// Makes a page loaded out of sight `tab`'s: what it did before had no tab to go to.
-    pub fn adopt(self, core: &Core, tab: Id) -> std::io::Result<()> {
+    pub fn adopt(self, core: &Arc<Core>, tab: Id) -> std::io::Result<()> {
         super::attach(tab, self);
         if let Some(page) = super::live(tab)
             && let Ok(state) = page.view.state()
@@ -125,6 +205,9 @@ impl Hosted {
                     Navigation::from(&state).write(out, None);
                 }
             });
+            if state.activity() != 0 {
+                core.page_activity(tab, state.activity());
+            }
             core.checkpoint_page(tab, &page, &state, Checkpoint::Initial)?;
         }
         Ok(())

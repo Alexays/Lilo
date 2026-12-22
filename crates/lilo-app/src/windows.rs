@@ -1,16 +1,18 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
-    Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, addons,
-    chrome,
+    Cell, ChildId, Context, Host, Id, Package, Path, Rc, RefCell, Result, ScriptedPage, Surface,
+    Value, Window, WindowApp, addons, chrome,
     diagnostics::Diagnostics,
     filters, folder,
     imports::Imports,
-    json, menus,
+    json,
+    little::Little,
+    menus,
     onboarding::Launch,
     page, pages,
     profiles::{Key, Profile, Profiles},
     shortcuts::Shortcuts,
-    surfaces, tabs, words,
+    surfaces, tabs, tools, words,
 };
 use lilo_core::handler::{Opening, app::AppCore};
 use lilo_store::app;
@@ -29,7 +31,8 @@ pub(super) struct App {
     /// Held until exit, so that two Lilos never write one folder.
     _lock: std::fs::File,
     context: &'static Context,
-    create: Create,
+    pub(super) create: Create,
+    pub package: Package,
     runtime: Weak<WindowApp>,
     pub profiles: Profiles,
     pub shortcuts: RefCell<Shortcuts>,
@@ -37,6 +40,7 @@ pub(super) struct App {
     pub lists: filters::Lists,
     /// The last used comes last.
     windows: RefCell<Vec<Rc<Host>>>,
+    pub littles: RefCell<Vec<Rc<Little>>>,
     /// Whether a window painted its interface, which work that can wait lets go first.
     pub started: Cell<bool>,
     pub closed: Cell<bool>,
@@ -46,15 +50,20 @@ pub(super) struct App {
     pub diagnostics: Diagnostics,
     pub launch: Launch,
     pub imports: Imports,
+    pub devtools: RefCell<Vec<tools::DevTools>>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
-fn parse_frame(text: &str) -> Option<Rect> {
+pub(super) fn parse_frame(text: &str) -> Option<Rect> {
     let mut numbers = text
         .split([',', '{', '}'])
         .filter_map(|part| part.trim().parse::<f64>().ok());
     let mut next = || numbers.next();
     Some(Rect::new(next()?, next()?, next()?, next()?))
+}
+
+pub(super) fn frame_text(f: Rect) -> String {
+    format!("{{{{{}, {}}}, {{{}, {}}}}}", f.x, f.y, f.width, f.height)
 }
 
 impl App {
@@ -65,6 +74,7 @@ impl App {
         create: Create,
         key: Key,
     ) -> Result<Rc<Self>> {
+        let package = Package::open()?;
         let diagnostics = Diagnostics::new();
         std::fs::create_dir_all(dir)?;
         let lock = std::fs::File::options()
@@ -83,12 +93,14 @@ impl App {
             _lock: lock,
             context,
             create,
+            package,
             runtime: Rc::downgrade(runtime),
             profiles,
             shortcuts: RefCell::new(Shortcuts::open(settings)),
             addons: addons::Shared::default(),
             lists: filters::Lists::default(),
             windows: RefCell::default(),
+            littles: RefCell::default(),
             started: Cell::default(),
             closed: Cell::default(),
             rests_soon: Cell::default(),
@@ -96,8 +108,10 @@ impl App {
             diagnostics,
             launch,
             imports: Imports::new(),
+            devtools: RefCell::default(),
         });
         addons::listen(&app);
+        tools::listen();
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
@@ -144,16 +158,37 @@ impl App {
 
     fn listen(self: &Rc<Self>, runtime: &WindowApp) -> Result<()> {
         runtime.set_menu_bar(&menus::bar(&self.shortcuts.borrow()))?;
-        let weak = Rc::downgrade(self);
-        let front = move || weak.upgrade()?.front();
-        let filled = front.clone();
-        runtime.on_menu_open(move |menu| filled().map_or_else(Vec::new, |host| host.fill(menu)));
-        let shown = front.clone();
-        runtime.on_menu_state(move |command| shown()?.item_state(command));
+        let app = Rc::downgrade(self);
+        runtime.on_menu_open(move |menu| {
+            let front = app.upgrade().and_then(|app| app.front());
+            front.map_or_else(Vec::new, |host| host.fill(menu))
+        });
+        let app = Rc::downgrade(self);
+        runtime.on_menu_state(move |command| {
+            let app = app.upgrade()?;
+            app.focused_little(command)
+                .map(|little| little.item_state(command))
+                .or_else(|| app.front()?.item_state(command))
+        });
+        let app = Rc::downgrade(self);
         runtime.on_menu_command(move |command| {
-            if let Some(host) = front() {
-                host.menu_command(command);
+            if let Some(app) = app.upgrade() {
+                app.choose(command);
             }
+        });
+        super::system::follow(runtime);
+        let app = Rc::downgrade(self);
+        // Opening a window here would run inside the callback the system waits on.
+        runtime.on_open_urls(move |urls| {
+            let app = Weak::clone(&app);
+            let opened = WindowApp::after(Duration::ZERO, move || {
+                for url in urls {
+                    if let Some(app) = app.upgrade().filter(|app| !app.closed.get()) {
+                        app.open_link(&url).unwrap_or_else(Host::alert);
+                    }
+                }
+            });
+            opened.unwrap_or_else(Host::alert);
         });
         let weak = Rc::downgrade(self);
         runtime.on_terminate(move || {
@@ -162,6 +197,17 @@ impl App {
             }
         });
         Ok(())
+    }
+
+    /// Runs a menu's command in the window it is for.
+    pub fn choose(&self, command: &str) {
+        if let Some(little) = self.focused_little(command) {
+            little
+                .command(command, &Value::Null)
+                .unwrap_or_else(Host::alert);
+        } else if let Some(host) = self.front() {
+            host.menu_command(command);
+        }
     }
 
     pub fn runtime(&self) -> Option<Rc<WindowApp>> {
@@ -223,11 +269,34 @@ impl App {
         self.add_window(id, opening, frame)
     }
 
+    /// Mounts the interface over the whole of `window`; `boot` runs before it.
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "Stitch returns positive window dimensions in points"
     )]
+    pub fn interface(
+        &self,
+        window: &Window,
+        boot: &str,
+    ) -> Result<(ScriptedPage<'static>, ChildId)> {
+        let (width, height) = window.content_size();
+        let size = Size {
+            width: width as u32,
+            height: height as u32,
+            scale: window.backing_scale() as f32,
+        };
+        let page = self.context.load_script_file(
+            &self.package.resources.join("chrome-ui"),
+            "index.html",
+            &["lilo", "core"],
+            &[("boot.js", boot)],
+            size,
+        )?;
+        let child = window.mount_ui_page(&page.ui_handle(), Rect::new(0., 0., width, height))?;
+        Ok((page, child))
+    }
+
     fn add_window(self: &Rc<Self>, id: u64, opening: Opening, frame: Option<Rect>) -> Result<()> {
         let home = &self.profiles.home;
         let owner = match opening {
@@ -253,24 +322,8 @@ impl App {
             frame,
             ..WindowConfig::default()
         })?;
-        let (width, height) = window.content_size();
-        let size = Size {
-            width: width as u32,
-            height: height as u32,
-            scale: window.backing_scale() as f32,
-        };
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/chrome-ui")
-            .canonicalize()?;
-        let page = self.context.load_script_file(
-            &root,
-            "index.html",
-            &["lilo", "core"],
-            &[("boot.js", &boot)],
-            size,
-        )?;
+        let (page, child) = self.interface(&window, &boot)?;
         let ui = page.ui_handle();
-        let child = window.mount_ui_page(&ui, Rect::new(0., 0., width, height))?;
         let listed = Cell::new((profile.core.profile_id(), None));
         let host = Rc::new(Host {
             app: Rc::clone(self),
@@ -291,6 +344,7 @@ impl App {
             closed: Cell::default(),
             recent: tabs::Recent::default(),
             early: pages::Early::default(),
+            tools: tools::Tools::default(),
             sidebar_locked: Cell::default(),
             listed,
         });
@@ -310,6 +364,11 @@ impl App {
 
     /// Shows in every window what a change made in one of them left behind, and drops what it no longer has.
     pub fn settle(&self) -> Result<()> {
+        self.release(&[])
+    }
+
+    /// Settles, and ends the pages of tabs that are gone: before placing the rest, as a page may be another profile's.
+    pub fn release(&self, tabs: &[Id]) -> Result<()> {
         let mut result = Ok(());
         for window in self.windows() {
             if window.panes.stale(&window) {
@@ -317,13 +376,6 @@ impl App {
                 result = result.and(shown);
             }
         }
-        self.place_tabs();
-        result
-    }
-
-    /// Ends the pages of tabs that are gone.
-    pub fn release(&self, tabs: &[Id]) -> Result<()> {
-        let mut result = self.settle();
         for window in self.windows() {
             if window.glanced.get().is_some_and(|id| tabs.contains(&id)) {
                 let ended = window.end_glance();
@@ -331,6 +383,8 @@ impl App {
             }
         }
         tabs.iter().copied().for_each(page::detach);
+        self.place_tabs();
+        self.settle_devtools();
         result
     }
 
@@ -372,6 +426,8 @@ impl App {
         if self.closed.replace(true) {
             return;
         }
+        drop(self.littles.take());
+        self.devtools.take();
         let windows = self.windows.take();
         for window in &windows {
             window.record();
@@ -442,6 +498,7 @@ impl Host {
                 if focused {
                     self.app.bring_forward(self);
                     self.recheck_imports();
+                    self.read_wallpaper().unwrap_or_else(Self::alert);
                     self.app.place_tabs();
                     self.app.extension_keys().unwrap_or_else(Self::alert);
                 }
@@ -476,10 +533,7 @@ impl Host {
         let known = index.windows().find(|&(id, _)| id == self.id);
         let known = known.filter(|_| self.window.is_fullscreen());
         let frame = known.map(|(_, window)| window.frame.clone());
-        let frame = frame.unwrap_or_else(|| {
-            let f = self.window.frame();
-            format!("{{{{{}, {}}}, {{{}, {}}}}}", f.x, f.y, f.width, f.height).into()
-        });
+        let frame = frame.unwrap_or_else(|| frame_text(self.window.frame()).into());
         index.put_window(self.id, app::Window { frame, space });
         drop(index);
     }

@@ -10,18 +10,24 @@ mod filters;
 mod folder;
 mod history;
 mod imports;
+mod links;
+mod little;
 mod locks;
 mod menus;
 mod onboarding;
 mod overlays;
+mod package;
 mod pages;
+mod processes;
 mod profiles;
 mod saved;
 mod shortcuts;
 mod sleep;
 mod spaces;
 mod surfaces;
+mod system;
 mod tabs;
+mod tools;
 mod transfer;
 mod windows;
 mod words;
@@ -49,6 +55,8 @@ use stitch_sdk::{
 use surfaces::Surface;
 use windows::App;
 
+pub use package::Package;
+
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;
 
@@ -74,6 +82,7 @@ struct Host {
     closed: Cell<bool>,
     recent: tabs::Recent,
     early: pages::Early,
+    tools: tools::Tools,
     /// Whether the interface needs its sidebar open.
     sidebar_locked: Cell<bool>,
     /// The profile, and its private space if one is shown, whose downloads and permissions the chrome lists.
@@ -160,7 +169,19 @@ impl Browser {
     }
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
-        self.front().menu_command(command);
+        self.app.choose(command);
+    }
+    /// Opens a link another app hands over.
+    pub fn open_link(&self, url: &str) -> Result<()> {
+        self.app.open_link(url)
+    }
+    /// The page of each Little window, `None` while it shows its command bar.
+    pub fn littles(&self) -> Vec<Option<ViewHandle>> {
+        self.app.little_views()
+    }
+    /// Sends the last Little window a message as its interface would.
+    pub fn post_little(&self, message: &str) {
+        self.app.post_little(message);
     }
     pub fn menu(&self, menu: &str) -> Vec<MenuItem> {
         self.front().fill(menu)
@@ -197,7 +218,13 @@ impl Host {
     }
 
     fn message(&self, channel: &str, raw: &str) {
-        if self.closed.get() || raw.len() > 1024 * 1024 {
+        // An edited capture comes as its image.
+        let most = if raw.starts_with(r#"{"action":"screenshot."#) {
+            256
+        } else {
+            1
+        };
+        if self.closed.get() || raw.len() > most * 1024 * 1024 {
             return;
         }
         let Ok(msg) = json::parse(raw) else { return };
@@ -275,6 +302,7 @@ impl Host {
         match action {
             "chromeVisualReady" if !self.ready.replace(true) => {
                 self.diagnose(action, payload)?;
+                self.tell_hints();
                 if !self.app.started.replace(true) {
                     for profile in self.app.profiles.opened() {
                         self.app.profiles.sync_addons(&profile, true);
@@ -449,6 +477,19 @@ impl Host {
             | "applyShortcutPreset"
             | "setControlTabOrder" => self.shortcuts(action, payload)?,
             "newWindow" => self.new_window()?,
+            "newLittleWindow" => self.app.open_little(None)?,
+            "requestBrowserStateSync" => self.sync_space(text("spaceId").and_then(parse_id)),
+            "getProcessSnapshot" => self.list_processes(),
+            "focusProcessTab" | "reloadProcessTab" | "closeProcessTab" => {
+                self.process_tab(action, text("tabId").and_then(parse_id))?;
+            }
+            "getDefaultBrowserStatus" | "setDefaultBrowser" => self.default_browser(action),
+            "getPageMetrics" => self.page_metrics()?,
+            "openLoginItemsSettings" => {
+                Shell::open_external(
+                    "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+                )?;
+            }
             "closeWindow" => self.close()?,
             "moveTabToNewWindow" => {
                 if let Some(id) = id() {
@@ -540,6 +581,7 @@ impl Host {
             _ if self.addon_action(action, payload)? => {}
             _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}
+            _ if self.tool_action(action, payload)? => {}
             _ => self.history(action, payload)?,
         }
         Ok(())

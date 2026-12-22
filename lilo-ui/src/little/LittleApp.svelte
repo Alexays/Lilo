@@ -68,6 +68,9 @@
     </button>
   {:else}
     <LittleBar {little} />
+    <div class="page">
+      <stitch-surface name="page" role="document" aria-label={little.url}></stitch-surface>
+    </div>
   {/if}
   <CommandBar
     onEscape={littleActions.close}
@@ -82,6 +85,13 @@
   }
   .little-app :global(.docked .command-bar) {
     height: 320px;
+  }
+
+  .page {
+    position: fixed;
+    inset: 52px 8px 8px;
+    overflow: hidden;
+    border-radius: 10px;
   }
 
   .drag {

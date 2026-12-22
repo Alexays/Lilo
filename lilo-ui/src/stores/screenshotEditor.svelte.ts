@@ -95,11 +95,11 @@ function doClose(): void {
 	if (getActivePanel() === "screenshot") closeActivePanel();
 }
 
-// Without annotations native exports its own PNG, so a capture too big for a canvas still saves.
+// Untouched, native exports its own PNG, so a capture too big for a canvas still saves.
 // Reports a failed flatten itself, so callers only act on a real export.
 async function exportNow(): Promise<ScreenshotExport | null> {
 	if (!_captured) return null;
-	if (_annotations.length === 0) return { id: _captured.id, crop: _crop };
+	if (_annotations.length === 0 && !_crop) return { id: _captured.id };
 	const png = flattener ? await flattener().catch(() => null) : null;
 	if (!png) {
 		showUndoToast(t("screenshot.exportFailed"));

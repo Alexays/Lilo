@@ -913,8 +913,27 @@ Menus are filled and enabled as they open, nothing is kept up to date before. Ti
 A page gets its shortcuts first, as in Chrome, except the ones menus::reserved lists.
 The interface draws the recent tabs switcher. The keys are watched only while its modifiers are held.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
-Missing, each with its own lot: items for terminals, agents, captures, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
+Missing, each with its own lot: items for terminals, agents, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
 Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
+
+## Packaging and updates
+
+docs/RELEASING.md lists the Makefile targets. package.rs finds what ships with Lilo: ../Resources beside the program when it holds package.json, else build/ in the source tree. Nothing else in Lilo knows it is packaged. A file another lane needs at run time (the shell integration, the DevTools front end) goes to Resources in scripts/package-app-rs.sh and is read from Package::resources.
+lilo-helpers holds no code: a program of a git dependency is built only when a workspace member depends on it. It is not a default member, so checks skip it. app-rs-deps could build the debug helpers the same way and drop its own 7 GB target directory.
+lilo_core::update is the engine of the updater. Installed::check verifies the feed, reads the newest release this system runs, and Installed::accepts verifies the download. The format is Sparkle's: the last comment of the feed signs what precedes it, and each enclosure carries the signature of its file. A build without a feed, the Nightly, has no Installed. Deltas are ignored: they patch with Sparkle's own format.
+
+ProfileHandle::fetch gets the feed and the image, whose length the feed gives as its limit.
+What remains is the system's work. Lilo needs from Stitch, in this order:
+- verify_ed25519(key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool, from the aws-lc-rs it already links.
+- system_version() -> String, as in 26.1.
+- install_update(archive: &Path, done): opens the image without showing it, copies the app beside the running one, checks its code signature is valid and of the same team and identifier, then exchanges the two in one step (renamex_np with RENAME_SWAP on macOS). It asks for an administrator when the folder is not writable, and refuses a read-only or translocated app. On failure the running app is untouched.
+- relaunch(): starts the installed app once this process has ended, so that Lilo.lock is free. Lilo calls it after its usual shutdown.
+Lilo then checks once at launch and at most once an hour while it is in use, with no timer at idle, downloads into the data folder, and installs at quit or when asked.
+
+One arm64 build, ad hoc: Lilo Rust Nightly.app 205 MB, its DMG 94.2 MB, 21 minutes with three jobs on a busy Mac, 1.7 GB of cargo output. The engine is there twice, in Lilo (100 MB) and stitch-helper (76 MB). The released 0.21.0, universal and on the system's WebKit, is 58 MB, its DMG 35.6 MB.
+Checked: the shipped interface and helpers under the hardened runtime, offscreen, driven by the measure example placed in a copy of the bundle. An appcast made by app-rs-appcast with a throwaway key, and the published one, verify with openssl over the bytes update.rs reads.
+Not checked: lilo-app's own program from the bundle, its launch time, a Swift Lilo updating to this app, app-rs-release, the Lilo.app variant of the release build.
+Links and files opened from other apps are not handled yet: Info.plist declares them, WindowApp::on_open_urls is not wired.
 
 ## Sleep, archive and media
 
@@ -932,12 +951,21 @@ The report of a hang carries the origin only. The WebKit and macOS versions stay
 A tab in a locked folder never loads: view_for refuses it and the window shows the lock. Locking again moves the windows to another tab and ends the pages.
 Moving a pane swaps it with the one it touches on that side, from the layout's ratios.
 Opened files are tabs on file: addresses, left out of the history. The panel does not filter types: Stitch's has no filter.
-PARITY.md names the Stitch API each missing page tool waits for. The form of these calls is a proposal.
+tools.rs holds the tools on the shown page, tools/ one file each. Stitch answers off the event that asked: tools::back returns to the window if it is still open.
+A capture is copied at once and kept in memory until its card or the editor lets go. It travels to the interface as a PNG data URL, and an edited one comes back the same way, so messages of the editor may reach 256 MiB, the others 1 MiB. A crop is flattened by the interface. Previews are full-size PNGs, the next cost here: a scaled JPEG snapshot from Stitch would cut it. A captured area or full page leaves out cross-site frames.
+The reader runs the Swift app's scripts in the page's isolated world. A page without an article does nothing.
+View Page Source fills a blank tab by script, so it is blank after a relaunch. The QR code opens in Quick Look from a temporary file.
+DevTools is Chromium's front end from Vendor/devtools-frontend (make devtools-frontend), served to a private profile in a window of its own, never docked. Without that folder the commands say so.
+Responsive Design Mode clips a device larger than the room, it does not scale it. A split has none.
+A page's window opens as a tab beside its opener. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
+The desktop picture is read again when the window takes the focus: nothing tells that it changes.
+Missing from Stitch: PageState::hovered_link() (hoveredLinkChanged), Navigate::Cached { url } (showCachedCopy), an on-device Translator::translate(texts, target, done) with language detection (translatePage).
+tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture, since that replaces the clipboard, and asks no search engine. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
 Not checked on screen: the open panel, a real hang, the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
 
 ## Data folder
 
-lilo-app opens the Swift app's folder as it is: settings.log, state.log and app.log at the root, one folder per profile in Profiles/<id>. The stores need no conversion. LILO_PROFILE names the root and defaults to ~/.lilo. A new folder gets the same layout.
+lilo-app opens the Swift app's folder as it is: settings.log, state.log and app.log at the root, one folder per profile in Profiles/<id>. The stores need no conversion. LILO_PROFILE names the root and defaults to the package's data folder, or ~/.lilo from the source tree. A new folder gets the same layout.
 Both apps lock Lilo.lock with flock, so a folder has one writer. lilo-app refuses to start on a folder in use.
 app.log is the one list of spaces, for every profile and, in memory only, the private ones. A space command edits it, and a profile copies its own rows from it when it is shown. Opening alone must not change it: home_folder.rs checks that.
 A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits. A closed one costs nothing. A profile sends downloads and extensions to the windows on its spaces. On a copy of a real folder (3 profiles, 5 spaces), opening the stores of another profile took 4 to 16 ms, one run, without its Stitch session.
@@ -962,6 +990,62 @@ A folder without a space gets the onboarding, one with spaces never does. onboar
 diagnostics.rs times the launch from App::open, not from the start of the process, and keeps the interface's errors in memory. A broken page's report names its host, never its path.
 Settings says updates are not available: there is no updater. Missing until Stitch offers it: the default browser, updates, the app's icon, other apps' names and icons, the running apps, displays and media devices, and a relaunch (Re-import from Lilo).
 Not checked on screen: the onboarding, the import panel, What's New, the diagnostics screen, the crash banner, opening System Settings and Passwords. tests/support/onboarding.rs is written and was not run.
+
+## Little windows, links and processes
+
+A Little window's page is a Peek with a window of its own (little.rs): no tab holds it, so no store, restore or sleep rule knows of it. Open in Space makes it a tab the way Peek does, live in a space of the same profile, loaded again in another. Closed, it goes to the recently closed of the space the window opened for. Its visits go to the history while no tab does it: Hosted::watched tells its window of each change until a tab adopts the page.
+The interface is the same bundle, which reads `?little` in its address. boot.js puts it there: load_script_file takes a file, not an address. Its events have window numbers past 2^32, so a broadcast reaches it as any other. While it has the focus it takes six commands of the menus (little.rs, COMMANDS), the others go to the front browser window.
+links.rs holds the rules for links of other apps: the first that takes the address says where, a space that is gone counts for nothing. A link takes the blank tab on screen, if there is one.
+A state of a space names its profile only when the window shows that space: the interface reads the profile as a switch. A neighbour in a profile not opened yet stays a skeleton until the switch: opening its stores and session for a glimpse would cost every launch.
+The Process Manager groups tabs by the process of their page. Extensions, the network, Peek and Little pages are not listed, and memory and CPU are missing: Stitch gives a page's process, not what it uses.
+system.rs asks the system about the default browser when the interface does, and tells the interface of low power and reduced transparency as they change. The Dock's menu runs commands of the menu bar.
+Limits of a Little window: it opens over the front window, not on the screen under the pointer, and not over another app's full screen. The start card keeps the traffic lights. Escape in the page goes to the page. Its title does not follow the page. Popups, downloads and permission prompts of its page are refused. The spaces it offers are those of its opening.
+Not checked on screen: all of the above. tests/support/system.rs is written and was not run.
+
+### Signals that may go
+
+Under Stitch the interface and the page share one window and one input path, so some signals of the Swift app have nothing to say. Their rows stay missing until the drop is approved: cancelDrag (a press in the interface takes the keys, so its own Escape works), tabGlancePointer (the pointer over the preview is the interface's), profileActivated (the state names the profile), sessionRestoreDegraded (never sent), traceSpaceSwipe and traceSpaceDnd (off unless the app traces). splitPaneDrag would follow once the interface draws the pane handle over its surface.
+
+### AppleScript, Shortcuts, Focus, Spotlight, Screen Time
+
+Design only. Each is a door into commands Lilo has. The bundle declares what the system reads before launch (the dictionary, the intents), Stitch turns the system's calls into one callback on the main loop, and lilo-app answers with the code its menus run. Nothing is registered that is not in the bundle, and nothing runs until a call comes.
+
+AppleScript and Shortcuts are the same thing: a named request with text arguments and a text answer.
+
+    /// Runs on the main loop. The caller waits for the reply; dropping it answers nothing.
+    WindowApp::on_request(FnMut(Request))
+    struct Request { name: String, args: Vec<(String, String)>, reply: Reply }
+    Reply::ok(self, text: &str) / Reply::fail(self, message: &str)
+
+- On macOS Stitch maps an Apple event of the bundle's dictionary, and an intent of its extension, to a Request. Elsewhere the same call can come from D-Bus or a command line, so lilo-app does not change.
+- lilo-app: one file, requests.rs, one match. `open {url}` is App::open_link. `space {id}` is App::window_on. `spaces` answers the regular spaces as JSON, for the picker of Shortcuts. `tab` answers the active tab of the front window. `windows` answers windows and tabs, which the dictionary's objects read. `reload`, `back`, `forward`, `close`, `select {tab}` and `load {tab, url}` are existing commands.
+- A private space is never listed and answers nothing, as in the Swift app. The dictionary keeps its codes, so scripts written for the Swift app run.
+- The object model (windows, tabs, active tab index) is resolved by Stitch over the `windows` answer, never kept in sync.
+- The dictionary also runs scripts in pages. That waits for ViewHandle::evaluate and an answer given later, which Reply allows.
+
+Focus filter: no API of its own. The filter is an intent whose request is `space {id}`, sent when a Focus starts.
+
+Spotlight: a set of links per profile, replaced whole.
+
+    /// Off the main loop. The system drops what the set no longer has.
+    SearchIndex::set(domain: &str, items: &[IndexItem]) / SearchIndex::clear(domain: &str)
+    struct IndexItem { id: String, title: String, url: String }
+
+- lilo-app: when the bookmarks change, once a second at most, it sends the profile's bookmarks if their hash differs from the last sent, kept in settings.log. Deleting a profile clears its domain. A chosen result comes back through on_open_urls, since the item's id is its address.
+- Private spaces have no bookmarks to send. A setting turned off clears the domain.
+
+Screen Time: what the window shows, and whether it is allowed.
+
+    /// `None` when the surface shows no web page. `private`: limits apply, nothing is recorded.
+    Window::report_usage(child: ChildId, surface: &str, page: Option<UsagePage>)
+    struct UsagePage { url: String, private: bool }
+    WindowEvent::UsageBlocked { surface: String, blocked: bool }
+
+- Stitch owns the system's view and lays it over the surface, so a blocked page is covered without lilo-app drawing anything.
+- lilo-app: Panes::mount reports each pane as it mounts and the page's change of address reports it again. Agent pages and private spaces pass `private`. On UsageBlocked it pauses the page's media.
+- Where the system has no such service the call does nothing.
+
+Order: on_request first (three features for one callback), then SearchIndex, then Screen Time.
 
 ## Private spaces
 
@@ -991,7 +1075,7 @@ Not checked on screen: the save dialog, the Downloads screen, the row menu, Quic
 
 Clear Browsing Data erases the history, then asks the engine for the rest and answers its dialog once that is on the drive. Every path answers, with the first failure if there is one. Cookies also take what the network learned of the sites, site data takes everything the engine keeps, and site permissions when the range is all time. Only the regular profile of the window is cleared.
 Sizes give the history and the storage of sites. Cookies come as a count and the cache on disk names no site, so both are left out rather than shown short. The setting that clears site data on quit does nothing yet.
-allowPopups keeps the site's answer and clears the tab's mark. Nothing reads or sets either yet: that comes with opening page popups (STITCH_EVENT_NEW_VIEW).
+allowPopups keeps the site's answer and clears the tab's mark.
 A certificate exception holds for the session and that leaf, never for a site that requires HTTPS (HSTS). The certificate sheet shows for a page that failed on its certificate, and for a loaded one while a connection to its server is open.
 A site known only by its files in the HTTP cache on disk is not in the list of website data.
 Not checked on screen: the dialog, the certificate sheet, an exception on a real page.

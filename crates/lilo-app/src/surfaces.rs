@@ -56,18 +56,21 @@ impl Surface {
     }
 }
 
+/// What a page of `window` is while no surface shows it: detachment restores it without overwriting the page's zoom.
+#[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
+pub(super) fn detached(window: &stitch_sdk::window::Window) -> ViewState {
+    let (w, h) = window.content_size();
+    let mut state = ViewState::new(w as f32, h as f32, window.backing_scale() as f32);
+    state.visibility = ViewVisibility::Frozen;
+    state
+}
+
 impl Host {
-    #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
     pub(super) fn view_context(
         &self,
         space: Option<Id>,
     ) -> stitch_sdk::Result<(stitch_sdk::ProfileHandle, ViewState)> {
-        let (w, h) = self.window.content_size();
-        let scale = self.window.backing_scale() as f32;
-        // Detachment restores this fallback without overwriting the page's zoom.
-        let mut state = ViewState::new(w as f32, h as f32, scale);
-        state.visibility = ViewVisibility::Frozen;
-        Ok((self.session(space)?, state))
+        Ok((self.session(space)?, detached(&self.window)))
     }
 
     pub(super) fn glance(&self, id: Option<Id>) -> Result<()> {
@@ -143,7 +146,8 @@ impl Host {
             self.peek.replace(self, None)?;
             chrome::send(self.id, Self::PEEK_CLOSED);
         }
-        page::attach(id, self.peek.owned.take().expect("mounted Peek"));
+        let page = self.peek.owned.take().expect("mounted Peek");
+        page.adopt(&self.core(), id)?;
         self.show()
     }
 
@@ -178,6 +182,7 @@ impl Host {
         } else if previous.is_none() || previous != self.page().view() {
             self.dismiss(&self.peek, Self::PEEK_CLOSED, None)?;
         }
+        self.tell_device();
         Ok(())
     }
 

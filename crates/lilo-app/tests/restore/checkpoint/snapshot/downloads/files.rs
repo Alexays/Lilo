@@ -79,7 +79,10 @@ pub(super) fn check(
     });
     b.command("getWebsiteData", &Value::Null)?;
     wait(app, page, "websiteDataLoaded", |_| true);
-    b.command("removeWebsiteData", &json::parse(r#"{"name":"127.0.0.1"}"#)?)?;
+    b.command(
+        "removeWebsiteData",
+        &json::parse(r#"{"name":"127.0.0.1"}"#)?,
+    )?;
     wait(app, page, "websiteDataLoaded", |msg| {
         let sites = msg.get("sites").and_then(Value::as_array).unwrap();
         let name = |site: &Value<'_>| site.get("name").and_then(Value::as_str) == Some("127.0.0.1");

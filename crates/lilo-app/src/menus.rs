@@ -96,6 +96,12 @@ pub(super) static BAR: &[Entry] = &[
             Item("tab.new", "New Tab", &["⌘t"], Run("newTab")),
             Item("window.new", "New Window", &["⌘n"], Run("newWindow")),
             Item(
+                "littleWindow.new",
+                "New Little Window",
+                &["⌥⌘n"],
+                Run("newLittleWindow"),
+            ),
+            Item(
                 "space.newPrivate",
                 "New Private Space",
                 &["⇧⌘n"],
@@ -114,6 +120,36 @@ pub(super) static BAR: &[Entry] = &[
                 Run("closeOtherTabs"),
             ),
             Item("window.close", "Close Window", &["⇧⌘w"], Run("closeWindow")),
+            Line,
+            Item("page.save", "Save Page As…", &["⌘s"], Run("savePageAs")),
+            Item("page.share", "Share…", &[], Run("sharePage")),
+            Item("page.qrCode", "Create QR Code…", &[], Run("showQRCode")),
+            // Settings lists the full titles; the menu's come from `Host::tool_state`.
+            Menu(
+                "Take Screenshot",
+                Plain,
+                &[
+                    Item(
+                        "capture.area",
+                        "Capture Selected Area",
+                        &["⇧⌘2"],
+                        Run(r#"{"action":"screenshotPage","payload":{"mode":"region"}}"#),
+                    ),
+                    Item(
+                        "capture.visible",
+                        "Capture Visible Area",
+                        &[],
+                        Run(r#"{"action":"screenshotPage","payload":{"mode":"viewport"}}"#),
+                    ),
+                    Item(
+                        "capture.fullPage",
+                        "Capture Full Page",
+                        &[],
+                        Run(r#"{"action":"screenshotPage","payload":{"mode":"full"}}"#),
+                    ),
+                ],
+            ),
+            Item("page.print", "Print…", &["⌘p"], Run("printPage")),
         ],
     ),
     Menu(
@@ -162,6 +198,12 @@ pub(super) static BAR: &[Entry] = &[
                         "Find Previous",
                         &["⇧⌘g"],
                         Run("findPrevious"),
+                    ),
+                    Item(
+                        "find.useSelection",
+                        "Use Selection for Find",
+                        &["⌘e"],
+                        Run("findSelection"),
                     ),
                 ],
             ),
@@ -227,6 +269,8 @@ pub(super) static BAR: &[Entry] = &[
             Item("zoom.in", "Zoom In", &["⌘+", "⌘=", "⇧⌘="], Run("zoomIn")),
             Item("zoom.out", "Zoom Out", &["⌘-"], Run("zoomOut")),
             Item("zoom.reset", "Actual Size", &["⌘0"], Run("zoomReset")),
+            Line,
+            Item("page.reader", "Show Reader", &[], Run("toggleReader")),
         ],
     ),
     Menu(
@@ -378,25 +422,66 @@ pub(super) static BAR: &[Entry] = &[
             ),
         ],
     ),
-    Developer(&[Menu(
-        "Develop",
-        Plain,
-        &[Item(
-            "",
-            "Design System",
-            &[],
-            Run(r#"{"event":"openDesignSystem"}"#),
-        )],
-    )]),
     Menu(
         "Develop",
         Plain,
-        &[Item(
-            "",
-            "Load Unpacked Extension…",
-            &[],
-            Run("loadUnpackedExtension"),
-        )],
+        &[
+            Item(
+                "devtools.inspector",
+                "Show Web Inspector",
+                &["⌥⌘i"],
+                Run("showInspector"),
+            ),
+            Item(
+                "devtools.inspectElement",
+                "Inspect Element",
+                &["⌥⌘c"],
+                Run("inspectElement"),
+            ),
+            Item(
+                "devtools.console",
+                "Show Console",
+                &["⌥⌘j"],
+                Run("showConsole"),
+            ),
+            Item(
+                "page.viewSource",
+                "View Page Source",
+                &["⌥⌘u"],
+                Run("viewPageSource"),
+            ),
+            Item("devtools.sources", "Show Sources", &[], Run("showSources")),
+            Line,
+            Item(
+                "devtools.responsiveDesign",
+                "Enter Responsive Design Mode",
+                &["⌥⌘r"],
+                Run("toggleResponsiveMode"),
+            ),
+            Line,
+            Item("", "Toggle Page Profiling", &[], Run("profilePage")),
+            Line,
+            Developer(&[
+                Item(
+                    "app.processManager",
+                    "Process Manager",
+                    &[],
+                    Run(r#"{"event":"openProcessManager"}"#),
+                ),
+                Item(
+                    "",
+                    "Design System",
+                    &[],
+                    Run(r#"{"event":"openDesignSystem"}"#),
+                ),
+            ]),
+            Item(
+                "",
+                "Load Unpacked Extension…",
+                &[],
+                Run("loadUnpackedExtension"),
+            ),
+        ],
     ),
     Menu(
         "Window",
@@ -518,7 +603,8 @@ pub(super) fn actions() -> Vec<Action> {
                 Menu(_, _, items) => {
                     walk(menu, items, out);
                 }
-                Line | Filled(..) | Developer(_) => {}
+                Developer(items) => walk(menu, items, out),
+                Line | Filled(..) => {}
             }
         }
     }

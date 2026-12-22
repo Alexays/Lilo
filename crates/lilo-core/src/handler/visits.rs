@@ -1,4 +1,4 @@
-use super::{Core, Ordering, PoisonError, entry, io, removed, session::Checkpoint};
+use super::{Core, Ordering, PoisonError, entry, io, now_ms, removed, session::Checkpoint};
 use crate::{extensions, page};
 use lilo_store::{history::Entry, tabs::Id};
 use stitch_sdk::PageState;
@@ -61,16 +61,20 @@ impl Core {
         let Some((url, title)) = live.committed(state) else {
             return Ok(false);
         };
-        let (visit, now) =
-            self.edit_tabs(|tabs, now| Ok((self.save_tab(tabs, id, live, state, mode)?, now)))?;
+        let visit = self.edit_tabs(|tabs, _| self.save_tab(tabs, id, live, state, mode))?;
         if visit && state.error_domain() == 0 && url == state.url() && url.starts_with("http") {
-            self.history
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .record_visit(url, title, None, now)?;
-            self.tell_history_readers();
+            self.visit(url, title)?;
         }
         Ok(true)
+    }
+
+    /// A visit of a page no tab holds yet is its window's to tell.
+    pub fn visit(&self, url: &str, title: &str) -> io::Result<()> {
+        let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        history.record_visit(url, title, None, now_ms())?;
+        drop(history);
+        self.tell_history_readers();
+        Ok(())
     }
 }
 

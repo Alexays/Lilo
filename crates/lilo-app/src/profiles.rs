@@ -15,6 +15,17 @@ pub(super) struct Profile {
     pub addons: RefCell<addons::Catalog>,
 }
 
+/// The stores' writer tells when a write failed and when the next one worked, from its own thread.
+fn tell_saved(change: &[u8]) {
+    if let Some(rest) = change.strip_prefix(br#"{"saved":"#) {
+        let saved = rest.starts_with(b"true");
+        WindowApp::post(move || {
+            let event = format!(r#"{{"event":"storesSaved","saved":{saved}}}"#);
+            chrome::broadcast(event.as_bytes());
+        });
+    }
+}
+
 /// A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits.
 pub(super) struct Profiles {
     pub home: Arc<AppCore>,
@@ -47,7 +58,7 @@ impl Profiles {
     }
 
     fn open_one(home: &Arc<AppCore>, key: &Key, engine: &EngineHandle, id: Id) -> Result<Profile> {
-        let core = Arc::new(Core::open_profile(home, id, |_| {})?);
+        let core = Arc::new(Core::open_profile(home, id, tell_saved)?);
         let session = core.dir().join("Stitch");
         let cookie_key = key(&session)?;
         let addons = RefCell::new(addons::Catalog::open(home, id));
@@ -149,6 +160,11 @@ impl Profiles {
         session::configure(core, profile.raw(), languages);
         filters::start(&core.settings, root, profile.raw());
         Ok(profile)
+    }
+
+    /// A session for a page of Lilo's own, in memory.
+    pub fn tool(&self) -> stitch_sdk::Result<OwnedProfile> {
+        ProfileHandle::create_with(&self.engine, &ProfileConfig::default(), |_| {})
     }
 
     fn start(&self, core: &Arc<Core>) -> Result<Id> {
