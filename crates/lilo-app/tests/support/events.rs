@@ -205,7 +205,8 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     hears("profileUpdated", &|e| text(e, "name") == "Study");
     run("deleteProfile", &format!(r#"{{"id":"{profile}"}}"#))?;
 
-    b.command("switchTab", &payload("id", first))?;
+    // Its space can be one of another profile than the space shown in place of the deleted one.
+    b.command("switchToRecentTab", &payload("id", first))?;
     b.choose("closeOtherTabs");
     assert_eq!(b.active(), Some(first));
     Ok(())
