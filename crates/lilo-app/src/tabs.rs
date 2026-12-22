@@ -27,7 +27,7 @@ const TITLE: usize = 60;
 #[derive(Default)]
 pub(super) struct Recent(RefCell<Vec<(Id, i64)>>);
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     since.map_or(0, |since| {
         i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
@@ -134,6 +134,7 @@ impl Host {
             return Ok(true);
         }
         match action {
+            "newTab" if self.blank_tab().is_some() => self.ask(br#"{"event":"toggleNewTab"}"#)?,
             // The command bar makes the tab once it has something to open.
             "newTab" => self.ask(br#"{"event":"openCommandBar","createOnSubmit":true}"#)?,
             "showArchivedTabs" => self.ask(br#"{"event":"openCommandBar","prefill":"<"}"#)?,
@@ -364,7 +365,7 @@ impl Host {
         spaces.map(|(id, ..)| id).collect()
     }
 
-    fn go_to_space(&self, id: Id) -> Result<()> {
+    pub(super) fn go_to_space(&self, id: Id) -> Result<()> {
         let id = Value::String(format_id(id).into());
         self.change_space("switchSpace", &Value::Object(vec![("id".into(), id)]))
     }

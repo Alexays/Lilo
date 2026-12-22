@@ -95,6 +95,12 @@ pub(super) static BAR: &[Entry] = &[
             Item("tab.new", "New Tab", &["⌘t"], Run("newTab")),
             Item("window.new", "New Window", &["⌘n"], Run("newWindow")),
             Item(
+                "littleWindow.new",
+                "New Little Window",
+                &["⌥⌘n"],
+                Run("newLittleWindow"),
+            ),
+            Item(
                 "space.newPrivate",
                 "New Private Space",
                 &["⇧⌘n"],
@@ -380,12 +386,20 @@ pub(super) static BAR: &[Entry] = &[
     Developer(&[Menu(
         "Develop",
         Plain,
-        &[Item(
-            "",
-            "Design System",
-            &[],
-            Run(r#"{"event":"openDesignSystem"}"#),
-        )],
+        &[
+            Item(
+                "app.processManager",
+                "Process Manager",
+                &[],
+                Run(r#"{"event":"openProcessManager"}"#),
+            ),
+            Item(
+                "",
+                "Design System",
+                &[],
+                Run(r#"{"event":"openDesignSystem"}"#),
+            ),
+        ],
     )]),
     Menu(
         "Window",
@@ -515,6 +529,13 @@ pub(super) fn actions() -> Vec<Action> {
     for entry in BAR {
         match entry {
             Menu(title, _, items) => walk(title, items, &mut out),
+            Developer(menus) => {
+                for entry in *menus {
+                    if let Menu(title, _, items) = entry {
+                        walk(title, items, &mut out);
+                    }
+                }
+            }
             Filled(title, "spaces") => {
                 for entries in [SPACES[0], &[SPACE_DIGITS], SPACES[1]] {
                     walk(title, entries, &mut out);

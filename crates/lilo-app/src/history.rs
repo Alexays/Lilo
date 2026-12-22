@@ -27,6 +27,14 @@ fn menu(entries: &[(String, String)], current: u32, forward: bool) -> Vec<MenuIt
         .collect()
 }
 
+pub(super) fn reload(view: ViewHandle) -> stitch_sdk::Result<()> {
+    if view.state()?.unresponsive() {
+        view.answer_hang(HangAnswer::Reload)
+    } else {
+        view.navigate(Navigate::Reload)
+    }
+}
+
 impl Host {
     pub(super) fn navigation_target(&self) -> Option<ViewHandle> {
         self.peek.view().or_else(|| self.page().view())
@@ -37,8 +45,7 @@ impl Host {
             return Ok(());
         };
         match action {
-            "reload" if view.state()?.unresponsive() => view.answer_hang(HangAnswer::Reload)?,
-            "reload" => view.navigate(Navigate::Reload)?,
+            "reload" => reload(view)?,
             "reloadWithoutCache" => view.navigate(Navigate::Refetch)?,
             "goBack" => view.navigate(Navigate::Go(-1))?,
             "goForward" => view.navigate(Navigate::Go(1))?,

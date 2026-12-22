@@ -7,10 +7,13 @@ mod downloads;
 mod folder;
 mod history;
 mod imports;
+mod links;
+mod little;
 mod menus;
 mod onboarding;
 mod overlays;
 mod pages;
+mod processes;
 mod profiles;
 mod saved;
 mod shortcuts;
@@ -151,7 +154,19 @@ impl Browser {
     }
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
-        self.front().menu_command(command);
+        self.app.choose(command);
+    }
+    /// Opens a link another app hands over.
+    pub fn open_link(&self, url: &str) -> Result<()> {
+        self.app.open_link(url)
+    }
+    /// The page of each Little window, `None` while it shows its command bar.
+    pub fn littles(&self) -> Vec<Option<ViewHandle>> {
+        self.app.little_views()
+    }
+    /// Sends the last Little window a message as its interface would.
+    pub fn post_little(&self, message: &str) {
+        self.app.post_little(message);
     }
     pub fn menu(&self, menu: &str) -> Vec<MenuItem> {
         self.front().fill(menu)
@@ -422,6 +437,18 @@ impl Host {
             | "applyShortcutPreset"
             | "setControlTabOrder" => self.shortcuts(action, payload)?,
             "newWindow" => self.new_window()?,
+            "newLittleWindow" => self.app.open_little(None)?,
+            "requestBrowserStateSync" => self.sync_space(text("spaceId").and_then(parse_id)),
+            "getProcessSnapshot" => self.list_processes(),
+            "focusProcessTab" | "reloadProcessTab" | "closeProcessTab" => {
+                self.process_tab(action, text("tabId").and_then(parse_id))?;
+            }
+            "getPageMetrics" => self.page_metrics()?,
+            "openLoginItemsSettings" => {
+                Shell::open_external(
+                    "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+                )?;
+            }
             "closeWindow" => self.close()?,
             "moveTabToNewWindow" => {
                 if let Some(id) = id() {

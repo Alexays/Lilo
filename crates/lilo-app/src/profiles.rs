@@ -21,6 +21,17 @@ impl Profile {
     }
 }
 
+/// The stores' writer tells when a write failed and when the next one worked, from its own thread.
+fn tell_saved(change: &[u8]) {
+    if let Some(rest) = change.strip_prefix(br#"{"saved":"#) {
+        let saved = rest.starts_with(b"true");
+        WindowApp::post(move || {
+            let event = format!(r#"{{"event":"storesSaved","saved":{saved}}}"#);
+            chrome::broadcast(event.as_bytes());
+        });
+    }
+}
+
 /// A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits.
 pub(super) struct Profiles {
     pub home: Arc<AppCore>,
@@ -53,7 +64,7 @@ impl Profiles {
     }
 
     fn open_one(home: &Arc<AppCore>, key: &Key, engine: &EngineHandle, id: Id) -> Result<Profile> {
-        let core = Arc::new(Core::open_profile(home, id, |_| {})?);
+        let core = Arc::new(Core::open_profile(home, id, tell_saved)?);
         let session = core.dir().join("Stitch");
         let cookie_key = key(&session)?;
         let addons = Arc::new(Mutex::new(Catalog::open(core.dir())?));

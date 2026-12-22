@@ -58,6 +58,7 @@ fn main() -> Result<()> {
     support::sleep::exercise(&b, &app, &url)?;
     support::pages::exercise(&b, &app, &url)?;
     support::onboarding::exercise(&b, &app, &root)?;
+    support::system::exercise(&b, &app, &url)?;
     support::addons::exercise(&b, &app, &dir)?;
     support::peek::exercise(&b, &app, &url)?;
     restore::relaunch(b, &app, &url, &dir)?;

@@ -108,6 +108,8 @@ impl Host {
             json::string(&mut event, &say("Memory trim completed"));
             event.push(b'}');
             chrome::send(self.id, &event);
+        } else {
+            self.list_processes();
         }
         Ok(())
     }
