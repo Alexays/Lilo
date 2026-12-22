@@ -807,7 +807,8 @@ impl Host {
         }
         let served = if tab.get(Field::Kind) == Some("changes") {
             let folder = tab.get(Field::Cwd).map(Path::new).and_then(git::root);
-            let folder = folder.map_or_else(theme::home, Path::to_owned);
+            let home = || self.app.terminals.user.borrow().home.clone();
+            let folder = folder.map_or_else(home, Path::to_owned);
             Served::Changes(changes::Changes::new(
                 id,
                 folder,
@@ -1029,7 +1030,7 @@ impl Host {
                     file.parent().map(Path::to_owned)
                 }
             });
-            let folder = here.unwrap_or_else(theme::home);
+            let folder = here.unwrap_or_else(|| self.app.terminals.user.borrow().home.clone());
             let title = command.map_or_else(|| label(&folder), str::to_owned);
             let mut tab = Tab::default();
             tab.set(Field::Kind, Some("terminal"));
