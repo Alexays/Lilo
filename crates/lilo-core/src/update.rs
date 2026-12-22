@@ -136,7 +136,7 @@ fn decode<const N: usize>(text: &str) -> Option<[u8; N]> {
         held += 6;
         if held >= 8 {
             held -= 8;
-            out[at] = (bits >> held) as u8;
+            [.., out[at]] = (bits >> held).to_be_bytes();
             at += 1;
         }
     }
@@ -153,10 +153,10 @@ mod tests {
 
     /// Stands for Ed25519: any change of key or message changes it.
     fn sign(key: &[u8; 32], message: &[u8]) -> [u8; 64] {
-        let mut out = [0; 64];
+        let mut out = [0_u8; 64];
         for (at, &byte) in key.iter().chain(message).enumerate() {
             let slot = &mut out[at % 64];
-            *slot = u8::wrapping_add(slot.rotate_left(3), byte);
+            *slot = slot.rotate_left(3).wrapping_add(byte);
         }
         out
     }
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn decodes_what_was_encoded() {
-        let bytes: [u8; 64] = std::array::from_fn(|at| (at * 37 + 5) as u8);
+        let bytes: [u8; 64] = std::array::from_fn(|at| at.to_le_bytes()[0].wrapping_mul(37));
         assert_eq!(decode(&encoded(&bytes)), Some(bytes));
         assert_eq!(decode::<63>(&encoded(&bytes)), None);
         assert_eq!(decode::<3>("AA A"), None);
