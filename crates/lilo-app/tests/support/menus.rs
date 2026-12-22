@@ -26,17 +26,34 @@ fn listed(items: Vec<MenuItem>) -> Vec<(String, String, bool)> {
 }
 
 /// The items of the context menu a message of the interface opens.
-fn context(b: &Browser, action: &str, payload: &str) -> Result<Vec<(String, String, bool)>> {
+pub fn context(b: &Browser, action: &str, payload: &str) -> Result<Vec<(String, String, bool)>> {
     Ok(listed(b.context_menu(action, &json::parse(payload)?)))
 }
 
 /// The command of the item titled `title`.
-fn command(items: &[(String, String, bool)], title: &str) -> String {
+pub fn command(items: &[(String, String, bool)], title: &str) -> String {
     let found = items.iter().find(|item| item.0 == title);
     found
         .unwrap_or_else(|| panic!("{title}: {items:?}"))
         .1
         .clone()
+}
+
+/// Deletes the folder a message names from its menu. The interface confirms first, on Cancel: Delete is one Tab further.
+pub fn delete_folder(b: &Browser, app: &WindowApp, on_folder: &str) -> Result<()> {
+    let menu = || context(b, "showFolderContextMenu", on_folder);
+    b.choose(&command(&menu()?, "Delete Folder"));
+    app.run_until(Duration::from_millis(400), || false);
+    assert!(!menu()?.is_empty());
+    for (code, text) in [(48, "\t"), (36, "\r")] {
+        b.window().dispatch_ui_key_text(b.child(), code, text)?;
+    }
+    assert!(
+        app.run_until(WAIT, || menu().is_ok_and(|menu| menu.is_empty())),
+        "the folder is still there"
+    );
+    app.run_until(Duration::from_millis(400), || false);
+    Ok(())
 }
 
 /// The context menus of the sidebar, on the active tab and a folder made from it.
@@ -69,18 +86,7 @@ fn contexts(b: &Browser, app: &WindowApp) -> Result<()> {
     assert!(command(&closed, "Edit Folder").contains(r#""event":"editTabFolder""#));
     b.choose(&command(&closed, "Open Folder"));
     b.choose(&command(&tab_menu()?, "Remove from Folder"));
-    // The interface confirms first, on Cancel: Delete is one Tab further.
-    b.choose(&command(&folder_menu()?, "Delete Folder"));
-    app.run_until(Duration::from_millis(400), || false);
-    assert!(!folder_menu()?.is_empty());
-    for (code, text) in [(48, "\t"), (36, "\r")] {
-        b.window().dispatch_ui_key_text(b.child(), code, text)?;
-    }
-    assert!(
-        app.run_until(WAIT, || folder_menu().is_ok_and(|menu| menu.is_empty())),
-        "the folder is still there"
-    );
-    app.run_until(Duration::from_millis(400), || false);
+    delete_folder(b, app, &on_folder)?;
     assert_eq!(b.active(), Some(tab));
 
     let ids = format!(

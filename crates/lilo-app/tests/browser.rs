@@ -29,6 +29,7 @@ fn main() -> Result<()> {
         std::fs::create_dir(&root)?;
     }
     let dir = support::fixture::profile(&root);
+    let around = support::around::Around::install();
     let context: &Context = Box::leak(Box::new(Context::new()?));
     let (app, b) = support::fixture::open(context, &dir, Window::new_offscreen)?;
     let again = Browser::open(&app, context, &root, Window::new_offscreen, |_| {
@@ -98,12 +99,33 @@ fn main() -> Result<()> {
     if runs("share") {
         support::share::exercise(&b, &app)?;
     }
+    if runs("locks") {
+        support::locks::exercise(&b, &app, &url, &around)?;
+    }
+    if runs("keys") {
+        support::keys::exercise(&b, &app, &url)?;
+    }
+    if runs("little") {
+        support::little::exercise(&b, &app, &url, &around)?;
+    }
+    if runs("shell") {
+        support::shell::exercise(&b, &app, &url, &root, &around)?;
+    }
+    if runs("extensions") {
+        support::extensions::exercise(&b, &app, &dir, &around)?;
+    }
+    if step.as_deref() == Some("crash") {
+        drop(b);
+        support::shell::after_crash(context, &app, &dir)?;
+        return Ok(std::fs::remove_dir_all(root)?);
+    }
     if step.is_some() {
         return Ok(std::fs::remove_dir_all(root)?);
     }
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
     support::editor::check(context, &app, &dir)?;
+    support::shell::after_crash(context, &app, &dir)?;
     std::fs::remove_dir_all(root)?;
     Ok(())
 }
