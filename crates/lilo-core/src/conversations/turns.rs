@@ -9,6 +9,7 @@ use super::{
 use crate::{
     agents::{
         server::secret,
+        tools,
         value::{Json, set, string},
     },
     object,
@@ -473,10 +474,7 @@ impl Host {
             set(&mut params, "toolCall", call);
         }
         let asks = !url && params.get("requestedSchema").is_none();
-        // As the interface knows them: a folder Lilo made for a conversation without a project.
-        let alone = talk.folder.parent();
-        let alone = alone.is_some_and(|parent| parent.ends_with("Agents/Folders"));
-        if asks && alone && !stays_on_the_web(params.get("toolCall"), &talk.thread.entries) {
+        if asks && talk.alone() && !stays_on_the_web(params.get("toolCall"), &talk.thread.entries) {
             let options = params.get("options").and_then(Value::as_array);
             let mut options = options.unwrap_or_default().iter();
             let no = options.find(|option| string(option, "kind") == Some("reject_once"));
@@ -641,7 +639,7 @@ impl Host {
     }
 }
 
-/// Whether a call searches or fetches the web, or is one of Lilo's own tools. What cannot be told is neither.
+/// Whether a call fetches or searches the web, or is one of Lilo's own tools. What cannot be told is neither.
 fn stays_on_the_web(call: Option<&Json>, entries: &[Json]) -> bool {
     let Some(call) = call else { return false };
     // A request may name only its call, which the thread then describes.
@@ -650,28 +648,39 @@ fn stays_on_the_web(call: Option<&Json>, entries: &[Json]) -> bool {
     let known = known.filter(|entry| id.is_some() && string(entry, "toolCallId") == id);
     let told: Vec<_> = std::iter::once(call).chain(known).collect();
     let field = |key| told.iter().find_map(|call| string(call, key));
-    let input = |key| {
-        told.iter()
-            .find_map(|call| string(call.get("rawInput")?, key))
-    };
     let meta = |key| told.iter().find_map(|call| call.get("_meta")?.get(key));
-    let name = field("name").or_else(|| string(meta("claudeCode")?, "toolName"));
-    let server = if let Some(tool) = name.and_then(|name| name.strip_prefix("mcp__")) {
-        tool.split("__").next()
-    } else if meta("is_mcp_tool_call").is_some() {
-        // Only Codex's own calls carry the mark: elsewhere the input is the model's to write.
-        input("server")
-    } else {
-        meta("gemini-cli").and_then(|gemini| string(gemini.get("mcp")?, "server_name"))
-    };
-    server.map_or_else(
+    let name = field("name")
+        .or_else(|| string(meta("claudeCode")?, "toolName"))
+        .or_else(|| meta("toolName")?.as_str());
+    let server = meta("gemini-cli").and_then(|own| string(own.get("mcp")?, "server_name"));
+    if let Some(server) = server {
+        return server == "lilo";
+    }
+    // A title is the agent's to word: it counts only where no name says more.
+    let ours = name.map_or_else(
         || {
-            field("kind") == Some("fetch")
-                && input("url")
-                    .is_none_or(|url| url.starts_with("https://") || url.starts_with("http://"))
+            let mut titles = told.iter().filter_map(|call| string(call, "title"));
+            titles.any(names_ours)
         },
-        |server| server == "lilo",
-    )
+        names_ours,
+    );
+    let url = told
+        .iter()
+        .find_map(|call| string(call.get("rawInput")?, "url"));
+    ours || field("kind") == Some("fetch")
+        && !name.is_some_and(|name| name.starts_with("mcp__"))
+        && url.is_none_or(|url| url.starts_with("https://") || url.starts_with("http://"))
+}
+
+/// Agents join a server and its tool in their own ways: `mcp__lilo__find`, `lilo_find`, `lilo-find`, `lilo: find`.
+fn names_ours(name: &str) -> bool {
+    let name = name.strip_prefix("mcp__").unwrap_or(name);
+    let Some(rest) = name.strip_prefix("lilo") else {
+        return false;
+    };
+    let tool = rest.trim_start_matches(['_', '-', ':', '/', '.', ' ']);
+    // `lilo find` would be a command.
+    tool.len() < rest.len() && !rest.starts_with(' ') && tools::known(tool)
 }
 
 /// The turn's last words as plain text.

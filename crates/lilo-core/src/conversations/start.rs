@@ -239,6 +239,16 @@ impl Host {
         if let Some(prompt) = self.system_prompt(&talk) {
             set(&mut params, "systemPrompt", prompt);
         }
+        let alone = talk.alone();
+        if alone {
+            // Claude's adapter alone reads these: only the web's tools, with no settings, hooks or servers of the user's.
+            let options = object! {
+                "tools" => vec!["WebSearch", "WebFetch"], "settingSources" => Vec::<Json>::new(),
+                "strictMcpConfig" => true,
+            };
+            let meta = object! { "claudeCode" => object! { "options" => options } };
+            set(&mut params, "_meta", meta);
+        }
         let empty = talk.thread.entries.is_empty();
         // With the thread at hand, `session/resume` spares the history `session/load` replays. v2 has only the first,
         // which replays when asked to.
@@ -252,7 +262,7 @@ impl Host {
             talk.replaying = !empty;
             drop(talk);
             let mut params = params.clone();
-            set(&mut params, "sessionId", session);
+            set(&mut params, "sessionId", &session);
             if second && empty {
                 set(&mut params, "replayFrom", object! { "type" => "start" });
             }
@@ -267,6 +277,12 @@ impl Host {
                     let _ = tell.send(reply);
                 });
                 told.recv().unwrap_or(Err(Trouble::Closed))
+            });
+            let loaded = loaded.and_then(|mut state| {
+                if alone {
+                    restrain(connection, &session, second, &mut state)?;
+                }
+                Ok(state)
             });
             talk = conversation.talk();
             talk.replaying = false;
@@ -292,6 +308,9 @@ impl Host {
         })?;
         conversation.talk().session = Some(session.clone());
         self.choose_again(&agent, connection, &session, second, &mut state);
+        if alone {
+            restrain(connection, &session, second, &mut state)?;
+        }
         let mut talk = conversation.talk();
         self.apply(conversation, &mut talk, &state);
         self.learn(&agent, readiness::ready(&state, &talk.can.methods));
@@ -739,6 +758,61 @@ impl Host {
 }
 
 const SET: &str = "session/set_config_option";
+
+/// The modes in which agents only read or ask first, the strictest first. Neither version of the protocol says which do.
+const CAREFUL: [&str; 3] = ["read-only", "ask", "default"];
+
+/// Puts a session in the most careful mode it announces, whatever its agent or an earlier run left it in.
+fn restrain(
+    connection: &Connection,
+    session: &str,
+    second: bool,
+    state: &mut Json,
+) -> Result<(), Trouble> {
+    let mut options = array(state.get("configOptions")).iter();
+    let option = options.find(|option| string(option, "category") == Some("mode"));
+    let config = option.and_then(config_id).map(str::to_owned);
+    let modes = state.get("modes");
+    let (offered, key, current) = match option {
+        Some(option) => (
+            array(option.get("options")),
+            "value",
+            string(option, "currentValue"),
+        ),
+        None => (
+            array(modes.and_then(|modes| modes.get("availableModes"))),
+            "id",
+            modes.and_then(|modes| string(modes, "currentModeId")),
+        ),
+    };
+    // Options may come in groups.
+    let offers = |mode: &&str| {
+        let mut all = offered
+            .iter()
+            .flat_map(|one| std::iter::once(one).chain(array(one.get("options"))));
+        all.any(|one| string(one, key) == Some(mode))
+    };
+    let careful = CAREFUL.into_iter().find(offers);
+    let Some(mode) = careful.filter(|mode| current != Some(mode)) else {
+        return Ok(());
+    };
+    if let Some(config) = config {
+        let answer = connection.request(SET, set_option(session, &config, &mode.json(), second))?;
+        if let Some(options) = answer.get("configOptions") {
+            set(state, "configOptions", options.clone());
+        }
+    } else {
+        let params = object! { "sessionId" => session, "modeId" => mode };
+        connection.request("session/set_mode", params)?;
+    }
+    if let Some(mut modes) = state.get("modes").cloned()
+        && modes.as_object().is_some()
+    {
+        set(&mut modes, "currentModeId", mode);
+        set(state, "modes", modes);
+    }
+    Ok(())
+}
 
 fn set_option(session: &str, config: &str, choice: &Json, second: bool) -> Json {
     let mut params =
