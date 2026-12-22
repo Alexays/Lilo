@@ -688,7 +688,7 @@ RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"
 .PHONY: app-rs core-test core-test-headless app-rs-deps app-rs-compare app-rs-update-test
 app-rs core-test core-test-headless app-rs-deps app-rs-bundle app-rs-update-test app-rs-check stitch-archives: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
-app-rs-deps: vt-build build/chrome-ui/index.html
+app-rs-deps: vt-build devtools-frontend build/chrome-ui/index.html
 	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
 
 build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
