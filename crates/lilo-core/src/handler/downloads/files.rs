@@ -26,7 +26,11 @@ impl Core {
     /// Deletes the file of a download that is not running, what an earlier run left of one included.
     pub fn remove_download_file(&self, private: Option<Id>, id: i64) -> io::Result<()> {
         let row = self.download(private, id);
-        let busy = self.lists().active.iter().any(|(key, &row)| key.0 == private && row == id);
+        let busy = self
+            .lists()
+            .active
+            .iter()
+            .any(|(key, &row)| key.0 == private && row == id);
         let Some(row) = row.filter(|row| !busy && row.state != "inProgress" && !row.missing) else {
             return Ok(());
         };

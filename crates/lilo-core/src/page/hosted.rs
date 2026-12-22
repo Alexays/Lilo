@@ -6,8 +6,8 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use stitch_embed::{
-    STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_BLOCKED, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND, STITCH_CHANGED_HISTORY,
-    STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
+    STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_BLOCKED, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND,
+    STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
     STITCH_DISPOSITION_BACKGROUND_TAB, STITCH_DISPOSITION_SAVE_TO_DISK, STITCH_EVENT_NEW_VIEW,
 };
 use stitch_sdk::{HostEvent, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json};
@@ -148,8 +148,7 @@ impl Hosted {
                     OPEN.get()(asked);
                 }
             }
-            if (event.changed & HEARD != 0
-                || !event.events.is_empty())
+            if (event.changed & HEARD != 0 || !event.events.is_empty())
                 && let Some(&id) = target.get()
                 && let Some(page) = super::live(id).filter(|p| p.view.raw() == event.view)
                 && let Some(core) = core.upgrade()

@@ -270,6 +270,7 @@ impl Core {
                 list.edit(id, interrupt);
             }
         }
+        drop(lists);
     }
 
     /// Takes a paused or interrupted download up on the same row: from where it stopped, or from its start when the

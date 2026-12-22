@@ -29,7 +29,11 @@ fn engine_kinds(has: impl Fn(&str) -> bool) -> Option<DataKinds> {
 fn listed(sites: &[SiteData]) -> Vec<u8> {
     let mut out = br#"{"event":"websiteDataLoaded","sites":["#.to_vec();
     for (at, site) in sites.iter().enumerate() {
-        out.extend_from_slice(if at == 0 { br#"{"name":"# } else { br#",{"name":"# });
+        out.extend_from_slice(if at == 0 {
+            br#"{"name":"#
+        } else {
+            br#",{"name":"#
+        });
         json::string(&mut out, &site.site);
         let kinds = [
             (site.cache, r#""cache""#),
@@ -106,7 +110,14 @@ impl Host {
                 Ok(())
             });
         };
-        if self.profile.borrow().web.handle().website_data(done).is_err() {
+        if self
+            .profile
+            .borrow()
+            .web
+            .handle()
+            .website_data(done)
+            .is_err()
+        {
             chrome::send(window, &self.core().browsing_data_sizes(None));
         }
     }
@@ -185,5 +196,8 @@ fn website_data_lists_the_kinds_each_site_has() {
     let sites = [site("a.example", 2, 4096), site("b.example", 0, 1)];
     let event = String::from_utf8(listed(&sites)).unwrap();
     let rows = r#"[{"name":"a.example","kinds":["cookies","storage"]},{"name":"b.example","kinds":["storage"]}]"#;
-    assert_eq!(event, format!(r#"{{"event":"websiteDataLoaded","sites":{rows}}}"#));
+    assert_eq!(
+        event,
+        format!(r#"{{"event":"websiteDataLoaded","sites":{rows}}}"#)
+    );
 }

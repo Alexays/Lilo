@@ -298,7 +298,11 @@ pub(super) fn start(settings: &Settings, root: &Path, profile: u64) {
 
 fn apply((lists, refuse): &(Vec<String>, bool), profile: u64) {
     let lists: Vec<&str> = lists.iter().map(String::as_str).collect();
-    let consent = if *refuse { Consent::Refuse } else { Consent::Off };
+    let consent = if *refuse {
+        Consent::Refuse
+    } else {
+        Consent::Off
+    };
     let _ = ProfileHandle::from_raw(profile).set_filters(&lists, consent);
 }
 
@@ -545,6 +549,7 @@ mod tests {
         let distinct: BTreeSet<_> = every.iter().collect();
         // Three regional lists come twice in `every`, and one is shared by two languages.
         assert_eq!(distinct.len(), every.len() - 3);
+        lilo_store::drain();
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -575,6 +580,7 @@ mod tests {
         assert!(!refuse && lists[2].len() < BUILT_IN.len() && !lists[2].is_empty());
         settings.set("contentBlockerEnabled", Some("false"));
         assert_eq!(compose(&settings, &dir, &[]), (Vec::new(), false));
+        lilo_store::drain();
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -605,6 +611,7 @@ mod tests {
                 "{css}"
             );
         }
+        lilo_store::drain();
         fs::remove_dir_all(dir).unwrap();
     }
 }
