@@ -45,7 +45,7 @@ test("save still reaches the native bridge on the second capture of a session", 
 	undoToast.pauseUndoToast();
 });
 
-test("save leaves an unannotated capture to native and flattens an annotated one", async () => {
+test("save leaves an untouched capture to native and flattens an edited one", async () => {
 	const posted = stubBridgeWindow();
 	const loadStore = await freshStores();
 
@@ -68,9 +68,8 @@ test("save leaves an unannotated capture to native and flattens an annotated one
 	});
 	const saves = () => posted.filter((m) => m.action === "screenshot.saveDefault").map((m) => m.payload);
 
-	screenshotEditor.setCrop({ x: 10, y: 20, w: 300, h: 400 });
 	await screenshotEditor.save();
-	assert.deepEqual(saves()[0], { id: "capture-1", crop: { x: 10, y: 20, w: 300, h: 400 }, filename: "shot.png" });
+	assert.deepEqual(saves()[0], { id: "capture-1", filename: "shot.png" });
 	assert.equal(flattened, 0);
 
 	screenshotEditor.commit([createAnnotation("rect", { x: 0, y: 0, w: 50, h: 50 }, "#ff3b30", 4)]);

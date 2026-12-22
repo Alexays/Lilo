@@ -19,6 +19,7 @@ mod sleep;
 mod spaces;
 mod surfaces;
 mod tabs;
+mod tools;
 mod transfer;
 mod windows;
 mod words;
@@ -71,6 +72,7 @@ struct Host {
     closed: Cell<bool>,
     recent: tabs::Recent,
     early: pages::Early,
+    tools: tools::Tools,
     /// Whether the interface needs its sidebar open.
     sidebar_locked: Cell<bool>,
     /// The profile, and its private space if one is shown, whose downloads and permissions the chrome lists.
@@ -190,7 +192,13 @@ impl Host {
     }
 
     fn message(&self, channel: &str, raw: &str) {
-        if self.closed.get() || raw.len() > 1024 * 1024 {
+        // An edited capture comes as its image.
+        let most = if raw.starts_with(r#"{"action":"screenshot."#) {
+            256
+        } else {
+            1
+        };
+        if self.closed.get() || raw.len() > most * 1024 * 1024 {
             return;
         }
         let Ok(msg) = json::parse(raw) else { return };
@@ -507,6 +515,7 @@ impl Host {
             _ if self.addon_action(action, payload)? => {}
             _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}
+            _ if self.tool_action(action, payload)? => {}
             _ => self.history(action, payload)?,
         }
         Ok(())

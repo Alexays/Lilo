@@ -42,9 +42,18 @@ impl super::Core {
     pub fn allow_popups(&self, tab: Id, private: Option<Id>, url: &str) {
         let Some(origin) = origin(url) else { return };
         self.remember_permission(private, origin, "popups", true);
+        self.block_popup(tab, false);
+    }
+
+    pub fn may_open_windows(&self, private: Option<Id>, url: &str) -> bool {
+        origin(url).and_then(|origin| self.permission_in(private, origin, "popups")) == Some(true)
+    }
+
+    /// Marks whether the page of `tab` had a window refused, for the interface to offer it.
+    pub fn block_popup(&self, tab: Id, blocked: bool) {
         let shown = Value::Object(vec![
             ("tab".into(), Value::String(format_id(tab).into())),
-            ("hasBlockedPopup".into(), Value::Bool(false)),
+            ("hasBlockedPopup".into(), Value::Bool(blocked)),
         ]);
         self.update_runtime("tabs.runtime", &shown);
     }
@@ -293,6 +302,8 @@ mod tests {
         let origin = "https://a.example:8443";
         assert_eq!(core.permission(origin, "popups"), Some(true));
         assert_eq!(entries(&core).matches(r#""id":"#).count(), 1);
+        assert!(core.may_open_windows(None, "https://a.example:8443/other"));
+        assert!(!core.may_open_windows(None, "https://a.example/"));
         core.open_private(9, stitch_sdk::ProfileHandle::from_raw(0));
         core.allow_popups(1, Some(9), "http://c.example");
         let private = |origin| core.permission_in(Some(9), origin, "popups");
