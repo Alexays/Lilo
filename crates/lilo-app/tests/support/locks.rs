@@ -1,7 +1,7 @@
 //! A folder's password, from its menu and the panel in the sidebar to the store of secrets, and Touch ID.
 use super::{
     Browser, Result, WindowApp,
-    around::{Around, Heard, on, run, text, type_in, wait},
+    around::{Around, Heard, on, run, set, text, type_in, wait},
     loaded,
     menus::{command, context, delete_folder, filled},
 };
@@ -149,8 +149,8 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, around: &Around) -> Res
     let limit = Duration::from_mins(5);
     let soon = Duration::from_millis(300);
     around.idle.set(limit.checked_sub(soon).unwrap());
-    let minutes = r#"{"key":"folderAutoLockMinutes","value":"5"}"#;
-    run(b, "setSetting", minutes)?;
+    let limits = || set(b, "folderAutoLockMinutes", "5");
+    limits();
     app.run_until(soon * 2, || false);
     assert!(!locked(), "it locks before its time");
     around.idle.set(limit);
@@ -159,7 +159,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, around: &Around) -> Res
     to("unlockTabFolder", r#","password":"other""#)?;
     heard.wait("it does not open again", || !locked());
     around.idle.set(limit);
-    run(b, "setSetting", minutes)?;
+    limits();
     heard.wait("a new limit is not looked at", locked);
     around.idle.set(Duration::ZERO);
     to("unlockTabFolder", r#","password":"other""#)?;

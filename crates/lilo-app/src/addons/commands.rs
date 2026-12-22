@@ -68,6 +68,7 @@ impl App {
         self.follow_debuggers();
         for window in self.windows() {
             if Rc::ptr_eq(&window.profile(), profile) {
+                window.close_stopped().unwrap_or_else(Host::alert);
                 window.list_addons();
             } else if window.addons.other.get() == Some(profile.core.profile_id()) {
                 window.list_other(&profile.addons.borrow(), Some(raw));
@@ -312,6 +313,23 @@ impl Host {
         }
         chrome::send(self.id, &super::event("extensionSurfaceChanged", fields));
         Ok(())
+    }
+
+    /// Closes the page of an extension that no longer runs.
+    fn close_stopped(&self) -> Result<()> {
+        let Some(view) = self.extension.view() else {
+            return Ok(());
+        };
+        let raw = self.session(self.private_space())?.raw();
+        let state = view.state()?;
+        let profile = self.profile();
+        let runs = profile.addons.borrow().items.iter().any(|addon| {
+            running(raw, &addon.id).is_some_and(|origin| state.url().contains(&origin))
+        });
+        if runs {
+            return Ok(());
+        }
+        self.dismiss(&self.extension, Self::EXTENSION_CLOSED, Some(self.page()))
     }
 
     /// Closes the page of the extension the engine calls `origin`; false when it shows none.
