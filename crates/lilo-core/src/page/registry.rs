@@ -84,6 +84,18 @@ pub(crate) fn left(tab: Id) {
     });
 }
 
+/// Every tab's page, in the tabs' order of creation.
+pub(crate) fn views() -> Vec<(Id, ViewHandle)> {
+    let mut views: Vec<_> = PAGES.with_borrow(|pages| {
+        pages
+            .iter()
+            .map(|(&id, (_, page))| (id, page.view))
+            .collect()
+    });
+    views.sort_unstable_by_key(|&(id, _)| id);
+    views
+}
+
 /// The pages no window has on screen, with when each left it.
 pub(crate) fn hidden() -> Vec<(i64, Id)> {
     PAGES.with_borrow(|pages| {

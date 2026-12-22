@@ -261,7 +261,8 @@ impl Core {
         self.sync_spaces(tabs);
     }
 
-    pub(super) fn post_space(&self, window: u64, id: Id, transition: Option<&str>) {
+    /// Sends `window` the whole of a space, which is a switch to it when the window shows it.
+    pub fn post_space(&self, window: u64, id: Id, transition: Option<&str>) {
         let mut out = Vec::new();
         self.with_tabs(|tabs| {
             sidebar::state(

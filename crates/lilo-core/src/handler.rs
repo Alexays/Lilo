@@ -16,6 +16,7 @@ mod lifecycle;
 pub mod media;
 pub mod permissions;
 mod private;
+pub mod processes;
 pub mod runtime;
 pub mod search;
 pub mod session;

@@ -6,7 +6,7 @@ use stitch_embed::{
     STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND, STITCH_CHANGED_HISTORY,
     STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
 };
-use stitch_sdk::{OwnedView, ViewConfig, ViewHandle, json};
+use stitch_sdk::{OwnedView, PageState, ViewConfig, ViewHandle, json};
 
 const METADATA: u32 = STITCH_CHANGED_ERROR
     | STITCH_CHANGED_HISTORY
@@ -31,6 +31,9 @@ fn responsiveness(tab: Id, responsive: bool, url: &str) -> Vec<u8> {
     out
 }
 
+/// Sees the page's address, title and load change until a tab adopts it.
+pub type Watch = Box<dyn FnMut(&Core, &PageState) + Send>;
+
 #[derive(Debug)]
 pub struct Hosted {
     view: OwnedView,
@@ -40,6 +43,14 @@ pub struct Hosted {
 
 impl Hosted {
     pub fn new(core: &Arc<Core>, config: &ViewConfig<'_>) -> stitch_sdk::Result<Self> {
+        Self::watched(core, config, None)
+    }
+
+    pub fn watched(
+        core: &Arc<Core>,
+        config: &ViewConfig<'_>,
+        mut watch: Option<Watch>,
+    ) -> stitch_sdk::Result<Self> {
         let core = Arc::downgrade(core);
         let tab = Arc::new(OnceLock::new());
         let target = Arc::clone(&tab);
@@ -48,6 +59,14 @@ impl Hosted {
         let mut controls = None;
         let mut hung = false;
         let view = ViewHandle::create_with(config, move |event| {
+            if event.changed & METADATA != 0
+                && target.get().is_none()
+                && let Some(watch) = &mut watch
+                && let Some(core) = core.upgrade()
+                && let Ok(state) = ViewHandle::from_raw(event.view).state()
+            {
+                watch(&core, &state);
+            }
             if (event.changed & (METADATA | STITCH_CHANGED_ACTIVITY | STITCH_CHANGED_FIND) != 0
                 || !event.events.is_empty())
                 && let Some(&id) = target.get()
@@ -106,7 +125,7 @@ impl Hosted {
     }
 
     /// Makes a page loaded out of sight `tab`'s: what it did before had no tab to go to.
-    pub fn adopt(self, core: &Core, tab: Id) -> std::io::Result<()> {
+    pub fn adopt(self, core: &Arc<Core>, tab: Id) -> std::io::Result<()> {
         super::attach(tab, self);
         if let Some(page) = super::live(tab)
             && let Ok(state) = page.view.state()
@@ -116,6 +135,9 @@ impl Hosted {
                     Navigation::from(&state).write(out, None);
                 }
             });
+            if state.activity() != 0 {
+                core.page_activity(tab, state.activity());
+            }
             core.checkpoint_page(tab, &page, &state, Checkpoint::Initial)?;
         }
         Ok(())

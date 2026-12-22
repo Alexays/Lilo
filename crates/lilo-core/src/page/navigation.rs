@@ -63,6 +63,9 @@ impl From<&PageState> for Navigation {
 
 impl Navigation {
     pub(super) fn write(&self, out: &mut Vec<u8>, previous: Option<&Self>) {
+        if previous.is_none() {
+            out.extend_from_slice(br#","isOnStitch":true"#);
+        }
         if previous.is_none_or(|old| old.loading != self.loading) {
             let _ = write!(out, r#","isLoading":{}"#, self.loading);
         }

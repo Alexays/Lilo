@@ -1842,6 +1842,25 @@ mod tests {
     }
 
     #[test]
+    fn a_state_names_the_profile_only_for_the_space_the_window_shows() {
+        let (core, dir) = sidebar_core("neighbour");
+        core.edit_tabs(|tabs, _| {
+            tabs.show(7, parse_id(SPACE));
+            Ok(())
+        })
+        .unwrap();
+        take_posted();
+        for (space, shown) in [(SPACE, true), (OTHER, false)] {
+            core.post_space(7, parse_id(space).unwrap(), None);
+            let state = take_posted().pop().unwrap().1;
+            assert!(state.contains(&format!(r#""changedSpaceId":"{space}""#)));
+            assert_eq!(state.contains("profileId"), shown, "{state}");
+        }
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_full_state_holds_the_sidebar_and_the_icons_the_window_lacks() {
         let (core, dir) = sidebar_core("state");
         let icon = r#"{"url":"https://site1.example.com/","dataURL":"data:image/png;base64,QQ"}"#;
