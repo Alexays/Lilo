@@ -70,6 +70,37 @@ pub(super) fn say(english: &str) -> String {
     })
 }
 
+/// The texts `keys` and the language, as an object for a page: those that count give their plural forms.
+pub(super) fn catalog(keys: &[&str]) -> String {
+    WORDS.with_borrow(|(language, words)| {
+        let mut out = br#"{"language":"#.to_vec();
+        json::string(&mut out, if language.is_empty() { "en" } else { language });
+        for key in keys {
+            out.push(b',');
+            json::string(&mut out, key);
+            out.push(b':');
+            if let Some(text) = words.get(*key) {
+                json::string(&mut out, text);
+                continue;
+            }
+            out.push(b'{');
+            for form in ["one", "few", "many", "other"] {
+                if let Some(text) = words.get(&format!("{key}#{form}")) {
+                    if out.last() != Some(&b'{') {
+                        out.push(b',');
+                    }
+                    json::string(&mut out, form);
+                    out.push(b':');
+                    json::string(&mut out, text);
+                }
+            }
+            out.push(b'}');
+        }
+        out.push(b'}');
+        String::from_utf8(out).unwrap_or_default()
+    })
+}
+
 /// The plural form of `n`, as CLDR names it.
 fn plural(language: &str, n: usize) -> &'static str {
     let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));

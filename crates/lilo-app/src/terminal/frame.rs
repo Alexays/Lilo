@@ -1,0 +1,403 @@
+//! What a terminal's page asks for and sends. A request for a frame waits for something to draw and gets the rows that
+//! changed since the last one; the page asks again once it has drawn, so a flood costs one drawing per frame.
+use super::session::{News, Session, State};
+use lilo_terminal::{ALT, Extent, Key, Mouse, Palette};
+use std::{
+    fmt::Write as _,
+    sync::{Arc, PoisonError},
+    thread,
+    time::{Duration, Instant},
+};
+use stitch_sdk::{
+    json::{self, Value},
+    pty::PtySize,
+};
+
+/// A program that holds the screen while it draws gets no longer than this.
+const HELD: Duration = Duration::from_millis(150);
+/// What a program that prints a full read at a time gets to end its drawing.
+const SETTLE: Duration = Duration::from_millis(3);
+/// Rows given at once to a page that scrolls through the history.
+const ROWS: u64 = 1000;
+/// Rows searched before the output gets its turn.
+const SEARCHED: usize = 2000;
+const HITS: usize = 10_000;
+
+/// What the page holds.
+#[derive(Debug, Default)]
+pub struct Sent {
+    extent: Extent,
+    /// The rows of the screen.
+    rows: Vec<(String, bool)>,
+    palette: Option<Palette>,
+    /// The number of the last command marked.
+    command: u64,
+    pub style: bool,
+}
+
+/// Where a search stands.
+#[derive(Clone, Debug, Default)]
+pub struct Search {
+    query: String,
+    case: bool,
+    /// The line and the character of the match shown.
+    at: Option<(u64, usize)>,
+}
+
+fn quoted(text: &str) -> String {
+    let mut out = Vec::new();
+    json::string(&mut out, text);
+    String::from_utf8(out).unwrap_or_default()
+}
+
+fn integer(ask: &Value<'_>, key: &str) -> i64 {
+    ask.get(key).and_then(Value::as_i64).unwrap_or_default()
+}
+
+/// Appends `[number,"markup",wrapped]`.
+fn row(out: &mut String, number: u64, html: &str, wrapped: bool) {
+    if !out.ends_with('[') {
+        out.push(',');
+    }
+    let _ = write!(out, "[{number},{},{}]", quoted(html), u8::from(wrapped));
+}
+
+impl super::session::Screen {
+    /// The colors and the font as a style sheet.
+    pub fn style(&self, palette: &Palette) -> String {
+        let css = super::theme::css;
+        let mut out = String::from(":root{");
+        let colors = &self.look.colors;
+        let _ = write!(
+            out,
+            "--bg:{};--fg:{};--cursor:{};--selection:{};--size:{}px;color-scheme:{};",
+            css(palette.background),
+            css(palette.foreground),
+            css(palette.cursor.unwrap_or(colors.cursor)),
+            css(colors.selection),
+            self.look.size,
+            if self.look.dark { "dark" } else { "light" },
+        );
+        // A family's name can hold no end of a string, of a rule or of the element.
+        let family = self.look.font.replace(['"', '\\', '<', '\n'], "");
+        if !family.is_empty() {
+            let _ = write!(out, "--family:\"{family}\";");
+        }
+        for (at, &color) in palette.colors.iter().enumerate() {
+            let _ = write!(out, "--c{at}:{};", css(color));
+        }
+        out.push('}');
+        out
+    }
+
+    fn frame(&mut self, seq: u64, fresh: bool) -> String {
+        if fresh {
+            self.sent = Sent::default();
+        }
+        let extent = self.terminal.extent();
+        let top = extent.first + extent.history as u64;
+        let end = top + extent.rows as u64;
+        let last = self.sent.extent;
+        let last_top = last.first + last.history as u64;
+        let moved = extent.epoch != last.epoch || self.sent.rows.is_empty();
+        // The rows that left the screen since are part of its last drawing. After a flood the page asks for the few it
+        // still shows.
+        let from = if moved { top } else { last_top.min(top) };
+        let from = from.max(top.saturating_sub(extent.rows as u64));
+        let from = from.max(extent.first);
+        let mut lines = String::from("[");
+        let mut rows = Vec::with_capacity(extent.rows);
+        for number in from..end {
+            let y = usize::try_from(number - extent.first).unwrap_or(usize::MAX);
+            let line = self.terminal.line(y).unwrap_or_default();
+            let known = number.checked_sub(last_top).filter(|_| !moved);
+            let known = known.and_then(|at| self.sent.rows.get(usize::try_from(at).ok()?));
+            if known.is_none_or(|(html, wrapped)| *html != line.html || *wrapped != line.wrapped) {
+                row(&mut lines, number, &line.html, line.wrapped);
+            }
+            if number >= top {
+                rows.push((line.html, line.wrapped));
+            }
+        }
+        let (cursor, palette) = self.terminal.look();
+        let modes = u8::from(self.terminal.alternate())
+            | u8::from(self.terminal.tracks_mouse()) << 1
+            | u8::from(self.terminal.hears_releases()) << 2;
+        let mut out = format!(
+            r#"{{"seq":{seq},"epoch":{},"first":{},"history":{},"rows":{},"from":{from},"cursor":[{},{},{},{},{}],"modes":{modes},"lines":{lines}]"#,
+            extent.epoch,
+            extent.first,
+            extent.history,
+            extent.rows,
+            cursor.x,
+            cursor.y,
+            u8::from(cursor.visible && self.status.state != State::Exited),
+            u8::from(cursor.blinking),
+            cursor.shape,
+        );
+        if !self.sent.style || self.sent.palette != Some(palette) {
+            let style = quoted(&self.style(&palette));
+            let _ = write!(
+                out,
+                r#","style":{style},"option":{}"#,
+                quoted(&self.look.option)
+            );
+            self.sent.style = true;
+            self.sent.palette = Some(palette);
+        }
+        if moved {
+            self.sent.command = 0;
+        }
+        let commands = self.terminal.commands(&extent, self.sent.command);
+        if let Some(last) = commands.last() {
+            self.sent.command = last.id;
+            out.push_str(r#","marks":["#);
+            for (at, mark) in commands.iter().enumerate() {
+                let comma = if at > 0 { "," } else { "" };
+                let (prompt, output) = (mark.prompt, mark.output);
+                let _ = write!(
+                    out,
+                    "{comma}[{prompt},{output},{},{}]",
+                    mark.last, mark.exit
+                );
+            }
+            out.push(']');
+        }
+        if !self.asks.is_empty() {
+            let _ = write!(out, r#","asks":[{}]"#, self.asks.join(","));
+            self.asks.clear();
+        }
+        out.push('}');
+        (self.sent.extent, self.sent.rows) = (extent, rows);
+        out
+    }
+}
+
+impl Session {
+    /// The next frame, once there is one to draw. None when a later request took its place.
+    pub fn frame(&self, ask: &Value<'_>) -> Option<String> {
+        let mut news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
+        news.asked += 1;
+        let mine = news.asked;
+        drop(news);
+        self.stirred.notify_all();
+        let side = |key| u16::try_from(integer(ask, key)).unwrap_or(u16::MAX);
+        if integer(ask, "cols") > 0 && integer(ask, "rows") > 0 {
+            self.resize(PtySize {
+                cols: side("cols").min(1000),
+                rows: side("rows").min(1000),
+                width: side("width"),
+                height: side("height"),
+            });
+        }
+        let dark = ask.get("dark").is_some_and(Value::truthy);
+        if self.screen().look.dark != dark {
+            self.restyle(Some(dark));
+        }
+        // Less than 0 for a page that has nothing yet.
+        let seen = u64::try_from(integer(ask, "seen")).ok();
+        let idle = |news: &mut News| news.asked == mine && Some(news.seq) == seen;
+        let full = self
+            .stirred
+            .wait_while(
+                self.news.lock().unwrap_or_else(PoisonError::into_inner),
+                idle,
+            )
+            .unwrap_or_else(PoisonError::into_inner)
+            .full;
+        if full {
+            thread::sleep(SETTLE);
+        }
+        let held = Instant::now() + HELD;
+        loop {
+            let mut screen = self.screen();
+            let news = self.news.lock().unwrap_or_else(PoisonError::into_inner);
+            if news.asked != mine {
+                return None;
+            }
+            let left = held.saturating_duration_since(Instant::now());
+            if left.is_zero() || !screen.terminal.mode(2026) {
+                let seq = news.seq;
+                drop(news);
+                return Some(screen.frame(seq, seen.is_none()));
+            }
+            drop(screen);
+            let seq = news.seq;
+            let same = |news: &mut News| news.asked == mine && news.seq == seq;
+            let _ = self.stirred.wait_timeout_while(news, left, same);
+        }
+    }
+
+    /// Rows of the history, which no longer change.
+    pub fn rows(&self, ask: &Value<'_>) -> String {
+        let mut screen = self.screen();
+        let extent = screen.terminal.extent();
+        let number = |key| u64::try_from(integer(ask, key)).unwrap_or_default();
+        let from = number("from").max(extent.first);
+        let end = extent.first + (extent.history + extent.rows) as u64;
+        let mut out = format!(r#"{{"epoch":{},"lines":["#, extent.epoch);
+        for number in from..number("to").min(end).min(from.saturating_add(ROWS)) {
+            let y = usize::try_from(number - extent.first).unwrap_or(usize::MAX);
+            if let Some(line) = screen.terminal.line(y) {
+                row(&mut out, number, &line.html, line.wrapped);
+            }
+        }
+        drop(screen);
+        out.push_str("]}");
+        out
+    }
+
+    /// The text of the screen and its history, rows cut by the edge joined.
+    pub fn text(&self) -> String {
+        let mut screen = self.screen();
+        let extent = screen.terminal.extent();
+        let mut out = String::new();
+        for y in 0..extent.history + extent.rows {
+            let line = screen.terminal.line(y).unwrap_or_default();
+            out.push_str(&line.text);
+            if !line.wrapped {
+                out.push('\n');
+            }
+        }
+        drop(screen);
+        out.truncate(out.trim_end().len());
+        out
+    }
+
+    /// The rows of the screen.
+    pub fn lines(&self) -> Vec<String> {
+        let mut screen = self.screen();
+        let extent = screen.terminal.extent();
+        let rows = extent.history..extent.history + extent.rows;
+        let rows = rows.filter_map(|y| Some(screen.terminal.line(y)?.text));
+        let rows = rows.collect();
+        drop(screen);
+        rows
+    }
+
+    /// Sends what the page heard, in order: `["k",code,text,plain,mods,option,repeat,up]`, option being the side of the
+    /// Option key held, `["m",action,button,mods,x,y]`, `["t",text]`, `["p",paste]` or `["f",focused]`.
+    pub fn input(self: &Arc<Self>, events: &Value<'_>) {
+        let mut out = Vec::new();
+        for event in events.as_array().unwrap_or_default() {
+            let Some(event) = event.as_array() else {
+                continue;
+            };
+            let at = |index: usize| event.get(index).unwrap_or(&Value::Null);
+            let text = |index| at(index).as_str().unwrap_or_default();
+            let number = |index| at(index).as_i64().unwrap_or_default();
+            let mut screen = self.screen();
+            match text(0) {
+                "k" => {
+                    let mods = u16::try_from(number(4)).unwrap_or_default();
+                    let side = if number(5) == 2 { "right" } else { "left" };
+                    let option = &screen.look.option;
+                    let meta = mods & ALT != 0 && (option == "both" || option == side);
+                    out.extend(screen.terminal.key(&Key {
+                        code: text(1),
+                        text: text(2),
+                        plain: text(3).chars().next(),
+                        mods,
+                        repeated: at(6).truthy(),
+                        released: at(7).truthy(),
+                        option_is_meta: meta,
+                    }));
+                }
+                "m" => {
+                    let small = |index| u16::try_from(number(index)).unwrap_or_default();
+                    out.extend(screen.terminal.mouse(&Mouse {
+                        action: i32::from(small(1)),
+                        button: Some(i32::from(small(2))).filter(|&button| button > 0),
+                        mods: small(3),
+                        x: small(4),
+                        y: small(5),
+                    }));
+                }
+                "t" => out.extend_from_slice(text(1).as_bytes()),
+                "p" => {
+                    let pasted = text(1);
+                    if screen.terminal.risky_paste(pasted) {
+                        super::confirm_paste(self, pasted.to_owned());
+                    } else {
+                        out.extend(screen.terminal.paste(pasted));
+                    }
+                }
+                "f" => {
+                    screen.focused = at(1).truthy();
+                    out.extend(screen.terminal.focus(at(1).truthy()));
+                }
+                _ => {}
+            }
+        }
+        self.write(out);
+    }
+
+    /// Finds `query`, or the last one again, and has the page show the match after the last one, or before it. Gives the
+    /// number of matches and which one this is, from 0.
+    pub fn find(&self, query: Option<(&str, bool)>, backward: bool) -> (String, usize, usize) {
+        let mut search = self.search.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((query, case)) = query {
+            *search = Search {
+                query: query.to_owned(),
+                case,
+                at: None,
+            };
+        }
+        let fold = |c: char| {
+            let lower = c.to_lowercase().next().unwrap_or(c);
+            if search.case { c } else { lower }
+        };
+        let wanted: Vec<char> = search.query.chars().map(fold).collect();
+        let mut hits: Vec<(u64, usize)> = Vec::new();
+        let mut next = 0;
+        while !wanted.is_empty() && hits.len() < HITS {
+            let mut screen = self.screen();
+            let extent = screen.terminal.extent();
+            let end = extent.first + (extent.history + extent.rows) as u64;
+            next = extent.first.max(next);
+            if next >= end {
+                break;
+            }
+            let from = usize::try_from(next - extent.first).unwrap_or(usize::MAX);
+            let texts = (from..from.saturating_add(SEARCHED))
+                .map_while(|y| Some(screen.terminal.line(y)?.text))
+                .collect::<Vec<_>>();
+            drop(screen);
+            for text in texts {
+                let line: Vec<char> = text.chars().map(fold).collect();
+                let mut at = 0;
+                while at + wanted.len() <= line.len() {
+                    if line[at..].starts_with(&wanted) {
+                        hits.push((next, at));
+                        at += wanted.len();
+                    } else {
+                        at += 1;
+                    }
+                }
+                next += 1;
+            }
+        }
+        // The newest output is what one looks for first.
+        let index = match search.at {
+            None => hits.len().saturating_sub(1),
+            Some(last) if backward => {
+                let before = hits.partition_point(|&hit| hit < last);
+                before
+                    .checked_sub(1)
+                    .unwrap_or_else(|| hits.len().saturating_sub(1))
+            }
+            Some(last) => {
+                let after = hits.partition_point(|&hit| hit <= last);
+                if after < hits.len() { after } else { 0 }
+            }
+        };
+        search.at = hits.get(index).copied();
+        let found = (search.query.clone(), hits.len(), index);
+        let shown = search.at;
+        drop(search);
+        if let Some((line, column)) = shown {
+            self.ask(format!(r#"{{"find":[{line},{column},{}]}}"#, wanted.len()));
+        }
+        found
+    }
+}

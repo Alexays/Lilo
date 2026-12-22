@@ -32,21 +32,21 @@ const LOGGED: usize = 200;
 /// Where the Swift app keeps what it adds to a copy, which this engine cannot run.
 const PREPARED: &str = "_lilo";
 
-fn string(text: &str) -> Value<'static> {
+pub(super) fn string(text: &str) -> Value<'static> {
     Value::String(text.to_owned().into())
 }
 
-fn list(texts: &[String]) -> Value<'static> {
+pub(super) fn list(texts: &[String]) -> Value<'static> {
     Value::Array(texts.iter().map(|text| string(text)).collect())
 }
 
-fn object(fields: Vec<(&'static str, Value<'static>)>) -> Value<'static> {
+pub(super) fn object(fields: Vec<(&'static str, Value<'static>)>) -> Value<'static> {
     let fields = fields.into_iter().map(|(key, value)| (key.into(), value));
     Value::Object(fields.collect())
 }
 
 /// An event for the interface.
-fn event(name: &str, mut fields: Vec<(&'static str, Value<'static>)>) -> Vec<u8> {
+pub(super) fn event(name: &str, mut fields: Vec<(&'static str, Value<'static>)>) -> Vec<u8> {
     fields.insert(0, ("event", string(name)));
     object(fields).to_string().into_bytes()
 }

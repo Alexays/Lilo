@@ -95,7 +95,10 @@ impl Host {
         let blank = self.active().filter(|&id| {
             self.core().with_tabs(|tabs| {
                 let tab = tabs.node(id).and_then(|node| node.tab());
-                tab.is_some_and(|tab| tab.get(Field::Url).is_none_or(str::is_empty))
+                tab.is_some_and(|tab| {
+                    let empty = tab.get(Field::Url).is_none_or(str::is_empty);
+                    empty && tab.get(Field::Kind).is_none()
+                })
             })
         });
         let (profile, mut state) = self.view_context(self.private_space())?;

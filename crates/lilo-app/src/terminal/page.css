@@ -1,0 +1,52 @@
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+#scroller { position: absolute; inset: 0; overflow: hidden auto; outline: none; cursor: text; }
+.mouse #scroller { cursor: default; }
+#content, #cell {
+	font: var(--size) / normal var(--family, ui-monospace), ui-monospace, Menlo, monospace;
+	font-variant-ligatures: none;
+	white-space: pre;
+	-webkit-font-smoothing: antialiased;
+}
+#content { position: relative; overflow: hidden; contain: strict; }
+#cell { position: absolute; visibility: hidden; }
+#rows, #bars { position: absolute; inset: 8px 0 auto; }
+.row { position: absolute; inset: 0 8px auto; height: var(--h); line-height: var(--h); }
+::selection { background: var(--selection); }
+
+.b { font-weight: bold; }
+.i { font-style: italic; }
+.f { opacity: 0.55; }
+.h { visibility: hidden; }
+.s { text-decoration: line-through; }
+.o { text-decoration: overline; }
+.s.o { text-decoration: line-through overline; }
+.u1 { text-decoration: underline; }
+.u2 { text-decoration: underline double; }
+.u3 { text-decoration: underline wavy; }
+.u4 { text-decoration: underline dotted; }
+.u5 { text-decoration: underline dashed; }
+.r { color: var(--bg); background: var(--fg); }
+.g, .r { display: inline-block; height: var(--h); vertical-align: top; }
+b, u { display: inline-block; width: var(--w); height: var(--h); vertical-align: top; font-weight: inherit; text-decoration: inherit; }
+b { width: calc(2 * var(--w)); }
+a { text-decoration: underline dotted; text-underline-offset: 2px; }
+.links a { cursor: pointer; text-decoration: underline; }
+
+#cursor { position: absolute; left: 8px; width: var(--w); height: var(--h); background: var(--cursor); opacity: 0.5; pointer-events: none; }
+#cursor.bar { width: 2px; opacity: 1; }
+#cursor.under { height: 2px; margin-top: calc(var(--h) - 2px); opacity: 1; }
+#cursor.hollow { width: calc(var(--w) - 2px); height: calc(var(--h) - 2px); margin-top: 0; background: none; border: 1px solid var(--cursor); opacity: 1; }
+/* Ends by itself: a cursor left alone costs nothing. */
+#cursor.blink:not(.hollow) { animation: blink 1.2s steps(1) 10; }
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes blink-again { 50% { opacity: 0; } }
+
+#keys { position: absolute; left: 8px; width: 1px; height: var(--h); padding: 0; border: 0; outline: none; resize: none; overflow: hidden; opacity: 0; font: inherit; line-height: var(--h); white-space: pre; caret-color: transparent; }
+#keys.composing { width: 50%; opacity: 1; color: var(--fg); background: var(--bg); text-decoration: underline; caret-color: var(--cursor); }
+
+.bar { position: absolute; left: 0; width: 8px; padding: 0; border: 0; background: none; cursor: pointer; }
+.bar::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 2px; border-radius: 1px; background: var(--fg); opacity: 0.15; }
+.bar.failed::after { background: var(--c1); opacity: 0.8; }
+.bar:hover::after { opacity: 1; }
+@media (prefers-contrast: more) { .f { opacity: 0.8; } .bar::after { opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { #cursor.blink:not(.hollow) { animation: none; } }

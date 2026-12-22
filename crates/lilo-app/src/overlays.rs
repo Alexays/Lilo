@@ -19,6 +19,7 @@ impl Host {
     }
 
     pub(super) fn close_tabs(&self, ids: impl IntoIterator<Item = Id>) -> Result<()> {
+        let ids = self.app.may_close(ids.into_iter().collect())?;
         self.release_tabs(self.core().close_tabs(self.id, ids)?)
     }
 
