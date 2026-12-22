@@ -1,6 +1,6 @@
 use super::{Download, Lists, now};
 use crate::{chrome, handler::Core};
-use lilo_store::tabs::Id;
+use lilo_store::{downloads::Downloads, tabs::Id};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -252,6 +252,16 @@ impl Core {
             }
             false
         });
+    }
+
+    /// How many downloads quitting would stop.
+    pub fn running_downloads(&self) -> usize {
+        let lists = self.lists();
+        let all = lists.private.values().chain([&lists.profile]);
+        let rows = all.flat_map(Downloads::newest);
+        let running = rows.filter(|row| row.state == "inProgress").count();
+        drop(lists);
+        running
     }
 
     /// Runs before the Stitch profile goes, which leaves the unfinished files behind. With `keep`, those the server

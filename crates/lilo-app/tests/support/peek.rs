@@ -41,3 +41,33 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// A page that is one link, clicked with Shift down, as the pointer would through a DevTools session.
+pub fn shift_click(b: &Browser, app: &WindowApp) -> Result<()> {
+    let url = super::fixture::serve(
+        b"<title>Rose</title><a style='position:fixed;inset:0' href='/to'></a>",
+    )?;
+    let address = json::parse(&format!(r#"{{"url":"{url}"}}"#))?.into_owned();
+    b.command("createTab", &address)?;
+    super::loaded(b, app, "/", "Rose");
+    let (tab, page) = (b.active(), b.view().unwrap());
+    let session = page.open_inspector(|_| {})?;
+    let click = |modifiers: u8| -> Result<()> {
+        for (id, kind) in [(1, "mousePressed"), (2, "mouseReleased")] {
+            session.send(&format!(
+                r#"{{"id":{id},"method":"Input.dispatchMouseEvent","params":{{"type":"{kind}","x":50,"y":50,"button":"left","clickCount":1,"modifiers":{modifiers}}}}}"#
+            ))?;
+        }
+        Ok(())
+    };
+    click(8)?;
+    let peeks = || {
+        let state = b.peek().and_then(|view| view.state().ok());
+        state.is_some_and(|state| !state.loading() && state.url().ends_with("/to"))
+    };
+    assert!(app.run_until(WAIT, peeks), "no Peek of the link");
+    assert_eq!((b.active(), b.view()), (tab, Some(page)));
+    assert!(page.state()?.url().ends_with('/'), "the page left");
+    b.command("closePeek", &Value::Null)?;
+    b.command("closeTab", &Value::Null)
+}

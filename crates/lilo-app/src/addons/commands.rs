@@ -239,7 +239,7 @@ impl Host {
 
     /// Shows a page of an extension over the window or beside its page.
     pub(super) fn show_extension(&self, id: &str, url: &str, kind: ViewKind) -> Result<()> {
-        self.extension.open(self, url, kind)?;
+        self.extension.open(self, url, kind, 0)?;
         self.focus(&self.extension)?;
         let mut fields = vec![("id", string(id))];
         if kind == ViewKind::SidePanel {

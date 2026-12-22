@@ -94,7 +94,7 @@ impl App {
             if left.is_zero() {
                 (awake.held, awake.spent) = (None, true);
                 let why = say("Commands kept the Mac awake for the maximum duration.");
-                let _ = Notifications::post("awake", &say("Sleep is back on"), &why, true);
+                let _ = Notifications::post("awake", &say("Sleep is back on"), &why, true, &[]);
             } else if left < Duration::MAX {
                 next = next.into_iter().chain([left]).min();
             }

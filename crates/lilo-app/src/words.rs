@@ -164,3 +164,62 @@ fn the_language_follows_the_setting_then_the_system() {
         assert!(json::parse(text).unwrap().get("native").is_some(), "{name}");
     }
 }
+
+/// The texts written in the sources, those of the menus included; one put together or chosen elsewhere is not seen.
+#[test]
+fn every_text_has_its_words_in_every_catalog() {
+    fn texts(dir: &std::path::Path, out: &mut std::collections::BTreeSet<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                texts(&path, out);
+                continue;
+            }
+            if path.ends_with("tests.rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(path).unwrap();
+            let source = source.split("\n#[test]").next().unwrap();
+            // A call or an entry, and how many texts come before the one shown.
+            for (before, at) in [
+                ("say(", 0),
+                ("say_count(", 0),
+                ("Failure::new(", 0),
+                ("Item(", 1),
+                ("Keys(", 1),
+                ("Digits(", 1),
+                ("Menu(", 0),
+                ("Filled(", 0),
+            ] {
+                for call in source.split(before).skip(1) {
+                    if let Some(call) = call.trim_start().strip_prefix('"') {
+                        let text = call.replace("\\\"", "\u{1}");
+                        let text = text.split('"').nth(at * 2).unwrap();
+                        let text = text.replace('\u{1}', "\"").replace("\\n", "\n");
+                        let text = text.replace("\\u{2019}", "\u{2019}");
+                        out.insert(text.replace("\\u{2026}", "\u{2026}"));
+                    }
+                }
+            }
+        }
+    }
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut written = std::collections::BTreeSet::new();
+    for name in ["src", "../lilo-core/src"] {
+        texts(&crates.join(name), &mut written);
+    }
+    for known in ["Quit Lilo?", "New Tab", "%@ and %d more", "History"] {
+        assert!(written.contains(known), "{known} is not found");
+    }
+    assert_eq!(CATALOGS.len(), 15);
+    for (name, text) in CATALOGS {
+        let catalog = json::parse(text).unwrap();
+        let native = catalog.get("native").unwrap();
+        // "%@" alone holds what a program said.
+        let missing: Vec<_> = written
+            .iter()
+            .filter(|text| *text != "%@" && native.get(text).is_none())
+            .collect();
+        assert!(missing.is_empty(), "{name}: {missing:?}");
+    }
+}

@@ -10,8 +10,8 @@ use stitch_embed::{
     STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_BLOCKED, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND,
     STITCH_CHANGED_HISTORY, STITCH_CHANGED_HOVERED_LINK, STITCH_CHANGED_LOADING,
     STITCH_CHANGED_TITLE, STITCH_CHANGED_URL, STITCH_DISPOSITION_BACKGROUND_TAB,
-    STITCH_DISPOSITION_POPUP, STITCH_DISPOSITION_SAVE_TO_DISK, STITCH_EVENT_CLOSE,
-    STITCH_EVENT_NEW_VIEW, STITCH_EVENT_PAGE_ASK, STITCH_PAGE_ASK_CLOSE,
+    STITCH_DISPOSITION_NEW_WINDOW, STITCH_DISPOSITION_POPUP, STITCH_DISPOSITION_SAVE_TO_DISK,
+    STITCH_EVENT_CLOSE, STITCH_EVENT_NEW_VIEW, STITCH_EVENT_PAGE_ASK, STITCH_PAGE_ASK_CLOSE,
 };
 use stitch_sdk::{HostEvent, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json};
 
@@ -58,6 +58,8 @@ pub struct Owner {
 pub enum Place {
     Front,
     Behind,
+    /// Over the page that asks, for a Shift-click.
+    Peek,
     /// A window of its own, which `window.open` asks for with a size.
     Popup,
     /// A file, for its address.
@@ -102,6 +104,7 @@ fn asked(view: ViewHandle, tab: Option<Id>, event: HostEvent) -> Option<Asked> {
         tab,
         place: match event.disposition {
             STITCH_DISPOSITION_BACKGROUND_TAB => Place::Behind,
+            STITCH_DISPOSITION_NEW_WINDOW => Place::Peek,
             STITCH_DISPOSITION_POPUP => Place::Popup,
             STITCH_DISPOSITION_SAVE_TO_DISK => Place::Disk,
             _ => Place::Front,

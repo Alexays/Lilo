@@ -162,7 +162,7 @@ impl App {
                 "Lilo-perf-{}.json",
                 stamp(Duration::from_secs_f64(recording.started / 1000.0).as_secs())
             ));
-            let written = std::fs::write(&path, trace(&recording, super::onboarding::version()));
+            let written = std::fs::write(&path, trace(&recording, crate::onboarding::version()));
             written.is_ok() && Shell::reveal(&path).is_ok()
         });
         let message = if saved {

@@ -235,17 +235,22 @@ fn a_program_that_reads_a_password_is_known_until_it_has_it() {
 }
 
 #[test]
-fn the_question_before_quitting_names_three_commands() {
+fn the_question_before_quitting_names_three_commands_and_counts_downloads() {
     let commands = ["make", "", "vim", "ssh host", "less"].map(String::from);
-    let one = quitting(&commands[..1]);
+    assert_eq!(quitting(&[], 0), None);
+    let one = quitting(&commands[..1], 0).unwrap();
     assert!(one.contains('1') && one.contains("make"), "{one}");
-    let all = quitting(&commands);
+    let all = quitting(&commands, 0).unwrap();
     assert!(
         all.contains('5') && all.contains("make, vim, ssh host"),
         "{all}"
     );
     assert!(!all.contains("less") && !all.contains("%@"), "{all}");
-    assert!(!quitting(&commands[1..2]).contains("()"));
+    assert!(!quitting(&commands[1..2], 0).unwrap().contains("()"));
+    let both = quitting(&commands[..1], 3).unwrap();
+    let lines: Vec<_> = both.lines().collect();
+    assert_eq!((lines.len(), lines[0]), (2, &*one), "{both}");
+    assert!(lines[1].starts_with('3'), "{both}");
 }
 
 #[test]
