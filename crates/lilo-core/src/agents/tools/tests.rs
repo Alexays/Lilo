@@ -284,3 +284,42 @@ fn an_address_is_read_as_agents_write_it() {
     assert!(matches("/done", "https://example.com/done?x"));
     assert!(!matches("https://*.org", "https://example.com/"));
 }
+
+#[test]
+fn a_recording_is_saved_as_a_gif() {
+    let (_, page) = fake("https://example.com/", |method, params| {
+        if method == "Page.captureScreenshot" {
+            object! { "data" => "cGl4ZWw=" }
+        } else if script(params).contains("data:image/png;base64,cGl4ZWw=") {
+            let pixels = Json::String("/wAA/wAA//8=".into());
+            valued(Json::Array(vec![Json::Int(2), Json::Int(1), pixels]))
+        } else {
+            valued(vec![2, 1, 1])
+        }
+    });
+    let folder = Scratch::new();
+    let app = app(page, &folder);
+    let session = Session::for_test();
+    let recordings = Recordings::default();
+    let run = |action: &str| {
+        let arguments = object! { "action" => action, "tabId" => 1, "filename" => "../demo.gif" };
+        let call = Call::for_test(&session, "gif_creator", arguments);
+        let work = Work {
+            call: &call,
+            page: &app.page,
+            desk: &app,
+            personal: true,
+        };
+        recordings.frame(&work);
+        recordings.run(&work, &folder.0)
+    };
+    assert!(run("export").is_err());
+    run("start_recording").unwrap();
+    run("stop_recording").unwrap();
+    let Content::Text(said) = &run("export").unwrap()[0] else {
+        panic!("an export answers with text");
+    };
+    assert!(said.starts_with("Saved 2 frames to "), "{said}");
+    let gif = fs::read(folder.0.join("demo.gif")).unwrap();
+    assert!(gif.starts_with(b"GIF89a\x02\0\x01\0"));
+}

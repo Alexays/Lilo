@@ -5,7 +5,7 @@ use super::{
     agents::Agents,
     chrome,
     controls::Controls,
-    conversations::Conversations,
+    conversations::{self, Conversations},
     diagnostics::Diagnostics,
     filters, folder,
     imports::Imports,
@@ -17,6 +17,7 @@ use super::{
     profiles::{Key, Profile, Profiles},
     share,
     shortcuts::Shortcuts,
+    status::Status,
     surfaces, tabs,
     terminal::{self, Terminals},
     tools,
@@ -71,6 +72,7 @@ pub(super) struct App {
     pub hot_key: RefCell<Option<HotKey>>,
     /// The file of the icon shown, empty for the package's own.
     pub icon: RefCell<String>,
+    pub status: Status,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -137,6 +139,7 @@ impl App {
             usage: Usage::default(),
             hot_key: RefCell::default(),
             icon: RefCell::default(),
+            status: Status::default(),
         });
         addons::listen(&app);
         tools::listen();
@@ -223,6 +226,13 @@ impl App {
                 }
             });
             opened.unwrap_or_else(Host::alert);
+        });
+        let weak = Rc::downgrade(self);
+        runtime.on_reopen(move |_| {
+            if let Some(app) = weak.upgrade().filter(|app| app.in_background()) {
+                app.show_lilo();
+            }
+            true
         });
         let weak = Rc::downgrade(self);
         runtime.on_should_terminate(move || {
@@ -329,12 +339,13 @@ impl App {
             height: height as u32,
             scale: window.backing_scale() as f32,
         };
-        let page = self.context.load_script_file(
+        let page = self.context.load_script_file_with(
             &self.package.resource("build/chrome-ui"),
             "index.html",
             &["lilo", "core"],
             &[("boot.js", boot)],
             size,
+            conversations::local_image,
         )?;
         let child = window.mount_ui_page(&page.ui_handle(), Rect::new(0., 0., width, height))?;
         Ok((page, child))
@@ -436,7 +447,7 @@ impl App {
         result.and(ended)
     }
 
-    /// Closing the last window quits, which keeps it for the next launch.
+    /// Closing the last window quits, which keeps it for the next launch, unless Lilo stays for agents.
     fn close(self: &Rc<Self>, id: u64) -> Result<()> {
         if self.closed.get() {
             return Ok(());
@@ -446,7 +457,12 @@ impl App {
             return Ok(());
         };
         if windows.len() == 1 {
+            let last = Rc::clone(&windows[at]);
             drop(windows);
+            if self.stays_for_agents() {
+                self.enter_background(&last);
+                return Ok(());
+            }
             if self.may_quit()
                 && let Some(runtime) = self.runtime.upgrade()
             {
@@ -482,6 +498,7 @@ impl App {
         self.quit_updates();
         drop(self.littles.take());
         drop(self.hot_key.take());
+        self.end_status();
         self.devtools.take();
         let windows = self.windows.take();
         for window in &windows {
@@ -555,6 +572,7 @@ impl Host {
                 self.app.terminals.away.set(!focused);
                 if focused {
                     self.app.bring_forward(self);
+                    self.app.leave_background();
                     self.recheck_imports();
                     self.recheck_updates();
                     self.read_wallpaper().unwrap_or_else(Self::alert);

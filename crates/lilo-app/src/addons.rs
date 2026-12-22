@@ -8,6 +8,7 @@ mod omnibox;
 mod placement;
 #[cfg(test)]
 mod tests;
+mod updates;
 use super::{Browser, Host, Id, Result, profiles::Profile, profiles::Profiles};
 use crate::words::say;
 pub(super) use calls::{app, listen, receive, with_window};
@@ -83,11 +84,17 @@ struct Addon {
     error: String,
     /// The user's action its load ends.
     pending: Option<&'static str>,
+    /// A newer version the store has, listed for the user to ask for it.
+    available: String,
+    /// The user asked for the newer version, which is on its way.
+    updating: bool,
     shown: Vec<Shown>,
     /// The sites it asks for, by profile and tab.
     requests: Vec<(u64, i32, String)>,
     menus: Vec<(u64, Value<'static>)>,
     suggestion: String,
+    /// The tabs it debugs, with their session.
+    debugs: Vec<(u64, i32)>,
 }
 
 impl Addon {
@@ -99,10 +106,13 @@ impl Addon {
             manifest: None,
             error: String::new(),
             pending: None,
+            available: String::new(),
+            updating: false,
             shown: Vec::new(),
             requests: Vec::new(),
             menus: Vec::new(),
             suggestion: String::new(),
+            debugs: Vec::new(),
         };
         addon.refresh();
         addon
@@ -114,6 +124,7 @@ impl Addon {
         self.shown.clear();
         self.menus.clear();
         self.requests.clear();
+        self.debugs.clear();
         let dir = self.path();
         match Manifest::read(dir) {
             _ if dir.join(PREPARED).exists() => self.error = say("Couldn't load extension"),
@@ -206,6 +217,7 @@ impl Addon {
             ("isEnabled", Value::Bool(self.enabled())),
             ("runtimeStatus", string(status)),
             ("error", string(&self.error)),
+            ("availableUpdate", string(&self.available)),
             ("declinedUpdate", declined.cloned().unwrap_or(Value::Null)),
             ("webStoreURL", string(&page)),
             ("isUnpacked", Value::Bool(unpacked)),
@@ -251,6 +263,7 @@ pub(super) struct Catalog {
     home: Arc<AppCore>,
     /// The profile, as the records name it.
     owner: String,
+    owner_id: Id,
     /// The copies Lilo installed; an unpacked extension stays where the user has it.
     store: PathBuf,
     items: Vec<Addon>,
@@ -264,6 +277,7 @@ impl Catalog {
         let mut catalog = Self {
             home: Arc::clone(home),
             owner: format_id(profile),
+            owner_id: profile,
             store: home.profile_dir(profile).join("Extensions"),
             items: Vec::new(),
             log: Vec::new(),
@@ -435,14 +449,23 @@ pub(super) struct Listed {
     tab: Cell<i32>,
     /// The private space the rows were for.
     private: Cell<Option<Id>>,
+    /// The state of the updates it shows.
+    check: RefCell<Option<Value<'static>>>,
     /// The other profile its settings list.
     other: Cell<Option<Id>>,
 }
 
 impl Listed {
     /// The event that brings it to `rows`; none when it is there.
-    fn update(&self, rows: Rows, private: Option<Id>, space: Option<Id>) -> Option<Vec<u8>> {
-        let moved = self.private.replace(private) != private;
+    fn update(
+        &self,
+        rows: Rows,
+        private: Option<Id>,
+        space: Option<Id>,
+        check: Value<'static>,
+    ) -> Option<Vec<u8>> {
+        let mut moved = self.private.replace(private) != private;
+        moved |= self.check.replace(Some(check.clone())).as_ref() != Some(&check);
         let before = self.rows.replace(rows);
         let rows = self.rows.borrow();
         let mut changed = Vec::new();
@@ -471,6 +494,7 @@ impl Listed {
             vec![
                 ("ids", Value::Array(ids)),
                 ("extensions", Value::Array(changed)),
+                ("updateCheck", check),
                 ("spaceId", string(&space.map(format_id).unwrap_or_default())),
             ],
         ))
@@ -484,6 +508,9 @@ pub(super) struct Shared {
     asks: RefCell<Vec<(u64, u64)>>,
     asked: Cell<u64>,
     omnibox: RefCell<Option<omnibox::Session>>,
+    look: RefCell<updates::Look>,
+    /// The extensions that debug a tab, as the windows were told: name, then id with its profile's.
+    debuggers: RefCell<Vec<(String, String)>>,
 }
 
 impl Profiles {
