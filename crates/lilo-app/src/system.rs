@@ -1,5 +1,5 @@
 //! What the system says of the app and asks of it: the default browser, its hints on looks and power, the Dock's menu.
-use super::{App, Host, Rc, Result, WindowApp, chrome, onboarding::INVITED, words::say};
+use super::{Host, Rc, WindowApp, chrome, onboarding::INVITED, words::say};
 use lilo_store::settings::Settings;
 use stitch_sdk::window::{MenuItem, Shell, SystemHints};
 
@@ -19,15 +19,13 @@ fn default_browser(settings: &Settings, is_default: bool) -> String {
     )
 }
 
-impl App {
-    pub fn follow_system(self: &Rc<Self>, runtime: &WindowApp) {
-        runtime.on_system_hints(|now| {
-            for event in hints(now) {
-                chrome::broadcast(event.as_bytes());
-            }
-        });
-        runtime.on_dock_menu(dock);
-    }
+pub fn follow(runtime: &WindowApp) {
+    runtime.on_system_hints(|now| {
+        for event in hints(now) {
+            chrome::broadcast(event.as_bytes());
+        }
+    });
+    runtime.on_dock_menu(dock);
 }
 
 fn dock() -> Vec<MenuItem> {
@@ -47,7 +45,7 @@ impl Host {
         }
     }
 
-    pub(super) fn default_browser(&self, action: &str) -> Result<()> {
+    pub(super) fn default_browser(&self, action: &str) {
         let status = default_browser(
             &self.app.profiles.home.settings,
             Shell::is_default_browser(),
@@ -67,7 +65,6 @@ impl Host {
                 answer(self.id, false);
             }
         }
-        Ok(())
     }
 }
 

@@ -56,7 +56,9 @@ impl App {
         shown.or_else(|| {
             let index = self.profiles.home.index();
             let regular = index.spaces().iter().find(|space| !space.props.private);
-            regular.map(|space| space.id)
+            let id = regular.map(|space| space.id);
+            drop(index);
+            id
         })
     }
 

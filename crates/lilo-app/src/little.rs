@@ -474,7 +474,6 @@ mod tests {
         let start = start_frame(Rect::new(100., 50., 1000., 1000.));
         assert_eq!(start, Rect::new(344., 470., 512., 380.));
         let page = page_frame(start, PAGE);
-        assert_eq!(page.x + page.width / 2., start.x + start.width / 2.);
-        assert_eq!(page.y + page.height, start.y + start.height);
+        assert_eq!(page, Rect::new(150., 210., 900., 640.));
     }
 }

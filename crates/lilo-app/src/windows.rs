@@ -168,11 +168,11 @@ impl App {
                 app.choose(command);
             }
         });
-        self.follow_system(runtime);
+        super::system::follow(runtime);
         let app = Rc::downgrade(self);
         // Opening a window here would run inside the callback the system waits on.
         runtime.on_open_urls(move |urls| {
-            let app = app.clone();
+            let app = Weak::clone(&app);
             let opened = WindowApp::after(Duration::ZERO, move || {
                 for url in urls {
                     if let Some(app) = app.upgrade().filter(|app| !app.closed.get()) {

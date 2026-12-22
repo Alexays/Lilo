@@ -439,7 +439,7 @@ impl Host {
             "focusProcessTab" | "reloadProcessTab" | "closeProcessTab" => {
                 self.process_tab(action, text("tabId").and_then(parse_id))?;
             }
-            "getDefaultBrowserStatus" | "setDefaultBrowser" => self.default_browser(action)?,
+            "getDefaultBrowserStatus" | "setDefaultBrowser" => self.default_browser(action),
             "getPageMetrics" => self.page_metrics()?,
             "openLoginItemsSettings" => {
                 Shell::open_external(
