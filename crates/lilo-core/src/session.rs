@@ -283,3 +283,17 @@ fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> b
     sites.retain(|_, policy| *policy != SitePolicy::default());
     true
 }
+
+#[test]
+fn https_only_holds_for_every_site() {
+    let settings = Settings::default();
+    let https = || {
+        let mut session = Session::default();
+        // No profile hears it: the policies stay as they were made.
+        apply_policies(&settings, 0, &mut session);
+        session.sites[""].https
+    };
+    assert_eq!(https(), HttpsPolicy::First);
+    settings.set("httpsOnly", Some("true"));
+    assert_eq!(https(), HttpsPolicy::Only);
+}

@@ -4,7 +4,7 @@ use super::{Browser, Result, Value, WAIT, WindowApp, json};
 use crate::restore::probe;
 use lilo_core::{
     chrome,
-    outside::{self, Outside, Store},
+    outside::{self, Choose, Menu, Outside, Store},
 };
 use std::{
     borrow::Cow,
@@ -19,8 +19,9 @@ use stitch_sdk::{
     Context, ScriptedPage, ViewHandle,
     app::UiPageHandle,
     window::{
-        DrawnCursor, FileDialogOptions, KeepAwake, KeyEvent, LoginItem, MenuAction, MenuItem,
-        NotificationButton, Power, Rect, SearchItem, Shortcut, Window,
+        ActivationPolicy, Calendar, CalendarAccess, DrawnCursor, FileDialogOptions, KeepAwake,
+        KeyEvent, LoginItem, MenuAction, MenuIcon, MenuItem, NotificationButton, Power, Rect,
+        SearchItem, Shortcut, StatusItem, Window,
     },
 };
 
@@ -59,6 +60,11 @@ pub struct Around {
     /// Where the daemon a closed lid needs stands, and whether each hold asked for it.
     pub daemon: Cell<Option<LoginItem>>,
     pub lids: RefCell<Vec<bool>>,
+    /// Whether the user refused the calendars before.
+    pub refused: Cell<bool>,
+    /// What hears the item last put in the menu bar, and each place Lilo took: in the Dock or not.
+    pub status: RefCell<Option<Choose>>,
+    pub docked: RefCell<Vec<bool>>,
 }
 
 fn key(service: &str, account: &str) -> (String, String) {
@@ -210,6 +216,29 @@ impl Outside for Around {
         let daemon = if on { LoginItem::On } else { LoginItem::Off };
         self.daemon.set(Some(daemon));
         Ok(daemon)
+    }
+    fn calendar_access(&self) -> CalendarAccess {
+        if self.refused.get() {
+            CalendarAccess::Refused
+        } else {
+            CalendarAccess::NotAsked
+        }
+    }
+    fn authorize_calendar(
+        &self,
+        done: Box<dyn FnOnce(Option<Calendar>)>,
+    ) -> stitch_sdk::Result<()> {
+        self.note("calendars", "", &[]);
+        self.refused.set(true);
+        WindowApp::after(Duration::ZERO, || done(None))
+    }
+    fn show_status(&self, _: &MenuIcon, _: Menu, choose: Choose) -> stitch_sdk::Result<StatusItem> {
+        self.status.replace(Some(choose));
+        Err(stitch_sdk::Error::Unsupported)
+    }
+    fn set_activation_policy(&self, _: &WindowApp, policy: ActivationPolicy) {
+        let docked = matches!(policy, ActivationPolicy::Regular);
+        self.docked.borrow_mut().push(docked);
     }
     fn start_drag(&self, _: &Window) -> stitch_sdk::Result<()> {
         self.note("drag", "", &[]);

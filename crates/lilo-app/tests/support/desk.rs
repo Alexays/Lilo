@@ -76,6 +76,17 @@ impl<'a> Desk<'a> {
         self.around.say(agrees);
     }
 
+    /// Chooses in the item of the menu bar, once Lilo has one.
+    pub fn choose_status(&self, command: &str) {
+        let mut choose = self.around.status.take().expect("an item in the menu bar");
+        choose(command);
+    }
+
+    /// Each time Lilo entered or left the Dock since the last time.
+    pub fn docked(&self) -> Vec<bool> {
+        self.around.docked.take()
+    }
+
     /// Waits for the one `call` Lilo made: what it names and its bytes.
     pub fn takes(&self, call: &str) -> (String, Vec<u8>) {
         let (made, what, bytes) = self.made(1).remove(0);

@@ -1,11 +1,12 @@
 //! The card of the calendar's event about to start. Off, no calendar is read and nothing waits.
 use super::{App, Field, Host, Rc, Result, WindowApp, chrome, host, json, tabs::open_tabs};
+use lilo_core::outside::outside;
 use lilo_store::tabs::Node;
 use std::{
     cell::RefCell,
     time::{Duration, SystemTime},
 };
-use stitch_sdk::window::{Calendar, CalendarAccess, CalendarEvent, Shell};
+use stitch_sdk::window::{Calendar, CalendarAccess, CalendarEvent};
 
 pub(super) const ENABLED: &str = "meetingCard";
 /// The card shows from this long before the start until `GRACE` after.
@@ -129,14 +130,14 @@ impl App {
         if settings.get(ENABLED, |on| on != Some("true")) {
             return self.end_meetings();
         }
-        let access = Calendar::access();
+        let access = outside().calendar_access();
         if access == CalendarAccess::Granted || asked && access == CalendarAccess::NotAsked {
             let app = Rc::downgrade(self);
-            let answered = Calendar::authorize(move |calendar| {
+            let answered = outside().authorize_calendar(Box::new(move |calendar| {
                 if let Some(app) = app.upgrade().filter(|app| !app.closed.get()) {
                     app.start_meetings(calendar);
                 }
-            });
+            }));
             if answered.is_err() {
                 self.refuse_meetings();
             }
@@ -145,7 +146,7 @@ impl App {
             self.refuse_meetings();
             let privacy =
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars";
-            if let Err(error) = Shell::open_external(privacy) {
+            if let Err(error) = outside().open_url(privacy) {
                 Host::alert(error);
             }
         }

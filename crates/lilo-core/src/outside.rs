@@ -10,9 +10,10 @@ use std::{
 use stitch_sdk::{
     Result, ViewHandle,
     window::{
-        Clipboard, Dialog, DrawnCursor, FileDialogOptions, KeepAwake, LoginItem, MenuItem,
-        NotificationButton, Notifications, Power, Rect, SearchIndex, SearchItem, Secrets,
-        ShareItem, Shell, Window, WindowApp,
+        ActivationPolicy, Calendar, CalendarAccess, Clipboard, Dialog, DrawnCursor,
+        FileDialogOptions, KeepAwake, LoginItem, MenuIcon, MenuItem, NotificationButton,
+        Notifications, Power, Rect, SearchIndex, SearchItem, Secrets, ShareItem, Shell, StatusItem,
+        Window, WindowApp,
     },
 };
 
@@ -23,6 +24,10 @@ pub struct Store {
     pub write: fn(&str, &str, &[u8]) -> io::Result<()>,
     pub remove: fn(&str, &str) -> io::Result<bool>,
 }
+
+/// The menu of an item of the menu bar as it opens, and what hears the command chosen there.
+pub type Menu = Box<dyn Fn() -> Vec<MenuItem>>;
+pub type Choose = Box<dyn FnMut(&str)>;
 
 /// The system itself, unless `replace` puts another in its place where nobody is at the screen.
 pub trait Outside {
@@ -99,6 +104,19 @@ pub trait Outside {
     }
     fn set_lid_daemon(&self, on: bool) -> Result<LoginItem> {
         Shell::set_lid_daemon(on)
+    }
+    fn calendar_access(&self) -> CalendarAccess {
+        Calendar::access()
+    }
+    /// Asks the user for their calendars unless they answered before: none when they refuse.
+    fn authorize_calendar(&self, done: Box<dyn FnOnce(Option<Calendar>)>) -> Result<()> {
+        Calendar::authorize(done)
+    }
+    fn show_status(&self, icon: &MenuIcon, open: Menu, choose: Choose) -> Result<StatusItem> {
+        StatusItem::new(Some(icon), "", open, choose)
+    }
+    fn set_activation_policy(&self, app: &WindowApp, policy: ActivationPolicy) {
+        app.set_activation_policy(policy);
     }
     fn alert(&self, title: &str, text: &str) -> Result<()> {
         Dialog::alert(title, text)
