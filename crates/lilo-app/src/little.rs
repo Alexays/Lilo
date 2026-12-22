@@ -342,6 +342,7 @@ impl Little {
             WindowEvent::Focus(focused) => {
                 // The start card goes when the user clicks away.
                 if self.focused.replace(focused) && !focused {
+                    self.app.end_hold();
                     if self.view().is_none() {
                         return self.close();
                     }

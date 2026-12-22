@@ -1353,6 +1353,8 @@ export interface BridgeEventPayloadMap {
 	extensionMenuAction: { id: string; action: "details" | "remove" | "togglePin" };
 	hoveredLinkChanged: { href: string };
 	commandKeyChanged: { down: boolean };
+	// What to show while the quit shortcut is held, null once it is let go.
+	quitHeld: { label: string | null };
 	// The recent tabs switcher opened on `selected`, moved by one row, and closed: on the selection when `commit`.
 	tabSwitcherOpened: { tabs: BridgeRecentTab[]; selected: number };
 	tabSwitcherMoved: { by: number };

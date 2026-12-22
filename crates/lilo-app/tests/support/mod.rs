@@ -16,6 +16,7 @@ pub mod menus;
 pub mod onboarding;
 pub mod pages;
 pub mod peek;
+pub mod quit;
 pub mod remote;
 pub mod services;
 pub mod settings;

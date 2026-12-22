@@ -26,6 +26,7 @@ mod package;
 mod pages;
 mod processes;
 mod profiles;
+mod quit;
 mod saved;
 mod screen_time;
 mod scripts;

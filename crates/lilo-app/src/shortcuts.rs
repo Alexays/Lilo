@@ -92,7 +92,7 @@ pub(super) fn combo(press: &Shortcut) -> Option<String> {
 }
 
 /// The combo as menus show it: "⇧⌘T", "⌥⌘←".
-fn display(combo: &str) -> String {
+pub(super) fn display(combo: &str) -> String {
     let key = split(combo).1;
     let named = NAMED.iter().find(|(name, ..)| *name == key);
     let shown = named.map_or_else(|| key.to_uppercase(), |(.., glyph)| (*glyph).to_owned());
