@@ -84,11 +84,10 @@ impl Host {
         if asked.place == Place::Peek {
             return self.open_peek(&asked.url, asked.reply.take_raw());
         }
-        let (profile, mut state) = self.view_context(private)?;
         if asked.place == Place::Disk {
-            profile.download(&asked.url)?;
-            return Ok(());
+            return Ok(core.save_url(private, &asked.url)?);
         }
+        let (profile, mut state) = self.view_context(private)?;
         let last = self.tools.opened.get();
         let last = last.and_then(|(from, last)| (from == opener).then_some(last));
         let id = core.new_tab_beside([last, Some(opener)], &asked.url)?;

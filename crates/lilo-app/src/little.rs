@@ -301,9 +301,7 @@ impl Little {
             return Ok(());
         }
         if asked.place == Place::Disk {
-            let session = self.app.profiles.session(&self.profile, self.private)?;
-            session.download(&asked.url)?;
-            return Ok(());
+            return Ok(core.save_url(self.private, &asked.url)?);
         }
         let profile = Rc::clone(&self.profile);
         self.app
