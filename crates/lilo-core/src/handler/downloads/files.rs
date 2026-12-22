@@ -1,5 +1,8 @@
 //! The files the rows name: a row whose file is found gone says so from then on.
-use super::{Download, transfer::updated};
+use super::{
+    Change, Download,
+    transfer::{changed, updated},
+};
 use crate::handler::Core;
 use lilo_store::tabs::Id;
 use std::{fs, io, path::PathBuf};
@@ -7,6 +10,16 @@ use std::{fs, io, path::PathBuf};
 impl Core {
     pub fn download(&self, private: Option<Id>, id: i64) -> Option<Download> {
         self.lists().of(private).get(id).cloned()
+    }
+
+    /// Every row, newest first.
+    pub fn downloads(&self, private: Option<Id>) -> Vec<Download> {
+        self.lists()
+            .of(private)
+            .newest()
+            .into_iter()
+            .cloned()
+            .collect()
     }
 
     /// The file of a finished download, if it is still there.
@@ -46,11 +59,13 @@ impl Core {
     pub(super) fn lose_file(&self, private: Option<Id>, id: i64) {
         let mut lists = self.lists();
         let list = lists.of(private);
+        let before = list.get(id).cloned();
         list.mark_missing(id);
-        let message = list.get(id).map(updated);
+        let rows = before.zip(list.get(id).cloned());
         drop(lists);
-        if let Some(message) = message {
-            self.tell(private, &message);
+        if let Some((before, row)) = rows {
+            self.tell(private, &updated(&row));
+            changed(self, private, Change::Updated(&before, &row));
         }
     }
 

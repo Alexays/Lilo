@@ -49,6 +49,20 @@ impl Core {
         out
     }
 
+    /// The factor pages of `site` show at.
+    pub fn zoom_level(&self, private: Option<Id>, site: &str) -> f64 {
+        let level = if private.is_some() {
+            let session = self.profile(private);
+            session.and_then(|session| {
+                hosts(&host(site)).find_map(|name| session::zoom(session.raw(), name))
+            })
+        } else {
+            self.zoom(site, None).map(session::percent)
+        };
+        let level = level.unwrap_or_else(|| session::default_zoom(&self.settings));
+        f64::from(level) / 100.
+    }
+
     /// A private profile's session holds its only copy of the levels.
     pub fn adjust_zoom(
         &self,

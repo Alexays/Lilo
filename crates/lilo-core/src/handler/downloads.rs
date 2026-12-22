@@ -14,7 +14,8 @@ use stitch_sdk::json::Value;
 
 use super::{now_ms, tabs::format_id, text};
 
-pub use transfer::on_download_end;
+use transfer::{Asked, Waiting};
+pub use transfer::{Change, Conflict, Hooks, Wish, on_downloads};
 
 /// One at work, on the row `row`.
 #[derive(Clone, Copy, Debug)]
@@ -30,8 +31,10 @@ pub struct Lists {
     pub profile: Downloads,
     /// By its private space and its id in that space's Stitch profile.
     pub(super) active: HashMap<(Option<Id>, u64), Transfer>,
-    /// The transfers Lilo started for the user, until the server answers: the row each starts over, zero for a new one.
-    pub(super) asked: HashMap<(Option<Id>, u64), i64>,
+    /// The transfers Lilo started for the user or an extension, until the server answers.
+    pub(super) asked: HashMap<(Option<Id>, u64), Asked>,
+    /// Those the server answered, whose file extensions are naming.
+    pub(super) waiting: Vec<Waiting>,
     /// A private space's, by its partition.
     pub private: HashMap<String, Downloads>,
 }
