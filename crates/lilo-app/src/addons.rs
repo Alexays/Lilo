@@ -10,7 +10,7 @@ mod placement;
 mod tests;
 use super::{Browser, Host, Id, Result, profiles::Profile, profiles::Profiles};
 use crate::words::say;
-pub(super) use calls::{listen, receive};
+pub(super) use calls::{app, listen, receive};
 use lilo_core::{
     extensions,
     handler::{app::AppCore, tabs::format_id},

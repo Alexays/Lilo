@@ -561,7 +561,7 @@ impl Host {
             }
             "reportBrokenPage" => self.reportable().is_some(),
             "editSpace" => self.private_space().is_none(),
-            _ => return None,
+            _ => return self.tool_state(command),
         };
         Some(ItemState {
             enabled,

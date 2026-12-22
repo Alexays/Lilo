@@ -12,7 +12,7 @@ use super::{
     page, pages,
     profiles::{Key, Profile, Profiles},
     shortcuts::Shortcuts,
-    surfaces, tabs, words,
+    surfaces, tabs, tools, words,
 };
 use lilo_core::handler::{Opening, app::AppCore};
 use lilo_store::app;
@@ -31,7 +31,7 @@ pub(super) struct App {
     /// Held until exit, so that two Lilos never write one folder.
     _lock: std::fs::File,
     context: &'static Context,
-    pub create: Create,
+    pub(super) create: Create,
     runtime: Weak<WindowApp>,
     pub profiles: Profiles,
     pub shortcuts: RefCell<Shortcuts>,
@@ -48,6 +48,7 @@ pub(super) struct App {
     pub diagnostics: Diagnostics,
     pub launch: Launch,
     pub imports: Imports,
+    pub devtools: RefCell<Vec<tools::DevTools>>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -102,8 +103,10 @@ impl App {
             diagnostics,
             launch,
             imports: Imports::new(),
+            devtools: RefCell::default(),
         });
         addons::listen(&app);
+        tools::listen();
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
@@ -335,6 +338,7 @@ impl App {
             closed: Cell::default(),
             recent: tabs::Recent::default(),
             early: pages::Early::default(),
+            tools: tools::Tools::default(),
             sidebar_locked: Cell::default(),
             listed,
         });
@@ -354,6 +358,11 @@ impl App {
 
     /// Shows in every window what a change made in one of them left behind, and drops what it no longer has.
     pub fn settle(&self) -> Result<()> {
+        self.release(&[])
+    }
+
+    /// Settles, and ends the pages of tabs that are gone: before placing the rest, as a page may be another profile's.
+    pub fn release(&self, tabs: &[Id]) -> Result<()> {
         let mut result = Ok(());
         for window in self.windows() {
             if window.panes.stale(&window) {
@@ -361,13 +370,6 @@ impl App {
                 result = result.and(shown);
             }
         }
-        self.place_tabs();
-        result
-    }
-
-    /// Ends the pages of tabs that are gone.
-    pub fn release(&self, tabs: &[Id]) -> Result<()> {
-        let mut result = self.settle();
         for window in self.windows() {
             if window.glanced.get().is_some_and(|id| tabs.contains(&id)) {
                 let ended = window.end_glance();
@@ -375,6 +377,8 @@ impl App {
             }
         }
         tabs.iter().copied().for_each(page::detach);
+        self.place_tabs();
+        self.settle_devtools();
         result
     }
 
@@ -417,6 +421,7 @@ impl App {
             return;
         }
         drop(self.littles.take());
+        self.devtools.take();
         let windows = self.windows.take();
         for window in &windows {
             window.record();
@@ -487,6 +492,7 @@ impl Host {
                 if focused {
                     self.app.bring_forward(self);
                     self.recheck_imports();
+                    self.read_wallpaper().unwrap_or_else(Self::alert);
                     self.app.place_tabs();
                     self.app.extension_keys().unwrap_or_else(Self::alert);
                 }

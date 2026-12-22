@@ -182,6 +182,7 @@ impl Host {
         } else if previous.is_none() || previous != self.page().view() {
             self.dismiss(&self.peek, Self::PEEK_CLOSED, None)?;
         }
+        self.tell_device();
         Ok(())
     }
 

@@ -159,6 +159,11 @@ impl Profiles {
         Ok(profile)
     }
 
+    /// A session for a page of Lilo's own, in memory.
+    pub fn tool(&self) -> stitch_sdk::Result<OwnedProfile> {
+        ProfileHandle::create_with(&self.engine, &ProfileConfig::default(), |_| {})
+    }
+
     fn start(&self, core: &Arc<Core>) -> Result<Id> {
         let id = core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
         let owner = Arc::downgrade(core);
