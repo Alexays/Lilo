@@ -1,0 +1,3 @@
+kind: Changed
+body: 'Without a project folder, an agent can only ask to search or read the web and to use Lilo''s own tools: Lilo refuses its requests for files and commands'
+time: 2026-12-22T09:30:36.683926+01:00
