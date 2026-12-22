@@ -37,7 +37,7 @@ const schema = [
 <Layout
   lang={lang}
   title="Lilo Browser: a free Arc alternative for Mac, without Chromium"
-  description="Looking for an Arc alternative? Lilo keeps Spaces, split view and Peek, imports your Arc spaces and runs on WebKit, not Chromium. Free and open source."
+  description="Looking for an Arc alternative? Lilo keeps Spaces, split view and Peek, imports your Arc spaces and runs on its own engine, not Chromium. Free and open source."
   schema={schema}
   hero={{
     heading: text.arcHeading,
@@ -124,7 +124,7 @@ const schema = [
           <tr>
             <th scope="row">Engine</th>
             <td>Chromium</td>
-            <td>WebKit, the engine Safari uses</td>
+            <td>Stitch, its own</td>
           </tr>
           <tr>
             <th scope="row">New features</th>
@@ -254,9 +254,8 @@ const schema = [
       <details>
         <summary>Is Lilo based on Chromium, like Arc?</summary>
         <p>
-          No. Lilo is built on WebKit, the engine that ships with macOS, in an
-          app written in Swift. No Chromium is bundled, which keeps it light on
-          memory and battery, and it still runs Chrome extensions.
+          No. Lilo is built on Stitch, an engine of its own written in Rust.
+          There is no Chromium in it, and it still runs Chrome extensions.
         </p>
       </details>
       <details>
@@ -287,10 +286,8 @@ const schema = [
         <p>
           Not the way Arc does. Lilo is MIT licensed, so the app and its code
           stay yours to run and fork, and there is no server or account that
-          could be switched off. The engine is the WebKit that ships with macOS,
-          so Apple's security fixes keep arriving with macOS updates. Lilo is
-          made by Alexays, who has also maintained the open-source Waybar since
-          2018.
+          could be switched off. Lilo is made by Alexays, who has also
+          maintained the open-source Waybar since 2018.
         </p>
       </details>
       <details>

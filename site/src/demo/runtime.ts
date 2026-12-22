@@ -66,7 +66,7 @@ export const startDemo = async (
   const host = createDemoHost(
     locale,
     (event) => {
-      // Swift replies asynchronously; do the same so commands cannot re-enter the stores.
+      // The app replies asynchronously; do the same so commands cannot re-enter the stores.
       queueMicrotask(() => window.__lilo?.receive(event));
     },
     () => {

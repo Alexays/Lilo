@@ -37,7 +37,7 @@ const schema = [
 <Layout
   lang={lang}
   title="Lilo Browser : une alternative à Arc gratuite pour Mac, sans Chromium"
-  description="Vous cherchez une alternative à Arc ? Lilo garde les espaces, la vue partagée et l'aperçu, importe vos espaces Arc et repose sur WebKit, pas Chromium. Gratuit."
+  description="Vous cherchez une alternative à Arc ? Lilo garde les espaces, la vue partagée et l'aperçu, importe vos espaces Arc et a son propre moteur. Gratuit."
   schema={schema}
   hero={{
     heading: text.arcHeading,
@@ -130,7 +130,7 @@ const schema = [
           <tr>
             <th scope="row">Moteur</th>
             <td>Chromium</td>
-            <td>WebKit, le moteur de Safari</td>
+            <td>Stitch, le sien</td>
           </tr>
           <tr>
             <th scope="row">Nouvelles fonctions</th>
@@ -261,9 +261,8 @@ const schema = [
       <details>
         <summary>Lilo est-il basé sur Chromium, comme Arc&nbsp;?</summary>
         <p>
-          Non. Lilo repose sur WebKit, le moteur fourni avec macOS, dans une app
-          écrite en Swift. Aucun Chromium n'est embarqué, ce qui le rend léger
-          pour la mémoire et la batterie, et il fait quand même tourner les
+          Non. Lilo repose sur Stitch, un moteur bien à lui écrit en Rust. Il
+          n'y a pas de Chromium dedans, et il fait quand même tourner les
           extensions Chrome.
         </p>
       </details>
@@ -297,9 +296,7 @@ const schema = [
         <p>
           Pas comme Arc. Lilo est sous licence MIT&nbsp;: l'app et son code
           restent à vous, à utiliser et à reprendre, et il n'y a ni serveur ni
-          compte que l'on pourrait couper. Le moteur est le WebKit fourni avec
-          macOS, donc les correctifs de sécurité d'Apple continuent d'arriver
-          avec les mises à jour de macOS. Lilo est fait par Alexays, qui
+          compte que l'on pourrait couper. Lilo est fait par Alexays, qui
           maintient aussi Waybar, un projet open source, depuis 2018.
         </p>
       </details>

@@ -19,7 +19,7 @@ export const copy = {
     arcHeading: "An Arc alternative that keeps going.",
     arcHeroLink: "Compare with Arc",
     arcIntroduction:
-      "The Browser Company shuts Arc down on December 22, 2026, to focus on Dia. Lilo keeps what you liked about Arc, Spaces in a sidebar, split view, Peek and a little window, and brings your Arc spaces with you. It is free, open source, and built on WebKit instead of Chromium.",
+      "The Browser Company shuts Arc down on December 22, 2026, to focus on Dia. Lilo keeps what you liked about Arc, Spaces in a sidebar, split view, Peek and a little window, and brings your Arc spaces with you. It is free, open source, and built on its own engine instead of Chromium.",
     backToLilo: "Back to Lilo",
     changelog: "Changelog",
     changelogDescription:
@@ -85,7 +85,8 @@ export const copy = {
     extensionStoreHint: "Open these pages in Lilo to install.",
     extensionsDocs: "See what still differs from Chrome in the",
     extensionsDocsLink: "compatibility reference",
-    footerDescription: "A free, open-source browser for Mac, built on WebKit.",
+    footerDescription:
+      "A free, open-source browser for Mac, built on its own engine.",
     footerNavigation: "Footer",
     getStarted: "Getting started",
     github: "Releases on GitHub",
@@ -100,7 +101,7 @@ export const copy = {
     homeCopyCommand: "Copy Homebrew command",
     homeCopyFailed: "Copy failed. Copy the selected command.",
     homeDescription:
-      "Lilo brings Spaces, Chrome extensions, terminals and AI agents to a WebKit browser built for your Mac. Private by default. Free and open source.",
+      "Lilo brings Spaces, Chrome extensions, terminals and AI agents to a browser built for your Mac. Private by default. Free and open source.",
     homeHeading: "Your internet, in bloom.",
     homeInstallCommand: "Homebrew install command",
     homeReleaseNotes: "Read the latest release notes",
@@ -144,14 +145,6 @@ export const copy = {
     toggleTheme: "Toggle theme",
     version: "Version",
     viewExtension: "View extension",
-    webkit: "Lilo and WebKit",
-    webkitClosingDescription:
-      "Try Lilo on the sites you use. Each fix it sends to WebKit reaches Safari once it lands.",
-    webkitClosingHeading: "A browser that improves its engine.",
-    webkitHeading: "Lilo fixes WebKit, for everyone.",
-    webkitHeroLink: "See the patches",
-    webkitIntroduction:
-      "Lilo runs on WebKit, the engine Safari uses. When a page is slow or broken because of the engine, we fix it in WebKit itself and send the fix upstream, so Safari and every Mac app that shows the web get it too.",
   },
   fr: {
     agentsClosingDescription:
@@ -171,7 +164,7 @@ export const copy = {
     arcHeading: "Une alternative à Arc qui continue d'avancer.",
     arcHeroLink: "Comparer avec Arc",
     arcIntroduction:
-      "The Browser Company arrête Arc le 22 décembre 2026 pour se consacrer à Dia. Lilo garde ce que vous aimiez dans Arc, les espaces dans une barre latérale, la vue partagée, l'aperçu et la petite fenêtre, et récupère vos espaces Arc. Il est gratuit, open source, et basé sur WebKit plutôt que sur Chromium.",
+      "The Browser Company arrête Arc le 22 décembre 2026 pour se consacrer à Dia. Lilo garde ce que vous aimiez dans Arc, les espaces dans une barre latérale, la vue partagée, l'aperçu et la petite fenêtre, et récupère vos espaces Arc. Il est gratuit, open source, et basé sur son propre moteur plutôt que sur Chromium.",
     backToLilo: "Retour à Lilo",
     changelog: "Nouveautés",
     changelogDescription:
@@ -242,7 +235,7 @@ export const copy = {
     extensionsDocs: "Ce qui diffère encore de Chrome est détaillé dans la",
     extensionsDocsLink: "référence de compatibilité",
     footerDescription:
-      "Un navigateur gratuit et open source pour Mac, basé sur WebKit.",
+      "Un navigateur gratuit et open source pour Mac, avec son propre moteur.",
     footerNavigation: "Pied de page",
     getStarted: "Bien démarrer",
     github: "Versions sur GitHub",
@@ -257,7 +250,7 @@ export const copy = {
     homeCopyCommand: "Copier la commande Homebrew",
     homeCopyFailed: "Échec de la copie. Copiez la commande sélectionnée.",
     homeDescription:
-      "Un navigateur WebKit pour Mac, avec des Espaces, vos extensions Chrome, des terminaux et des outils pour vos agents IA. Privé par défaut. Gratuit et open source.",
+      "Un navigateur pour Mac, avec des Espaces, vos extensions Chrome, des terminaux et des outils pour vos agents IA. Privé par défaut. Gratuit et open source.",
     homeHeading: "Votre internet, en fleur.",
     homeInstallCommand: "Commande d’installation Homebrew",
     homeReleaseNotes: "Les dernières nouveautés",
@@ -300,14 +293,6 @@ export const copy = {
     toggleTheme: "Changer de thème",
     version: "Version",
     viewExtension: "Voir l’extension",
-    webkit: "Lilo et WebKit",
-    webkitClosingDescription:
-      "Essayez Lilo sur vos sites. Chaque correctif envoyé à WebKit arrive dans Safari une fois intégré.",
-    webkitClosingHeading: "Un navigateur qui améliore son moteur.",
-    webkitHeading: "Lilo corrige WebKit, pour tout le monde.",
-    webkitHeroLink: "Voir les correctifs",
-    webkitIntroduction:
-      "Lilo repose sur WebKit, le moteur de Safari. Quand une page est lente ou cassée à cause du moteur, nous corrigeons WebKit lui-même et envoyons le correctif en amont : Safari et toutes les apps Mac qui affichent le web en profitent aussi.",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -793,14 +778,14 @@ export const demoFeatures = {
     },
     {
       description:
-        "Reader mode, translation, full-page or area screenshots with markup, FairPlay and 4K HDR.",
+        "Reader mode, translation, full-page or area screenshots with markup, and FairPlay.",
       id: "web",
       mac: true,
       title: "Reading, capture & video",
     },
     {
       description:
-        "Review working-tree diffs, including images. Native Metal terminals and active commands keep your Mac awake, even with the lid closed.",
+        "Review working-tree diffs, including images. Active commands keep your Mac awake.",
       id: "build",
       mac: true,
       title: "Changes & keep-awake",
@@ -814,10 +799,10 @@ export const demoFeatures = {
     },
     {
       description:
-        "Safari’s engine, native sandboxing, tab freezing, sleep, memory limits and process diagnostics. No bundled Chromium or telemetry.",
+        "An engine of its own, a sandboxed process per site, tab sleep and a process manager. No Chromium or telemetry.",
       id: "engine",
       mac: true,
-      title: "WebKit & efficiency",
+      title: "Engine & efficiency",
     },
   ],
   fr: [
@@ -948,15 +933,14 @@ export const demoFeatures = {
       title: "Téléchargements et partage",
     },
     {
-      description:
-        "Mode lecture, traduction, captures annotées, FairPlay et vidéo 4K HDR.",
+      description: "Mode lecture, traduction, captures annotées, et FairPlay.",
       id: "web",
       mac: true,
       title: "Lecture, capture et vidéo",
     },
     {
       description:
-        "Consultez les différences, images comprises. Le terminal Metal et les commandes actives gardent le Mac éveillé, capot fermé compris.",
+        "Consultez les différences, images comprises. Les commandes actives gardent le Mac éveillé.",
       id: "build",
       mac: true,
       title: "Modifications et maintien en éveil",
@@ -970,10 +954,10 @@ export const demoFeatures = {
     },
     {
       description:
-        "Moteur de Safari, bac à sable natif, gel et veille des onglets, limites mémoire et diagnostics. Sans Chromium ni télémétrie.",
+        "Son propre moteur, un processus isolé par site, la veille des onglets et un gestionnaire de processus. Sans Chromium ni télémétrie.",
       id: "engine",
       mac: true,
-      title: "WebKit et efficacité",
+      title: "Moteur et efficacité",
     },
   ],
 } as const;

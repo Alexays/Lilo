@@ -38,7 +38,7 @@ const schema = [
       "@id": "https://getlilo.app/#author",
     },
     description:
-      "Lilo Browser, l'alternative à Arc gratuite, open source et privée par défaut pour Mac, sans Chromium : WebKit natif avec les extensions Chrome, des terminaux et un serveur MCP pour vos agents IA.",
+      "Lilo Browser, l'alternative à Arc gratuite, open source et privée par défaut pour Mac, sans Chromium : un moteur bien à lui avec les extensions Chrome, des terminaux et un serveur MCP pour vos agents IA.",
     disambiguatingDescription:
       "Lilo Browser est une app de navigateur web pour macOS, pas le moteur de recherche Lilo de lilo.org.",
     downloadUrl:
@@ -73,8 +73,8 @@ const schema = [
 
 <Layout
   lang={lang}
-  title="Lilo Browser : navigateur Mac sur WebKit, extensions Chrome"
-  description="Navigateur Mac gratuit et open source sur WebKit, pas Chromium : espaces à la Arc, vos extensions Chrome, des terminaux et un serveur MCP pour l'IA."
+  title="Lilo Browser : navigateur Mac avec son moteur et vos extensions Chrome"
+  description="Navigateur Mac gratuit et open source avec son propre moteur, pas Chromium : espaces à la Arc, vos extensions Chrome, des terminaux et un serveur MCP pour l'IA."
   schema={schema}
   hero={{
     heading: text.homeHeading,
@@ -85,139 +85,95 @@ const schema = [
   <ReleaseLink lang={lang} slot="announcement" />
   <Demo lang={lang} slot="preview" poster />
 
-  <PageSection id="native" layout="native">
-    <div>
-      <div class="head" style="margin-bottom:32px">
-        <span class="tag">Pensé pour le Mac</span>
-        <h2>Basé sur WebKit. Pas sur un Chrome de plus.</h2>
-        <p>
-          Écrit en Swift, Lilo utilise le moteur déjà présent dans macOS. Pas de
-          Chromium embarqué, pas d'Electron, et vos extensions Chrome
-          s'installent toujours depuis le Chrome Web Store. Votre Mac consacre
-          son énergie à vos pages.
-        </p>
-      </div>
-      <div class="claims">
-        <div class="claim">
-          <span class="ic" style="background:#9bd3b4">
-            <svg
-              viewBox="0 0 24 24"
-              width="22"
-              height="22"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="m15.5 8.5-2 5-5 2 2-5z" />
-            </svg>
-          </span>
-          <div>
-            <h3>Le moteur de Safari</h3>
-            <p>
-              Apple optimise WebKit pour les puces Apple, le décodage vidéo et
-              la sandbox. Lilo profite gratuitement de chaque mise à jour de
-              macOS.
-            </p>
-          </div>
-        </div>
-        <div class="claim">
-          <span class="ic" style="background:#f4bb8c">
-            <svg
-              viewBox="0 0 24 24"
-              width="22"
-              height="22"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="2.5" y="7" width="17" height="10" rx="2.5" />
-              <path d="M21.5 10.5v3" />
-              <path d="m11.5 9-2 3h3l-2 3" />
-            </svg>
-          </span>
-          <div>
-            <h3>Économe en batterie</h3>
-            <p>
-              Les onglets inactifs sont gelés, puis mis en veille. Les espaces
-              en arrière-plan se mettent au repos quand vous ne les regardez
-              pas.
-            </p>
-          </div>
-        </div>
-        <div class="claim">
-          <span class="ic" style="background:#92a8ff">
-            <svg
-              viewBox="0 0 24 24"
-              width="22"
-              height="22"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="6" y="6" width="12" height="12" rx="2" />
-              <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
-              <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
-            </svg>
-          </span>
-          <div>
-            <h3>Léger en mémoire</h3>
-            <p>
-              La mémoire des onglets s'adapte à la RAM réelle de votre Mac, et
-              se libère quand elle vient à manquer.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="bench" id="bench">
-      <h3>Énergie, mesurée</h3>
+  <PageSection id="native">
+    <div class="head" style="margin-bottom:32px">
+      <span class="tag">Pensé pour le Mac</span>
+      <h2>Basé sur son propre moteur. Pas sur un Chrome de plus.</h2>
       <p>
-        Ce que le Mac consomme pour cinq onglets actifs, au-delà d'un Mac au
-        repos.
+        Lilo et son moteur, Stitch, sont écrits en Rust pour le Mac. Pas de
+        Chromium, pas d'Electron, et vos extensions Chrome s'installent toujours
+        depuis le Chrome Web Store. Votre Mac consacre son énergie à vos pages.
       </p>
-      <ol
-        class="bars"
-        aria-label="Puissance au-delà d'un Mac au repos, par navigateur"
-      >
-        <li class="lilo">
-          <span>Lilo</span>
-          <span class="bar" style="--v:10.0%"></span>
-          <span class="val">37 mW</span>
-        </li>
-        <li>
-          <span>Safari</span>
-          <span class="bar" style="--v:9.2%"></span>
-          <span class="val">34 mW</span>
-        </li>
-        <li>
-          <span>Chrome</span>
-          <span class="bar" style="--v:27.6%"></span>
-          <span class="val">102 mW</span>
-        </li>
-        <li>
-          <span>Firefox</span>
-          <span class="bar" style="--v:100.0%"></span>
-          <span class="val">370 mW</span>
-        </li>
-      </ol>
-      <p class="note">
-        Au repos, Lilo et Safari restent dans le bruit d'un Mac inactif, Chrome
-        ajoute 62 mW et Firefox 45 mW. MacBook Pro M4 Pro, macOS 27, médianes de
-        3 séries.
-        <a href="https://github.com/Alexays/Lilo/blob/main/docs/ENERGY.md">
-          Méthode et résultats complets
-        </a>
-      </p>
+    </div>
+    <div class="claims">
+      <div class="claim">
+        <span class="ic" style="background:#9bd3b4">
+          <svg
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="m15.5 8.5-2 5-5 2 2-5z" />
+          </svg>
+        </span>
+        <div>
+          <h3>Un moteur bien à lui</h3>
+          <p>
+            Stitch dessine vos pages et l'interface de Lilo, dans la même
+            fenêtre. Quand une page est lente à cause du moteur, c'est le moteur
+            qui est corrigé.
+          </p>
+        </div>
+      </div>
+      <div class="claim">
+        <span class="ic" style="background:#f4bb8c">
+          <svg
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2.5" y="7" width="17" height="10" rx="2.5" />
+            <path d="M21.5 10.5v3" />
+            <path d="m11.5 9-2 3h3l-2 3" />
+          </svg>
+        </span>
+        <div>
+          <h3>Économe en batterie</h3>
+          <p>
+            Les onglets que vous quittez se mettent en veille, et rien ne tourne
+            quand vous ne faites rien.
+          </p>
+        </div>
+      </div>
+      <div class="claim">
+        <span class="ic" style="background:#92a8ff">
+          <svg
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="6" y="6" width="12" height="12" rx="2" />
+            <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
+            <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
+          </svg>
+        </span>
+        <div>
+          <h3>Léger en mémoire</h3>
+          <p>
+            Les pages masquées sont gardées selon la RAM de votre Mac, et
+            libérées quand elle vient à manquer.
+          </p>
+        </div>
+      </div>
     </div>
   </PageSection>
 
@@ -227,8 +183,8 @@ const schema = [
       <h2>Le Chrome Web Store, installé depuis la barre d’adresse.</h2>
       <p>
         Parcourez la boutique que vous connaissez et installez en un clic. Lilo
-        exécute les extensions Manifest V3 sur WebKit, les tient à jour et donne
-        à chaque profil les siennes. {text.extensionsDocs}{" "}
+        exécute les extensions Manifest V3 dans son propre moteur et donne à
+        chaque profil les siennes. {text.extensionsDocs}{" "}
         <a href={docsUrl(lang, "/reference/extension-compatibility")}>
           {text.extensionsDocsLink}
         </a>
@@ -357,10 +313,11 @@ const schema = [
           </svg>
         </span>
         <div>
-          <h3>Le moteur et la sandbox d'Apple</h3>
+          <h3>Une sandbox pour chaque site</h3>
           <p>
-            Les pages tournent dans les processus isolés de WebKit et reçoivent
-            les correctifs de sécurité d'Apple à chaque mise à jour de macOS.
+            Les pages tournent dans des processus isolés, un par site, et les
+            correctifs de sécurité arrivent avec les mises à jour signées de
+            Lilo.
           </p>
         </div>
       </div>
@@ -501,16 +458,16 @@ const schema = [
       <span class="tag">Pour les développeurs</span>
       <h2>Votre terminal, dans la barre latérale.</h2>
       <p>
-        Les onglets terminal côtoient votre doc et votre localhost, avec un
-        rendu Metal basé sur libghostty. Placez-en un à côté d'une page&nbsp;:
-        la barre latérale affiche d'un coup d'œil sa branche et ses
-        modifications en attente.
+        Les onglets terminal côtoient votre doc et votre localhost, dans un
+        terminal basé sur libghostty. Placez-en un à côté d'une page&nbsp;: la
+        barre latérale affiche d'un coup d'œil sa branche et ses modifications
+        en attente.
       </p>
       <div class="feat-list">
         <div>
           <b>Reste éveillé pendant le travail.</b> Une longue compilation ou un
-          agent au travail garde votre Mac éveillé, même écran rabattu, puis le
-          laisse se mettre en veille à la fin de la commande.
+          agent au travail garde votre Mac éveillé, puis le laisse se mettre en
+          veille à la fin de la commande.
         </div>
         <div>
           <b>Vous prévient quand c'est fini.</b> Une commande terminée ou en
@@ -594,11 +551,9 @@ const schema = [
         <summary>Qui fait Lilo, et va-t-il durer&nbsp;?</summary>
         <p>
           Alexays, qui maintient aussi Waybar, un projet open source, depuis
-          2018. Ce qui vous protège ne repose pas que sur lui&nbsp;: WebKit est
-          fourni avec macOS, donc les correctifs de sécurité d'Apple arrivent
-          dans Lilo à chaque mise à jour de macOS. Le code est sous licence
-          MIT&nbsp;: il reste à vous, à utiliser et à reprendre quoi qu'il
-          arrive, et aucune entreprise ne peut l'arrêter. La suite est dans la{" "}
+          2018. Le code est sous licence MIT&nbsp;: il reste à vous, à utiliser
+          et à reprendre quoi qu'il arrive, et aucune entreprise ne peut
+          l'arrêter. La suite est dans la{" "}
           <a href="https://github.com/Alexays/Lilo/blob/main/ROADMAP.md">
             feuille de route
           </a>
@@ -621,17 +576,17 @@ const schema = [
       <details>
         <summary>Sur quoi Lilo est-il basé&nbsp;?</summary>
         <p>
-          Sur WebKit, le moteur de Safari, dans une app écrite en Swift et
-          AppKit, dont la barre latérale et les réglages sont en Svelte. Aucun
-          Chromium n'est embarqué. Par-dessus, Lilo exécute les extensions
-          Chrome du Chrome Web Store.
+          Sur Stitch, un moteur bien à lui écrit en Rust, comme l'app, dont la
+          barre latérale et les réglages sont en Svelte. Il n'y a pas de
+          Chromium dedans. Par-dessus, Lilo exécute les extensions Chrome du
+          Chrome Web Store.
         </p>
       </details>
       <details>
         <summary>Quelles extensions fonctionnent&nbsp;?</summary>
         <p>
-          Les extensions Manifest V3 du Chrome Web Store s'installent en un clic
-          et restent à jour. Les extensions Manifest V2 et le blocage via{" "}
+          Les extensions Manifest V3 du Chrome Web Store s'installent en un
+          clic. Les extensions Manifest V2 et le blocage via{" "}
           <code>webRequest</code> ne sont pas pris en charge, et quelques
           extensions dépendent d'autres fonctions propres à Chrome. Les{" "}
           <a href="https://github.com/Alexays/Lilo/blob/main/COMPATIBILITY.md">
@@ -646,12 +601,10 @@ const schema = [
           fonctionnent-ils&nbsp;?
         </summary>
         <p>
-          Lilo lit la vidéo et la musique protégées grâce à FairPlay d'Apple, le
-          même système que Safari&nbsp;: les services compatibles avec Safari,
-          comme Netflix, Prime Video, Disney+, Apple TV+ et Spotify, devraient
-          fonctionner comme dans Safari. YouTube est diffusé en 4K HDR. Widevine
-          n'est pas disponible dans WebKit&nbsp;: un service qui l'exige est lu
-          en qualité réduite, voire pas du tout, et les téléchargements hors
+          Lilo lit la vidéo et la musique protégées grâce à FairPlay, le système
+          d'Apple. Widevine, celui de Chrome, n'est pas disponible&nbsp;: un
+          service qui ne propose que lui aux navigateurs autres que Safari est
+          lu en qualité réduite, voire pas du tout, et les téléchargements hors
           ligne dans le navigateur ne sont pas pris en charge.
         </p>
       </details>
@@ -730,9 +683,9 @@ const schema = [
       <details>
         <summary>Pourquoi uniquement sur Mac&nbsp;?</summary>
         <p>
-          Lilo repose sur le moteur WebKit fourni avec macOS et il est écrit en
-          Swift. C'est ce qui le rend léger et économe en batterie. Il nécessite
-          macOS 26 ou version ultérieure.
+          Lilo est fait pour un seul système&nbsp;: ses fenêtres, ses menus, le
+          partage, la traduction et les résultats Spotlight sont ceux du Mac. Il
+          nécessite macOS 26 ou version ultérieure.
         </p>
       </details>
       <details>

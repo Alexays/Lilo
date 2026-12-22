@@ -81,7 +81,7 @@ const schema = [
         <tbody>
           <tr>
             <th scope="row">Engine</th>
-            <td>WebKit</td>
+            <td>Stitch, its own</td>
             <td>WebKit</td>
             <td>Gecko, from Firefox</td>
             <td>WebKit</td>
@@ -151,8 +151,9 @@ const schema = [
     </div>
     <div class="feat-list two">
       <div>
-        <b>WebKit with Chrome extensions.</b> The engine Safari uses, and the
-        Chrome Web Store's Manifest V3 extensions installed in one click.
+        <b>Its own engine, with Chrome extensions.</b> Neither Chromium nor a
+        system web view, and the Chrome Web Store's Manifest V3 extensions
+        installed in one click.
       </div>
       <div>
         <b>Spaces with their own profiles.</b> Each Space can keep its own
@@ -181,18 +182,17 @@ const schema = [
   <PageSection id="safari">
     <div class="head">
       <span class="tag">Lilo or Safari</span>
-      <h2>Same engine, a different way to work.</h2>
+      <h2>Two Mac browsers, two ways to work.</h2>
     </div>
     <div class="feat-list two">
       <div>
         <b>Choose Safari</b> if you want your tabs and history on your iPhone,
-        Apple Pay on websites, or passkeys from iCloud Keychain, which Lilo
-        cannot use until Apple grants it access.
+        Apple Pay on websites, or passkeys, which Lilo does not have.
       </div>
       <div>
         <b>Choose Lilo</b> if you want Spaces in a sidebar, Chrome extensions,
-        Peek and link rules, on the same WebKit engine. Lilo imports your Safari
-        bookmarks, tabs and history.
+        Peek and link rules. Lilo imports your Safari bookmarks, tabs and
+        history.
       </div>
     </div>
   </PageSection>
@@ -208,9 +208,9 @@ const schema = [
         engine and add-ons, or need your Spaces synced between computers.
       </div>
       <div>
-        <b>Choose Lilo</b> if you are on a Mac and want a native app on WebKit
-        that runs Chrome extensions, with terminal tabs and an MCP server for
-        your agents. Lilo imports from Zen too.
+        <b>Choose Lilo</b> if you are on a Mac and want an app that runs Chrome
+        extensions, with terminal tabs and an MCP server for your agents. Lilo
+        imports from Zen too.
       </div>
     </div>
   </PageSection>
@@ -218,7 +218,7 @@ const schema = [
   <PageSection id="orion">
     <div class="head">
       <span class="tag">Lilo or Orion</span>
-      <h2>Two WebKit browsers that run other browsers' extensions.</h2>
+      <h2>Two Mac browsers that run other browsers' extensions.</h2>
     </div>
     <div class="feat-list two">
       <div>
@@ -262,13 +262,15 @@ const schema = [
         <p>
           Zen, Dia and Lilo all offer a sidebar of tabs like Arc's. Dia is Arc's
           successor from the same company, on Chromium with AI built in. Zen is
-          on Firefox's engine. Lilo is on WebKit, imports your Arc spaces, and
-          brings back Peek, the Little window and link rules like Air Traffic
-          Control.
+          on Firefox's engine. Lilo is on its own engine, imports your Arc
+          spaces, and brings back Peek, the Little window and link rules like
+          Air Traffic Control.
         </p>
       </details>
       <details>
-        <summary>Can a WebKit browser run Chrome extensions?</summary>
+        <summary>
+          Can a browser that is not Chromium run Chrome extensions?
+        </summary>
         <p>
           Lilo and Orion both do. Lilo installs Manifest V3 extensions straight
           from the Chrome Web Store, and its
@@ -284,8 +286,8 @@ const schema = [
         <p>
           Sync, mobile apps and a Windows version. Lilo has no account and no
           server, so there is nothing to sync through. Apple does not let a
-          third-party browser use Apple Pay on the web, and passkeys from iCloud
-          Keychain wait on Apple's approval.
+          third-party browser use Apple Pay on the web, and Lilo has no
+          passkeys.
         </p>
       </details>
       <details>

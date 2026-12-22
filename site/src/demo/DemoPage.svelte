@@ -209,7 +209,7 @@ else {visit(buildSearchURL(value, preferences.searchEngine));}
           {/each}
         {:else if file}
           <a class="back-link" {...pageLink(repoBase)}>{text.files}</a>
-          <h2>{file}</h2><pre class="file-content">{file === "README.md" ? `# Lilo\n\n${text.repoBody}` : `${file}/\n\n${text.repoReadme}\n\nSwift · Svelte · WebKit`}</pre>
+          <h2>{file}</h2><pre class="file-content">{file === "README.md" ? `# Lilo\n\n${text.repoBody}` : `${file}/\n\n${text.repoReadme}\n\nRust · Svelte · Stitch`}</pre>
         {:else}
           {#if repoSection === "code"}
             <div class="repo-toolbar"><span class="branch">main</span><span>MIT</span><button class="code-button" onclick={() => host.showNotice()}>{text.code}</button></div>
@@ -220,10 +220,10 @@ else {visit(buildSearchURL(value, preferences.searchEngine));}
               {/each}
             </div>
           {/if}
-          <article class="readme"><span class="eyebrow">{text.readme}</span><div class="flower"><Fleuron size={48} /></div><h1>{text.repoReadme}</h1><p>{text.repoBody}</p><div class="repo-badges"><span>WebKit</span><span>Swift</span><span>Svelte</span><span>MIT</span></div></article>
+          <article class="readme"><span class="eyebrow">{text.readme}</span><div class="flower"><Fleuron size={48} /></div><h1>{text.repoReadme}</h1><p>{text.repoBody}</p><div class="repo-badges"><span>Rust</span><span>Stitch</span><span>Svelte</span><span>MIT</span></div></article>
         {/if}
       </div>
-      <aside><h3>{text.about}</h3><p>{text.repoAbout}</p><a class="repo-home-link" {...pageLink("https://getlilo.app")}>getlilo.app</a><div class="repo-topics"><span>macOS</span><span>webkit</span><span>open-source</span></div><p class="repo-stat">3 stars<br />1 fork<br />MIT license</p></aside>
+      <aside><h3>{text.about}</h3><p>{text.repoAbout}</p><a class="repo-home-link" {...pageLink("https://getlilo.app")}>getlilo.app</a><div class="repo-topics"><span>macOS</span><span>rust</span><span>open-source</span></div><p class="repo-stat">3 stars<br />1 fork<br />MIT license</p></aside>
     </div>
   {:else if kind === "travel"}
     <div class="travel-cover"><span class="travel-site">SLOW TRAVEL</span><span class="sun" aria-hidden="true"></span><div class="hills" aria-hidden="true"></div><div class="travel-heading"><span>{text.articleMeta}</span><h1>{text.article}</h1><p>{text.articleSubtitle}</p></div></div>
