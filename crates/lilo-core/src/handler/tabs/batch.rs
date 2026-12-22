@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     chrome,
-    handler::{Core, Opening, app::HOUR, runtime::GracePeriods},
+    handler::{Core, Opening, app::HOUR, conversations, runtime::GracePeriods},
     page,
 };
 use lilo_store::tabs::{Closed, RECENTLY_CLOSED, Space, Tab};
@@ -16,7 +16,8 @@ fn web(url: &str) -> bool {
 
 /// Whether closing `tab` leaves something to reopen.
 fn returns(tab: &Tab) -> bool {
-    tab.get(Field::Kind) == Some("terminal") || tab.get(Field::Url).is_some_and(web)
+    matches!(tab.get(Field::Kind), Some("terminal" | "agent"))
+        || tab.get(Field::Url).is_some_and(web)
 }
 
 fn undo(tab: &Tab, count: usize, archived: &[Id]) -> Vec<u8> {
@@ -53,6 +54,10 @@ impl Core {
                 return Ok(None);
             };
             let mut closed = Vec::new();
+            let ids: Vec<Id> = ids
+                .into_iter()
+                .flat_map(|id| conversations::closing(tabs, id))
+                .collect();
             for id in ids {
                 let Some(node) = tabs
                     .node(id)
@@ -259,6 +264,7 @@ impl Core {
             let Some((entry, reopened)) = found else {
                 return Ok(None);
             };
+            conversations::make_room(tabs, entry)?;
             tabs.reopen(entry, None, Some(window), now)?;
             Ok(Some(reopened))
         })

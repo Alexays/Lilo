@@ -9,25 +9,25 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Name | State | Proof |
 | --- | --- | --- |
 | acceptExtensionHostAccessRequest | done | crates/lilo-app/tests/support/addons/commands.rs |
-| agentControlResponse | missing | |
+| agentControlResponse | untested | |
 | allowCertificateException | missing | |
 | allowPopups | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
-| answerConversation | missing | |
-| answerConversationQuestion | missing | |
-| answerConversationSignIn | missing | |
+| answerConversation | done | crates/lilo-app/tests/support/agents.rs |
+| answerConversationQuestion | untested | |
+| answerConversationSignIn | done | crates/lilo-app/tests/support/agents.rs |
 | answerTerminal | untested | |
 | applyShortcutPreset | done | crates/lilo-app/tests/support/menus.rs |
-| authenticateConversation | missing | |
+| authenticateConversation | done | crates/lilo-app/tests/support/agents.rs |
 | beginTabFolderLockSetup | missing | waits for `Secrets::{read, write, remove}`, `pbkdf2_sha256` and `authenticate(reason, policy, done)` |
 | bookmarkTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
-| cancelConversation | missing | |
+| cancelConversation | done | crates/lilo-app/tests/support/agents.rs |
 | cancelDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
 | cancelExtensionDebugging | missing | |
 | changeTabFolderPassword | missing | waits for `Secrets::{read, write, remove}`, `pbkdf2_sha256` and `authenticate(reason, policy, done)` |
-| checkAgent | missing | |
+| checkAgent | done | crates/lilo-app/tests/support/agents.rs |
 | checkExtensionUpdates | missing | |
 | checkForUpdates | missing | |
-| chooseConversationProject | missing | |
+| chooseConversationProject | untested | |
 | chooseDownloadsFolder | untested | |
 | chromeVisualReady | done | crates/lilo-app/tests/support/editor.rs |
 | claimTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
@@ -45,9 +45,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | closeTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | commitSidebarDrop | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | completeOnboarding | done | crates/lilo-app/src/onboarding.rs |
-| connectAgentClient | missing | |
+| connectAgentClient | done | crates/lilo-app/tests/support/agents.rs |
 | controlMedia | untested | |
-| copyAgentClientEntry | missing | |
+| copyAgentClientEntry | untested | |
 | copyDiagnosticsReport | untested | |
 | copyExtensionDiagnostics | untested | |
 | copyPageURL | untested | |
@@ -80,9 +80,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | focusProcessTab | untested | |
 | forceLifecycleTrim | untested | |
 | forgetDeviceSetup | missing | |
-| getAgentActionLog | missing | |
-| getAgentActivity | missing | |
-| getAgentClients | missing | |
+| getAgentActionLog | untested | |
+| getAgentActivity | untested | |
+| getAgentClients | untested | |
 | getAppIcons | missing | waits for `WindowApp::set_icon(png)` |
 | getAppNames | missing | waits for `Shell::app_name(id)` |
 | getBrowsingDataSizes | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
@@ -120,11 +120,11 @@ States: `done` names the test that covers it, `untested` is written without one,
 | littleCopyLink | untested | |
 | littleOpenInSpace | untested | |
 | littleReady | untested | |
-| loadAgentCatalog | missing | |
+| loadAgentCatalog | untested | |
 | loadArchivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | loadBypassingContentBlocker | missing | |
-| loadConversationCommands | missing | |
-| loadConversations | missing | |
+| loadConversationCommands | untested | |
+| loadConversations | untested | |
 | loadHistoryDiff | untested | |
 | loadHistoryPage | untested | |
 | loadUnpackedExtension | untested | |
@@ -143,10 +143,10 @@ States: `done` names the test that covers it, `untested` is written without one,
 | omniboxInputChanged | done | crates/lilo-app/tests/support/addons/commands.rs |
 | omniboxInputEntered | done | crates/lilo-app/tests/support/addons/commands.rs |
 | omniboxInputStarted | done | crates/lilo-app/tests/support/addons/commands.rs |
-| openAgentActionLog | missing | |
-| openConversationChanges | missing | |
-| openConversationFile | missing | |
-| openConversationSignInTerminal | missing | waits for the agent conversations |
+| openAgentActionLog | untested | |
+| openConversationChanges | untested | |
+| openConversationFile | untested | |
+| openConversationSignInTerminal | untested | |
 | openDownload | untested | |
 | openDroppedLinks | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved/links.rs |
 | openExtensionPopup | done | crates/lilo-app/tests/support/addons.rs |
@@ -161,8 +161,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | permissionResponse | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | preloadTopHit | untested | |
 | prepareSpaceSwitch | untested | |
-| previewAgentClient | missing | |
-| previewConversationArtifact | missing | |
+| previewAgentClient | untested | |
+| previewConversationArtifact | done | crates/lilo-app/tests/support/agents.rs |
 | quickLookDownload | missing | |
 | ready | done | crates/lilo-app/src/diagnostics.rs |
 | recordShortcut | untested | |
@@ -170,7 +170,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | reload | untested | |
 | reloadExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | reloadProcessTab | untested | |
-| removeAgentClient | missing | |
+| removeAgentClient | done | crates/lilo-app/tests/support/agents.rs |
 | removeDownloadFile | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | removeTabFolderLock | missing | waits for `Secrets::{read, write, remove}`, `pbkdf2_sha256` and `authenticate(reason, policy, done)` |
 | removeWebsiteData | missing | |
@@ -187,13 +187,13 @@ States: `done` names the test that covers it, `untested` is written without one,
 | restoreArchivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | restoreClosedTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | restoreClosedTerminal | untested | |
-| restoreConversation | missing | |
+| restoreConversation | untested | |
 | resumeDownload | missing | |
 | retryDownload | missing | |
 | returnTabHome | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
-| revealAgentClientConfig | missing | |
+| revealAgentClientConfig | untested | |
 | revealTerminal | untested | |
-| revokeAgentClient | missing | |
+| revokeAgentClient | untested | |
 | revokeSitePermission | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | runImport | done | crates/lilo-app/tests/support/onboarding.rs |
 | runInTerminal | untested | |
@@ -205,15 +205,15 @@ States: `done` names the test that covers it, `untested` is written without one,
 | screenshot.saveAs | untested | |
 | screenshot.saveDefault | untested | |
 | screenshotPage | untested | |
-| searchConversationFiles | missing | |
+| searchConversationFiles | untested | |
 | searchHistory | untested | |
 | searchSuggestions | untested | |
-| sendConversationPrompt | missing | |
-| setAgentClientPermission | missing | |
+| sendConversationPrompt | done | crates/lilo-app/tests/support/agents.rs |
+| setAgentClientPermission | untested | |
 | setAutomaticUpdates | missing | |
 | setControlTabOrder | untested | |
-| setConversationConfig | missing | |
-| setConversationMode | missing | |
+| setConversationConfig | untested | |
+| setConversationMode | done | crates/lilo-app/tests/support/agents.rs |
 | setDefaultBrowser | untested | |
 | setExtensionCommandShortcut | done | crates/lilo-app/tests/support/addons/commands.rs |
 | setExtensionPrivateAccess | done | crates/lilo-app/tests/support/addons/commands.rs |
@@ -235,7 +235,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | showBackHistoryMenu | untested | |
 | showCachedCopy | missing | waits for `Navigate::Cached { url }`, a load from the cache alone |
 | showChanges | untested | |
-| showConversation | missing | |
+| showConversation | untested | |
 | showDownloadContextMenu | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | showDownloadInFinder | missing | |
 | showDownloadsFolder | untested | |
@@ -253,17 +253,17 @@ States: `done` names the test that covers it, `untested` is written without one,
 | showTabStackContextMenu | done | crates/lilo-app/tests/support/menus.rs |
 | sidebarOverlayChanged | missing | waits for `Window::show_controls(bool)` |
 | sidebarResized | untested | |
-| signInAgent | missing | |
+| signInAgent | untested | |
 | sleepHiddenTabs | done | crates/lilo-app/tests/support/sleep.rs |
 | splitTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | splitURL | done | crates/lilo-app/tests/support/split.rs |
-| startConversation | missing | |
+| startConversation | done | crates/lilo-app/tests/support/agents.rs |
 | startDownloadDrag | missing | |
 | startupMark | done | crates/lilo-app/src/diagnostics.rs |
 | startWindowDrag | missing | waits for `Window::start_drag()` |
 | stopLoading | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
 | stopTabShare | missing | |
-| switchConversationAgent | missing | |
+| switchConversationAgent | done | crates/lilo-app/tests/support/agents.rs |
 | switchSpace | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
 | switchTab | done | crates/lilo-app/tests/restore/checkpoint.rs |
 | switchToRecentTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer.rs |
@@ -279,7 +279,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | traceSpaceSwipe | missing | proposed as dropped, needs approval: sent only when the Swift app traces, which no setting turns on here |
 | translatePage | missing | waits for an on-device `Translator::translate(texts, target, done)` |
 | unbookmarkTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
-| undoConversationFile | missing | |
+| undoConversationFile | untested | |
 | uninstallExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | unlockDeveloperTools | untested | |
 | unlockTabFolder | missing | waits for `Secrets::{read, write, remove}`, `pbkdf2_sha256` and `authenticate(reason, policy, done)` |
@@ -301,13 +301,13 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| agentActionLog | missing | |
-| agentActivity | missing | |
-| agentCatalog | missing | |
-| agentClientPreview | missing | |
-| agentClientsLoaded | missing | |
-| agentControlRequested | missing | |
-| agentReadiness | missing | |
+| agentActionLog | done | crates/lilo-core/src/agents/log.rs |
+| agentActivity | untested | |
+| agentCatalog | untested | |
+| agentClientPreview | untested | |
+| agentClientsLoaded | untested | |
+| agentControlRequested | untested | |
+| agentReadiness | untested | |
 | appIconsLoaded | missing | waits for `WindowApp::set_icon(png)` |
 | appNames | missing | waits for `Shell::app_name(id)` |
 | archivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
@@ -326,11 +326,11 @@ States: `done` names the test that covers it, `untested` is written without one,
 | confirmFolderRemoval | done | crates/lilo-app/tests/restore/checkpoint/snapshot/folder.rs |
 | contentBlockerStatus | missing | |
 | contentPlaceholder | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
-| conversationFiles | missing | |
-| conversationOpened | missing | |
-| conversationProjectChosen | missing | |
-| conversationsChanged | missing | |
-| conversationUpdate | missing | |
+| conversationFiles | untested | |
+| conversationOpened | done | crates/lilo-core/src/conversations/tests.rs |
+| conversationProjectChosen | untested | |
+| conversationsChanged | untested | |
+| conversationUpdate | untested | |
 | crashRecoveryDetected | done | crates/lilo-app/src/onboarding.rs |
 | defaultBrowserStatusLoaded | done | crates/lilo-app/src/system.rs |
 | deviceSetupLoaded | missing | |
@@ -368,10 +368,10 @@ States: `done` names the test that covers it, `untested` is written without one,
 | omniboxSuggestions | done | crates/lilo-app/src/addons/omnibox.rs |
 | onboardingState | done | crates/lilo-app/src/onboarding.rs |
 | openAddSpaceEditor | untested | |
-| openAskBar | missing | |
+| openAskBar | untested | |
 | openClearBrowsingData | done | crates/lilo-app/src/menus/tests.rs |
 | openCommandBar | untested | |
-| openConversationCard | missing | |
+| openConversationCard | untested | |
 | openDesignSystem | done | crates/lilo-app/src/menus/tests.rs |
 | openDiagnostics | done | crates/lilo-app/src/menus/tests.rs |
 | openDownloads | untested | |
@@ -469,7 +469,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | terminal.newTab: File, New Terminal Tab | untested | |
 | terminal.newBeside: File, New Terminal Beside | untested | |
 | terminal.newBelow: File, New Terminal Below | untested | |
-| agents.ask: File, Ask an Agent | missing | |
+| agents.ask: File, Ask an Agent | done | crates/lilo-app/tests/support/agents.rs |
 | location.open: File, Open Location... | done | crates/lilo-app/tests/support/focus.rs |
 | file.open: File, Open File... | untested | |
 | page.openAsTab: File, Open as Tab | untested | |
@@ -576,7 +576,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | New Terminal Tab | untested | |
 | New Terminal Beside | untested | |
 | New Terminal Below | untested | |
-| Ask an Agent | missing | |
+| Ask an Agent | done | crates/lilo-app/tests/support/agents.rs |
 | Open Location... | done | crates/lilo-app/tests/support/focus.rs |
 | Open File... | untested | |
 | Open as Tab | untested | |
@@ -692,7 +692,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| Open for agents | missing | |
+| Open for agents | missing | waits for a status item API |
 | Show Lilo | missing | |
 | Quit Lilo | missing | |
 
@@ -772,5 +772,5 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese | missing | |
 | Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | missing | |
 | AppleScript dictionary, Shortcuts actions and a Focus filter, bookmarks in Spotlight, Screen Time | missing | designed in NOTES.md |
-| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | missing | |
-| Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees | missing | |
+| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | missing | the tools, their consent and the Agents space are written; the cursor in pages, GIF export and the background host wait for Stitch |
+| Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees | done | crates/lilo-core/src/conversations/tests.rs |

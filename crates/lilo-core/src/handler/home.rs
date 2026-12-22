@@ -28,7 +28,7 @@ impl AppCore {
             .get(key, |id| id.and_then(|id| parse_id(id.trim_matches('"'))))
     }
 
-    fn profiles(&self) -> Vec<Id> {
+    pub(super) fn profiles(&self) -> Vec<Id> {
         let mut known = Vec::new();
         self.state.each(|key, _| {
             known.extend(key.strip_prefix("profile ").and_then(parse_id));
@@ -58,6 +58,15 @@ impl AppCore {
             self.put_profile(1, "Default", COLOR, true, now_ms());
             1
         })
+    }
+
+    pub fn profile_name(&self, id: Id) -> String {
+        self.state
+            .get(&format!("profile {}", format_id(id)), |value| {
+                let value = value.and_then(|value| json::parse(value).ok());
+                let name = value.as_ref().and_then(|value| text(value, "name"));
+                name.unwrap_or("Default").to_owned()
+            })
     }
 
     pub fn has_profile(&self, id: Id) -> bool {

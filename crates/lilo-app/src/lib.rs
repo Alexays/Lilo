@@ -1,9 +1,11 @@
 //! Stitch windows over shared profiles. The interface owns the layout of its named surfaces.
 mod addons;
 mod address;
+mod agents;
 mod blocker;
 mod changes;
 mod context;
+mod conversations;
 mod diagnostics;
 mod downloads;
 mod folder;
@@ -250,6 +252,8 @@ impl Host {
             let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
             let restyles = setting && key.is_some_and(|key| key.starts_with("terminal"));
             let locale = setting && key == Some("locale");
+            let agents = setting && key == Some("agentControlEnabled");
+            let talks = setting && key == Some("agentsEnabled");
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
@@ -268,6 +272,12 @@ impl Host {
             }
             if rests {
                 self.app.rest_soon().unwrap_or_else(Self::alert);
+            }
+            if agents {
+                self.app.follow_agents().unwrap_or_else(Self::alert);
+            }
+            if talks {
+                self.app.follow_conversations();
             }
             if locale {
                 self.app.refresh_menus().unwrap_or_else(Self::alert);
@@ -559,6 +569,43 @@ impl Host {
             | "reportIssue"
             | "reportBrokenPage"
             | "unlockDeveloperTools" => self.diagnose(action, payload)?,
+            "getAgentActivity"
+            | "agentControlResponse"
+            | "getAgentClients"
+            | "connectAgentClient"
+            | "previewAgentClient"
+            | "removeAgentClient"
+            | "revealAgentClientConfig"
+            | "copyAgentClientEntry"
+            | "revokeAgentClient"
+            | "setAgentClientPermission"
+            | "getAgentActionLog"
+            | "openAgentActionLog" => self.agents(action, payload)?,
+            "startConversation"
+            | "sendConversationPrompt"
+            | "cancelConversation"
+            | "answerConversation"
+            | "answerConversationQuestion"
+            | "setConversationMode"
+            | "setConversationConfig"
+            | "showConversation"
+            | "restoreConversation"
+            | "undoConversationFile"
+            | "loadAgentCatalog"
+            | "checkAgent"
+            | "signInAgent"
+            | "loadConversations"
+            | "chooseConversationProject"
+            | "searchConversationFiles"
+            | "previewConversationArtifact"
+            | "authenticateConversation"
+            | "answerConversationSignIn"
+            | "openConversationSignInTerminal"
+            | "loadConversationCommands"
+            | "switchConversationAgent"
+            | "openConversationChanges"
+            | "openConversationFile"
+            | "askAgent" => self.conversation_action(action, payload)?,
             "openPasswordsApp" => {
                 Shell::open_external("file:///System/Applications/Passwords.app")?;
             }

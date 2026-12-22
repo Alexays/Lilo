@@ -3,9 +3,11 @@
 //! save failures and recovery on the same callback. Sidebar patches go to chrome directly.
 
 mod address;
+pub mod agents;
 pub mod app;
 mod bookmarks;
 mod browsers;
+pub mod conversations;
 pub(crate) mod copy;
 mod downloads;
 mod favicons;

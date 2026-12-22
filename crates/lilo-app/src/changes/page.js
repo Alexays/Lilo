@@ -23,7 +23,8 @@ function make(tag, name, ...children) {
 const post = (route, body) => fetch(`${location.pathname}/${route}`, { method: "POST", body: JSON.stringify(body) });
 const escape = (text) => text.replace(/[&<]/g, (c) => (c === "&" ? "&amp;" : "&lt;"));
 
-let branch = false;
+const first = document.getElementById("mode").dataset.first;
+let against = first;
 let split = localStorage.split === "true";
 let root;
 let shown = "";
@@ -280,12 +281,13 @@ function pick(box, label, names, chosen, choose) {
 		}),
 	);
 }
-function compare(on) {
-	branch = on;
+function compare(mode) {
+	against = mode;
 	load();
 }
 function heads() {
-	pick($("mode"), say("Comparison"), ["Uncommitted", "Branch"], +branch, (at) => compare(at === 1));
+	const modes = [...new Set([first, "Uncommitted", "Branch"])];
+	pick($("mode"), say("Comparison"), modes, modes.indexOf(against), (at) => compare(modes[at]));
 	pick($("layout"), say("Diff Layout"), ["Unified", "Split"], +split, (at) => {
 		split = at === 1;
 		localStorage.split = split;
@@ -297,7 +299,7 @@ function heads() {
 let turn = 0;
 async function load(tree) {
 	const mine = ++turn;
-	const reply = await post("diff", { branch, root: tree }).then((reply) => reply.text());
+	const reply = await post("diff", { against, root: tree }).then((reply) => reply.text());
 	// Nothing moved since: what is folded, selected or scrolled to stays.
 	if (mine !== turn || reply === shown) return;
 	shown = reply;
@@ -318,13 +320,15 @@ async function load(tree) {
 	const all = files.reduce((sum, file) => ({ plus: sum.plus + file.plus, minus: sum.minus + file.minus }), { plus: 0, minus: 0 });
 	$("counts").replaceChildren(...(files.length ? [say("%@ files", files.length), " ", stat(all)] : []));
 	heads();
+	const branch = against === "Branch";
 	const other = make("button", "", say(branch ? "Show Uncommitted Changes" : "Compare with Branch Base"));
-	other.onclick = () => compare(!branch);
+	other.onclick = () => compare(branch ? "Uncommitted" : "Branch");
 	if (diff.patch === undefined) {
 		if (branch) empty(say("No main or master branch to compare with."), "", other);
 		else empty(say("Lilo could not read this repository."), say("Check that git is installed and the folder is a repository."));
 	} else if (diff.large) empty(say("Changes too large to show"), "");
 	else if (files.length) show();
+	else if (against === "Conversation") empty(say("No changes in this conversation"), say("The project is as it was at the conversation's first prompt."));
 	else if (branch) empty(say("No changes on this branch"), say("Nothing differs from %@.", diff.base), other);
 	else empty(say("No uncommitted changes"), say("The working tree matches the last commit."), other);
 	$("diff").scrollTop = at;

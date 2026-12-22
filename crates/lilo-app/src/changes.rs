@@ -1,6 +1,8 @@
 //! What the working tree of a repository changes, in a page of the app's own: over a terminal, or in a tab beside it.
 pub mod git;
 
+use git::Against;
+
 use super::{
     App, Host, Id, Rc, Result, Surface, Value,
     addons::{list, object, string},
@@ -36,12 +38,14 @@ const WORDS: &[&str] = &[
     "Close",
     "Compare with Branch Base",
     "Comparison",
+    "Conversation",
     "Deleted",
     "Diff Layout",
     "Generated file, %d lines folded. Click to show.",
     "Lilo could not read this repository.",
     "Modified",
     "New File",
+    "No changes in this conversation",
     "No changes on this branch",
     "No main or master branch to compare with.",
     "No uncommitted changes",
@@ -51,6 +55,7 @@ const WORDS: &[&str] = &[
     "Show Uncommitted Changes",
     "Split",
     "Switch Worktree",
+    "The project is as it was at the conversation's first prompt.",
     "The working tree matches the last commit.",
     "Uncommitted",
     "Unified",
@@ -68,6 +73,8 @@ pub struct Changes {
     words: String,
     /// Whether it opens over a terminal, with what closes it or keeps it.
     over: bool,
+    /// The first checkpoint of the conversation it shows the changes of.
+    since: Option<String>,
 }
 
 impl std::fmt::Debug for Changes {
@@ -88,7 +95,13 @@ fn parameter(query: &str, key: &str) -> Option<String> {
 }
 
 impl Changes {
-    pub fn new(id: Id, root: PathBuf, settings: &Arc<Settings>, over: bool) -> Arc<Self> {
+    pub fn new(
+        id: Id,
+        root: PathBuf,
+        settings: &Arc<Settings>,
+        over: bool,
+        since: Option<String>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             id,
             settings: Arc::clone(settings),
@@ -96,6 +109,7 @@ impl Changes {
             target: Mutex::default(),
             words: words::catalog(WORDS),
             over,
+            since,
         })
     }
 
@@ -146,6 +160,11 @@ impl Changes {
                 let page = include_str!("changes/page.html");
                 let page = page.replace("{style}", &self.style());
                 let page = page.replace("{peek}", if self.over { "" } else { "hidden" });
+                let first = match self.since {
+                    Some(_) => "Conversation",
+                    None => "Uncommitted",
+                };
+                let page = page.replace("{first}", first);
                 // Nothing in the words can end the element they are in.
                 let page = page.replace("{words}", &self.words.replace('<', "\\u003c"));
                 response("text/html; charset=utf-8", page)
@@ -186,7 +205,7 @@ impl Changes {
         }
     }
 
-    /// The diff the page asks for: `{"branch":bool,"root":"another worktree"}`.
+    /// The diff the page asks for: `{"against":"Branch","root":"another worktree"}`.
     fn diff(&self, ask: &Value<'_>) -> Value<'static> {
         if let Some(asked) = ask.get("root").and_then(Value::as_str)
             && git::worktrees(&self.root())
@@ -206,7 +225,12 @@ impl Changes {
             ("branch", string(&git::branch(&root).unwrap_or_default())),
             ("worktrees", list(&git::worktrees(&root))),
         ];
-        if let Some(diff) = git::diff(&root, ask.get("branch").is_some_and(Value::truthy)) {
+        let against = match (ask.get("against").and_then(Value::as_str), &self.since) {
+            (Some("Branch"), _) => Against::Branch,
+            (Some("Conversation"), Some(tree)) => Against::Tree(tree),
+            _ => Against::Head,
+        };
+        if let Some(diff) = git::diff(&root, against) {
             self.target
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -249,8 +273,9 @@ impl Host {
         (self.peek.view() == Some(view)).then_some((terminal, id))
     }
 
-    /// Shows the changes of a terminal's repository over it, or closes them.
-    pub(super) fn show_changes(&self, tab: Option<Id>) -> Result<()> {
+    /// Shows the changes of a terminal's or a conversation's repository over it, or closes them. Those of a conversation
+    /// start at the checkpoint `since`.
+    pub(super) fn show_changes(&self, tab: Option<Id>, since: Option<String>) -> Result<()> {
         let Some(tab) = tab.or_else(|| self.active()) else {
             return Ok(());
         };
@@ -277,6 +302,7 @@ impl Host {
             root,
             &self.app.profiles.home.settings,
             true,
+            since,
         ));
         let state = self.view_context(None)?.1;
         let view = self.app.profiles.own_page(id, served, state)?;
@@ -359,7 +385,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let settings = Arc::new(Settings::open(&dir, "settings").unwrap().0);
         words::speak(Some("en"));
-        let changes = Changes::new(1, root.clone(), &settings, false);
+        let changes = Changes::new(1, root.clone(), &settings, false, None);
         let page = String::from_utf8(changes.answer("", "", &Value::Null).body).unwrap();
         assert!(page.contains(r#""Before":"Before""#) && page.contains(r#""one":"%@ file""#));
         assert!(page.contains("--green:#"));

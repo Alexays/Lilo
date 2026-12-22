@@ -503,6 +503,7 @@ impl Host {
         let enabled = match command {
             "closeTab" => active.is_some() || self.shell_open.get() || self.peek.view().is_some(),
             "openPeek" => self.peek.view().is_some(),
+            "askAgent" => self.agents_enabled(),
             "goBack" => view().is_some_and(|state| state.history_index() > 0),
             "goForward" => view().is_some_and(|state| {
                 (state.history_index() as usize) + 1 < state.history_entries().len()
