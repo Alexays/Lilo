@@ -151,7 +151,9 @@ fn a_file_lilo_cannot_parse_is_never_rewritten() {
     }
     // The machine's own programs can be listed too.
     let listed = registry.known();
-    let mut listed = listed.iter().filter(|known| ["zed", "cursor"].contains(&known.harness.id));
+    let mut listed = listed
+        .iter()
+        .filter(|known| ["zed", "cursor"].contains(&known.harness.id));
     assert!(listed.clone().count() == 2 && listed.all(|known| known.copy_only));
     let codex = home.0.join(".codex/config.toml");
     fs::create_dir_all(codex.parent().unwrap()).unwrap();

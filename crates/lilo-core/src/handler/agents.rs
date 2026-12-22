@@ -10,7 +10,7 @@ use std::io;
 
 const SPACES: &str = "agentsSpaceId";
 const PROFILE: &str = "agentsProfileId";
-const COLOR: &str = "#6a56ee";
+pub(super) const COLOR: &str = "#6a56ee";
 
 impl AppCore {
     /// Where every Lilo keeps this folder's data.

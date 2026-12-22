@@ -26,7 +26,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use stitch_sdk::json::Value;
+use stitch_sdk::{json::Value, window::Secrets};
 
 const VERSIONS: [&str; 3] = ["2024-11-05", "2025-03-26", "2025-06-18"];
 /// Requests are small JSON: files travel as paths, never inline.
@@ -360,11 +360,10 @@ fn serve(stream: UnixStream, desk: &Arc<dyn Desk>) {
     desk.left(&session);
 }
 
-/// 128 bits no other program can guess: the standard hasher's keys come from the system.
+/// 128 bits no other program can guess.
 pub fn secret() -> String {
-    use std::hash::{BuildHasher as _, RandomState};
-    let half = || RandomState::new().hash_one(SystemTime::now());
-    format!("{:016x}{:016x}", half(), half())
+    let bits = Secrets::random().expect("the system gives random bytes");
+    format!("{:032x}", u128::from_ne_bytes(bits))
 }
 
 fn result(id: &Json, result: Json) -> Json {

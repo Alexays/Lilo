@@ -869,7 +869,7 @@ pub(crate) fn executable(path: &Path) -> bool {
 
 /// Runs a program with no input: whether it succeeded and what it said, none when it could not start or outlived
 /// `limit`.
-fn run(program: &str, arguments: &[&str], limit: Duration) -> Option<(bool, String)> {
+pub(crate) fn run(program: &str, arguments: &[&str], limit: Duration) -> Option<(bool, String)> {
     let mut child = Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
