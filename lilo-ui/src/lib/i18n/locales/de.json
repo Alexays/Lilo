@@ -2128,6 +2128,8 @@
 		"Download Failed": "Download fehlgeschlagen",
 		"Keep Awake Until Done": "Bis zum Abschluss wach halten",
 		"Sleep is back on": "Ruhezustand ist wieder aktiviert",
+		"The battery is below %d%%.": "Der Batteriestand liegt unter %d%%.",
+		"The Mac is too hot.": "Der Mac ist zu heiß.",
 		"Never Sleep": "Nie in Ruhezustand",
 		"Commands kept the Mac awake for the maximum duration.": "Befehle haben den Mac für die maximale Dauer wach gehalten.",
 		"Show Next Waiting Terminal": "Nächstes wartendes Terminal anzeigen",

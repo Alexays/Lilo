@@ -2128,6 +2128,8 @@
 		"Download Failed": "Download Failed",
 		"Keep Awake Until Done": "Keep Awake Until Done",
 		"Sleep is back on": "Sleep is back on",
+		"The battery is below %d%%.": "The battery is below %d%%.",
+		"The Mac is too hot.": "The Mac is too hot.",
 		"Never Sleep": "Never Sleep",
 		"Commands kept the Mac awake for the maximum duration.": "Commands kept the Mac awake for the maximum duration.",
 		"Show Next Waiting Terminal": "Show Next Waiting Terminal",

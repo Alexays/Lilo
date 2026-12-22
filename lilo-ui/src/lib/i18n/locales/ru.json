@@ -2128,6 +2128,8 @@
 		"Download Failed": "Ошибка загрузки",
 		"Keep Awake Until Done": "Не давать засыпать до завершения",
 		"Sleep is back on": "Режим сна снова разрешён",
+		"The battery is below %d%%.": "Заряд батареи ниже %d%%.",
+		"The Mac is too hot.": "Mac перегрелся.",
 		"Never Sleep": "Не усыплять",
 		"Commands kept the Mac awake for the maximum duration.": "Достигнуто предельное время работы Mac без сна во время команд.",
 		"Show Next Waiting Terminal": "Показать следующий ожидающий терминал",

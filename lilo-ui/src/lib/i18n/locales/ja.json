@@ -2128,6 +2128,8 @@
 		"Download Failed": "ダウンロード失敗",
 		"Keep Awake Until Done": "完了までスリープを防止",
 		"Sleep is back on": "スリープが再び有効になりました",
+		"The battery is below %d%%.": "バッテリー残量が %d%% を下回りました。",
+		"The Mac is too hot.": "Mac が熱くなりすぎています。",
 		"Never Sleep": "スリープしない",
 		"Commands kept the Mac awake for the maximum duration.": "コマンドによるスリープ防止が上限時間に達しました。",
 		"Show Next Waiting Terminal": "次の待機中ターミナルを表示",

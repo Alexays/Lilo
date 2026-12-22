@@ -2128,6 +2128,8 @@
 		"Download Failed": "다운로드 실패",
 		"Keep Awake Until Done": "완료될 때까지 잠자기 방지",
 		"Sleep is back on": "잠자기가 다시 활성화되었습니다",
+		"The battery is below %d%%.": "배터리가 %d%% 미만입니다.",
+		"The Mac is too hot.": "Mac이 너무 뜨겁습니다.",
 		"Never Sleep": "잠자기 안 함",
 		"Commands kept the Mac awake for the maximum duration.": "명령이 최대 시간 동안 Mac의 잠자기를 방지했습니다.",
 		"Show Next Waiting Terminal": "다음 대기 중인 터미널 보기",

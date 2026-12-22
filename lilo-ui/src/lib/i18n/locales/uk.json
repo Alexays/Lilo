@@ -2128,6 +2128,8 @@
 		"Download Failed": "Не вдалося завантажити",
 		"Keep Awake Until Done": "Не засинати до завершення",
 		"Sleep is back on": "Сон знову дозволено",
+		"The battery is below %d%%.": "Заряд батареї нижче %d%%.",
+		"The Mac is too hot.": "Mac надто нагрівся.",
 		"Never Sleep": "Не присипляти",
 		"Commands kept the Mac awake for the maximum duration.": "Досягнуто максимального часу без сну під час виконання команд.",
 		"Show Next Waiting Terminal": "Показати наступний термінал в очікуванні",

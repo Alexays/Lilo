@@ -2128,6 +2128,8 @@
 		"Download Failed": "Download mislukt",
 		"Keep Awake Until Done": "Blijf wakker tot voltooid",
 		"Sleep is back on": "Sluimerstand is weer toegestaan",
+		"The battery is below %d%%.": "De batterij is onder %d%%.",
+		"The Mac is too hot.": "De Mac is te warm.",
 		"Never Sleep": "Nooit laten sluimeren",
 		"Commands kept the Mac awake for the maximum duration.": "Commando's hebben de Mac gedurende de maximale tijd wakker gehouden.",
 		"Show Next Waiting Terminal": "Toon volgende wachtende terminal",

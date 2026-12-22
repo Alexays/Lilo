@@ -2128,6 +2128,8 @@
 		"Download Failed": "Pobieranie nie powiodło się",
 		"Keep Awake Until Done": "Zapobiegaj usypianiu do zakończenia",
 		"Sleep is back on": "Usypianie znowu włączone",
+		"The battery is below %d%%.": "Poziom baterii spadł poniżej %d%%.",
+		"The Mac is too hot.": "Mac jest zbyt gorący.",
 		"Never Sleep": "Nigdy nie usypiaj",
 		"Commands kept the Mac awake for the maximum duration.": "Polecenia zapobiegały usypianiu Maca przez maksymalny czas.",
 		"Show Next Waiting Terminal": "Pokaż następny oczekujący terminal",

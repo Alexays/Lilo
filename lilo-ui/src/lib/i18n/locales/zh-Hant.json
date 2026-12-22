@@ -2128,6 +2128,8 @@
 		"Download Failed": "下載失敗",
 		"Keep Awake Until Done": "保持喚醒直到完成",
 		"Sleep is back on": "已恢復允許睡眠",
+		"The battery is below %d%%.": "電池電量低於 %d%%。",
+		"The Mac is too hot.": "Mac 溫度過高。",
 		"Never Sleep": "永不睡眠",
 		"Commands kept the Mac awake for the maximum duration.": "指令已讓 Mac 保持喚醒達最長時間。",
 		"Show Next Waiting Terminal": "顯示下一個等待中的終端機",
