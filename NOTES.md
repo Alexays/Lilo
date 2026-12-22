@@ -978,10 +978,11 @@ With "Stay open for agents" on, closing the last window hides it and leaves the 
 lilo_core::conversations::Host holds them, each behind a lock of its own, and speaks the Agent Client Protocol in both versions over the agent's pipes. What waits on an agent has its own thread. The app hears `News` and only posts them to the main thread, since they are told with locks held. Lock order: starting, then talk. One clock thread sleeps until the next idle stop, save or count.
 An agent starts at its conversation's first use and stops after 10 minutes without work, unless it cannot take a session back. Threads are in Agents/Conversations, readiness in Agents/readiness.json, in the Swift app's format.
 In the tree a conversation is a folder that its agent tab heads, then the pages its agent opens. Closing the tab closes them first, so that reopening brings the conversation back before its pages. Its thread stays on disk until Lilo quits.
+A local picture of a thread is asked for at ./conversation-file/<path>, which the interface's page has no file for: conversations::local_image answers with pictures of the open conversations' folders alone.
 A sign-in on a terminal runs on a session no tab shows, wide enough for a link, whose screen the thread draws. It can move to a terminal tab.
 Changes opens over a conversation on what it changed since its first prompt, untracked files included.
-Limits: Changes kept in a tab lose the comparison with the first prompt. A file opens by its extension, any other is shown in the Finder. Local images of a thread do not show: the interface asks for them at lilo-chrome://ui/conversation-file/, which nothing serves.
-Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe, a GIF encoder, and a page's resources answered by the app (`Context::load_script_file` with a callback for unknown paths).
+Limits: Changes kept in a tab lose the comparison with the first prompt. A file opens by its extension, any other is shown in the Finder.
+Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe, and a PNG decoder.
 Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. It has not run.
 
 ## Screen shares

@@ -6,7 +6,7 @@ mod sign_in;
 use super::{
     Id, Rc,
     agents::{on_main, post},
-    chrome,
+    chrome, terminal,
     windows::App,
     words::say,
 };
@@ -23,6 +23,8 @@ use lilo_store::tabs::Node;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::Duration,
 };
@@ -30,6 +32,9 @@ use stitch_sdk::window::{Attention, Dialog, Notifications, WindowApp};
 
 /// Starts the identifier of a conversation's notification, which its tab ends.
 pub(super) const NOTIFICATION: &str = "lilo.conversation.";
+/// The pictures a thread shows, and how large.
+const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "avif"];
+const PICTURE: u64 = 20_000_000;
 /// How long a file of the web can take: an agent can be large.
 const DOWNLOAD: Duration = Duration::from_mins(10);
 
@@ -59,6 +64,24 @@ impl Conversations {
 
 fn send(window: u64, event: &Json) {
     chrome::send(window, value::text(event).as_bytes());
+}
+
+/// The picture of a thread the interface asks for at `conversation-file/` and its path.
+pub(super) fn local_image(asked: &Path) -> Option<Vec<u8>> {
+    let host = terminal::app()?.conversations.host()?;
+    let tabs = host.tabs().into_iter();
+    picture(asked, tabs.filter_map(|tab| host.working_folder(tab)))
+}
+
+/// A picture in one of `folders`, those of the open conversations, wherever links lead: nothing else of the disk.
+fn picture(asked: &Path, mut folders: impl Iterator<Item = PathBuf>) -> Option<Vec<u8>> {
+    let file = Path::new("/").join(asked.strip_prefix("conversation-file").ok()?);
+    let file = fs::canonicalize(file).ok()?;
+    let kind = file.extension()?.to_str()?.to_ascii_lowercase();
+    let meta = fs::metadata(&file).ok()?;
+    let within = |folder| fs::canonicalize(folder).is_ok_and(|folder| file.starts_with(folder));
+    let shown = PICTURES.contains(&&*kind) && meta.is_file() && meta.len() < PICTURE;
+    (shown && folders.any(within)).then(|| fs::read(&file).ok())?
 }
 
 /// The buttons of a permission a conversation asks for: its request and the option each one picks, then its title. A
@@ -420,4 +443,35 @@ fn a_permission_is_answered_from_its_notification_a_question_is_not() {
     );
     assert!(read(true).is_empty());
     assert!(buttons(&object! {}).is_empty());
+}
+
+#[test]
+fn a_thread_shows_the_pictures_of_its_folder_alone() {
+    let root = std::env::temp_dir().join(format!("lilo-pictures-{}", std::process::id()));
+    let project = root.join("project");
+    fs::create_dir_all(&project).unwrap();
+    for file in ["project/a b.PNG", "project/notes.md", "secret.png"] {
+        fs::write(root.join(file), file).unwrap();
+    }
+    std::os::unix::fs::symlink(root.join("secret.png"), project.join("link.png")).unwrap();
+    let read = |file: &str| {
+        let path = root.join(file);
+        let asked = Path::new("conversation-file").join(path.strip_prefix("/").unwrap());
+        picture(&asked, std::iter::once(project.clone()))
+    };
+    assert_eq!(
+        read("project/a b.PNG").as_deref(),
+        Some(&b"project/a b.PNG"[..])
+    );
+    for file in [
+        "project/notes.md",
+        "project/link.png",
+        "project/../secret.png",
+        "secret.png",
+        "project/gone.png",
+    ] {
+        assert_eq!(read(file), None, "{file}");
+    }
+    assert_eq!(picture(Path::new("index.png"), std::iter::empty()), None);
+    fs::remove_dir_all(root).unwrap();
 }

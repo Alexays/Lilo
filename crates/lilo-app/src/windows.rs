@@ -5,7 +5,7 @@ use super::{
     agents::Agents,
     chrome,
     controls::Controls,
-    conversations::Conversations,
+    conversations::{self, Conversations},
     diagnostics::Diagnostics,
     filters, folder,
     imports::Imports,
@@ -339,12 +339,13 @@ impl App {
             height: height as u32,
             scale: window.backing_scale() as f32,
         };
-        let page = self.context.load_script_file(
+        let page = self.context.load_script_file_with(
             &self.package.resource("build/chrome-ui"),
             "index.html",
             &["lilo", "core"],
             &[("boot.js", boot)],
             size,
+            conversations::local_image,
         )?;
         let child = window.mount_ui_page(&page.ui_handle(), Rect::new(0., 0., width, height))?;
         Ok((page, child))
