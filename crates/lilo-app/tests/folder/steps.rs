@@ -138,7 +138,7 @@ pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> 
     // The settings list the extensions of the profiles the window does not show.
     let home = AppCore::open(root)?;
     let mut extensions = BTreeMap::new();
-    let mut page = probe::attach(context)?;
+    let mut page = probe::open(context)?;
     for &window in windows.iter().chain([&1]) {
         chrome::attach(window, page.ui_handle());
     }

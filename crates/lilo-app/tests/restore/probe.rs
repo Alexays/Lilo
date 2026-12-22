@@ -40,13 +40,7 @@ pub fn watch(context: &Context) -> Result<Watch<'_>> {
     Ok(Watch { page, interface })
 }
 
-pub fn attach(context: &Context) -> Result<ScriptedPage<'_>> {
-    let page = open(context)?;
-    chrome::attach(1, page.ui_handle());
-    Ok(page)
-}
-
-fn open(context: &Context) -> Result<ScriptedPage<'_>> {
+pub fn open(context: &Context) -> Result<ScriptedPage<'_>> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/restore");
     let receive =
         "window.__lilo = {receive: e => window.webkit.messageHandlers.probe.postMessage(e)};";

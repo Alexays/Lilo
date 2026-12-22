@@ -11,12 +11,12 @@ const PAGE: &str = concat!(
     "const bytes=new Uint8Array(8044),v=new DataView(bytes.buffer);",
     "[...'RIFF'].forEach((c,i)=>bytes[i]=c.charCodeAt());v.setUint32(4,8036,true);",
     "[...'WAVEfmt '].forEach((c,i)=>bytes[8+i]=c.charCodeAt());v.setUint32(16,16,true);v.setUint16(20,1,true);",
-    "v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);",
-    "v.setUint16(34,8,true);[...'data'].forEach((c,i)=>bytes[36+i]=c.charCodeAt());v.setUint32(40,8000,true);",
-    "for(let i=44;i<8044;i++)bytes[i]=i%16<8?100:156;",
-    "const sound=new Audio(URL.createObjectURL(new Blob([bytes],{type:'audio/wav'})));sound.loop=true;",
+    "v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);",
+    "v.setUint16(34,16,true);[...'data'].forEach((c,i)=>bytes[36+i]=c.charCodeAt());v.setUint32(40,8000,true);",
+    "for(let i=44;i<8044;i+=2)v.setInt16(i,i%32<16?-7000:7000,true);",
+    "const sound=new Audio('data:audio/wav;base64,'+bytes.toBase64());sound.loop=true;",
     "sound.onplaying=()=>document.title='Playing';sound.onpause=()=>document.title='Paused';",
-    "onclick=()=>sound.play()}</script></body>"
+    "onclick=()=>{document.title='Clicked';sound.play().catch(e=>document.title=e.name)}}</script></body>"
 );
 
 fn text<'a>(event: &'a Value<'_>, key: &str) -> &'a str {

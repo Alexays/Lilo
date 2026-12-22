@@ -84,7 +84,7 @@ fn scripts(b: &Browser, app: &WindowApp, hears: Hears<'_>) -> Result<()> {
 /// calendars nor the devices of this machine are read.
 pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     let context = Context::new()?;
-    let observer = RefCell::new(probe::attach(&context)?);
+    let observer = RefCell::new(probe::watch(&context)?);
     let hears = |name: &str, holds: &dyn Fn(&Value<'_>) -> bool| {
         probe::wait(app, &mut observer.borrow_mut(), name, holds);
     };
