@@ -1,8 +1,8 @@
 //! The memory and processor time Lilo's processes use: for the Process Manager, a tab's card, and a recording.
 //! Nothing is measured until one of them asks.
 use super::{
-    App, Host, Id, Rc, Result, WindowApp, chrome, diagnostics::now, page, system::completed,
-    tools::stamp,
+    App, Host, Id, Rc, Result, WindowApp, addons, chrome, diagnostics::now, page,
+    system::completed, tools::stamp,
 };
 use lilo_core::handler::{processes, tabs::format_id};
 use std::{
@@ -11,7 +11,7 @@ use std::{
     fmt::Write as _,
     time::{Duration, Instant},
 };
-use stitch_sdk::window::Shell;
+use stitch_sdk::{EngineProcess, ProcessRole, window::Shell};
 
 /// A share of the processor is one over the time since the last reading, which tells little once older.
 const STALE: Duration = Duration::from_secs(10);
@@ -30,6 +30,8 @@ struct Recording {
     since: Instant,
     /// The process, how long after the start, and what it used.
     samples: Vec<(u32, Duration, processes::Usage)>,
+    /// What each process of the engine last ran.
+    roles: HashMap<u32, ProcessRole>,
 }
 
 #[derive(Default)]
@@ -50,6 +52,21 @@ fn recording_changed(started: Option<f64>) -> String {
     format!(r#"{{"event":"perfRecordingChanged","startedAt":{started}}}"#)
 }
 
+/// What a process is called in a trace.
+const fn named(role: ProcessRole) -> &'static str {
+    match role {
+        ProcessRole::Page => "page",
+        ProcessRole::Cached => "cached page",
+        ProcessRole::Frame => "frame",
+        ProcessRole::Extension => "extension",
+        ProcessRole::Worker => "worker",
+        ProcessRole::Spare => "spare",
+        ProcessRole::Rtc => "calls",
+        ProcessRole::Gpu => "graphics",
+        ProcessRole::Media => "media",
+    }
+}
+
 /// The samples as a Chrome trace, which ui.perfetto.dev opens. Processes are numbered from 1, Lilo's own: the real
 /// numbers mean nothing elsewhere.
 fn trace(recording: &Recording, version: &str) -> String {
@@ -63,7 +80,10 @@ fn trace(recording: &Recording, version: &str) -> String {
         let number = 1 + number.unwrap_or_else(|| {
             known.push(*pid);
             let number = known.len();
-            let name = if number == 1 { "Lilo".to_owned() } else { format!("page {}", number - 1) };
+            let name = recording.roles.get(pid).map_or_else(
+                || "Lilo".to_owned(),
+                |&role| format!("{} {}", named(role), number - 1),
+            );
             let comma = if number == 1 { "" } else { "," };
             let _ = write!(
                 out,
@@ -101,6 +121,25 @@ impl Usage {
         ))
     }
 
+    /// Reads the processes a session has at the tick `at` of the recording begun at `since`, each once a tick: sessions
+    /// share some.
+    fn sample(&self, since: Instant, at: Duration, found: &[EngineProcess]) {
+        let mut recording = self.recording.borrow_mut();
+        let Some(running) = recording.as_mut().filter(|r| r.since == since) else {
+            return;
+        };
+        for process in found {
+            running.roles.insert(process.pid, process.role);
+            let mut tick = running.samples.iter().rev().take_while(|s| s.1 == at);
+            if tick.any(|sample| sample.0 == process.pid) {
+                continue;
+            }
+            if let Some(used) = self.read(process.pid) {
+                running.samples.push((process.pid, at, used));
+            }
+        }
+    }
+
     pub fn recording(&self) -> Option<f64> {
         self.recording.borrow().as_ref().map(|r| r.started)
     }
@@ -118,24 +157,40 @@ impl App {
             started,
             since,
             samples: Vec::new(),
+            roles: HashMap::new(),
         }));
         chrome::broadcast(recording_changed(Some(started)).as_bytes());
         self.sample(since)
     }
 
-    /// Reads every process once and comes back for the next time, while the recording begun at `since` runs.
+    /// Reads Lilo's process, has each session tell its own, and comes back for the next time, while the recording begun at `since` runs.
     fn sample(self: &Rc<Self>, since: Instant) -> Result<()> {
         let mut recording = self.usage.recording.borrow_mut();
         let Some(running) = recording.as_mut().filter(|r| r.since == since) else {
             return Ok(());
         };
         let at = since.elapsed();
-        for pid in std::iter::once(std::process::id()).chain(processes::pids().into_keys()) {
-            if let Some(used) = self.usage.read(pid) {
-                running.samples.push((pid, at, used));
-            }
+        let own = std::process::id();
+        if let Some(used) = self.usage.read(own) {
+            running.samples.push((own, at, used));
         }
         drop(recording);
+        for profile in self.profiles.opened() {
+            let private = self.profiles.privates(&profile).into_iter();
+            for space in std::iter::once(None).chain(private.map(|(space, _)| Some(space))) {
+                // A session about to end has no process to tell.
+                let _ = self
+                    .profiles
+                    .session(&profile, space)?
+                    .processes(move |found| {
+                        WindowApp::post(move || {
+                            if let (Some(app), Ok(found)) = (addons::app(), found) {
+                                app.usage.sample(since, at, &found);
+                            }
+                        });
+                    });
+            }
+        }
         if at > LONGEST {
             self.end_recording();
             return Ok(());
@@ -274,6 +329,39 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_reads_a_process_two_sessions_share_once_a_tick() {
+        let usage = Usage::default();
+        let since = Instant::now();
+        usage.recording.replace(Some(Recording {
+            started: 0.0,
+            since,
+            samples: Vec::new(),
+            roles: HashMap::new(),
+        }));
+        // The test's own process is one that can be read.
+        let found = |role| {
+            [EngineProcess {
+                pid: std::process::id(),
+                role,
+                view: None,
+            }]
+        };
+        let ticks = [0, 0, 500].map(Duration::from_millis);
+        for at in ticks {
+            usage.sample(since, at, &found(ProcessRole::Spare));
+        }
+        usage.sample(since, ticks[2], &found(ProcessRole::Page));
+        let late = since + Duration::from_secs(1);
+        usage.sample(late, ticks[2], &found(ProcessRole::Page));
+        let recording = usage.recording.take().unwrap();
+        assert_eq!(recording.samples.len(), 2);
+        assert_eq!(
+            recording.roles.into_values().collect::<Vec<_>>(),
+            [ProcessRole::Page]
+        );
+    }
+
+    #[test]
     fn perf_recording_changed_then_a_trace_that_names_each_process_once() {
         assert!(recording_changed(None).ends_with(r#""startedAt":null}"#));
         assert!(recording_changed(Some(1500.0)).ends_with(r#""startedAt":1500}"#));
@@ -285,7 +373,10 @@ mod tests {
                 sample(70, 0, None),
                 sample(90, 1, None),
                 sample(70, 500, Some(12.0)),
+                sample(91, 501, None),
+                sample(70, 1000, Some(12.0)),
             ],
+            roles: HashMap::from([(90, ProcessRole::Page), (91, ProcessRole::Gpu)]),
         };
         let trace = trace(&recording, "1.2");
         let trace = json::parse(&trace).unwrap();
@@ -297,10 +388,10 @@ mod tests {
             .filter(|event| text(event, "ph") == "M")
             .map(|event| text(event.get("args").unwrap(), "name"))
             .collect();
-        assert_eq!(names, ["Lilo", "page 1"]);
+        assert_eq!(names, ["Lilo", "page 1", "graphics 2"]);
         let last = events.last().unwrap();
         assert_eq!(text(last, "name"), "cpu %");
-        assert_eq!(last.get("ts").and_then(Value::as_f64), Some(500_000.0));
+        assert_eq!(last.get("ts").and_then(Value::as_f64), Some(1_000_000.0));
         assert_eq!(last.get("pid").and_then(Value::as_f64), Some(1.0));
     }
 }
