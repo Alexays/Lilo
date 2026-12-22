@@ -242,10 +242,6 @@ impl Host {
                 let entry = payload.get("entry").and_then(Value::as_str);
                 self.reopen(entry.and_then(|entry| entry.parse().ok()))?;
             }
-            "setSidebarCollapseLocked" => {
-                let locked = payload.get("locked").is_some_and(Value::truthy);
-                self.sidebar_locked.set(locked);
-            }
             _ => return Ok(false),
         }
         Ok(true)
@@ -527,7 +523,7 @@ impl Host {
                     "Hide Sidebar",
                     "Show Sidebar",
                 );
-                !self.sidebar_locked.get()
+                !self.controls.locked.get()
             }
             "toggleToolbar" => {
                 toggle(
@@ -545,6 +541,15 @@ impl Host {
             "bookmarkPage" => {
                 checked = self.section() == Some(Section::Bookmarked);
                 active.is_some()
+            }
+            "togglePerfRecording" => {
+                let recording = self.app.usage.recording().is_some();
+                toggle(
+                    recording,
+                    "Stop Performance Recording",
+                    "Record Performance Session",
+                );
+                true
             }
             "toggleMute" => {
                 let muted = active.is_some_and(|id| core.sound(id).1);

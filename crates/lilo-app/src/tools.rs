@@ -5,6 +5,7 @@ mod popups;
 mod qr;
 mod suggestions;
 use super::{Host, Id, Result, addons, parse_id, web_url, words::say};
+pub(super) use captures::stamp;
 use captures::with_image;
 pub(super) use devtools::DevTools;
 use lilo_core::chrome;
@@ -124,6 +125,7 @@ impl Host {
             "requestTabPreview" => {
                 if let Some(tab) = text("tabId").and_then(parse_id) {
                     self.preview(tab)?;
+                    self.tell_usage(tab)?;
                 }
             }
             "searchSuggestions" => {

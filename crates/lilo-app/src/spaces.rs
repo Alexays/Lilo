@@ -84,7 +84,8 @@ impl Host {
         if !home.profile_spaces(id).is_empty() {
             return Ok(());
         }
-        self.app.close_littles(id);
+        self.app
+            .close_littles(|little| little.profile.core.profile_id() == id);
         profiles.end(id);
         for event in home.delete_profile(id, heir)? {
             chrome::broadcast(&event);
@@ -112,6 +113,7 @@ impl Host {
         let owner = profiles.load(owner, true)?;
         if let Some(pages) = owner.core.delete_space(id)? {
             self.app.release(&pages)?;
+            self.app.close_littles(|little| little.private == Some(id));
             profiles.retire(id);
         }
         Ok(())

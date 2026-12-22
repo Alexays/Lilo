@@ -2,6 +2,7 @@
 use super::{
     Cell, ChildId, Context, Host, Id, Package, Path, Rc, RefCell, Result, ScriptedPage, Surface,
     Value, Window, WindowApp, addons, chrome,
+    controls::Controls,
     diagnostics::Diagnostics,
     folder,
     imports::Imports,
@@ -14,14 +15,16 @@ use super::{
     shortcuts::Shortcuts,
     surfaces, tabs,
     terminal::{self, Terminals},
-    tools, words,
+    tools,
+    usage::Usage,
+    words,
 };
 use lilo_core::handler::{Opening, app::AppCore};
 use lilo_store::app;
 use std::{rc::Weak, sync::Arc, time::Duration};
 use stitch_sdk::{
     Size,
-    window::{Rect, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{HotKey, Rect, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
@@ -53,6 +56,10 @@ pub(super) struct App {
     pub imports: Imports,
     pub devtools: RefCell<Vec<tools::DevTools>>,
     pub terminals: Terminals,
+    pub usage: Usage,
+    pub hot_key: RefCell<Option<HotKey>>,
+    /// The file of the icon shown, empty for the package's own.
+    pub icon: RefCell<String>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -111,6 +118,9 @@ impl App {
             imports: Imports::new(),
             devtools: RefCell::default(),
             terminals: Terminals::default(),
+            usage: Usage::default(),
+            hot_key: RefCell::default(),
+            icon: RefCell::default(),
         });
         addons::listen(&app);
         tools::listen();
@@ -180,6 +190,8 @@ impl App {
             }
         });
         super::system::follow(runtime);
+        self.hear_keys(None);
+        self.hear_anywhere();
         let app = Rc::downgrade(self);
         // Opening a window here would run inside the callback the system waits on.
         runtime.on_open_urls(move |urls| {
@@ -218,7 +230,7 @@ impl App {
     }
 
     /// The menus and the interface's hints follow a change of language or shortcuts.
-    pub fn refresh_menus(&self) -> Result<()> {
+    pub fn refresh_menus(self: &Rc<Self>) -> Result<()> {
         self.profiles.home.settings.get("locale", words::speak);
         let mut shortcuts = self.shortcuts.borrow_mut();
         shortcuts.name();
@@ -227,6 +239,7 @@ impl App {
         }
         chrome::broadcast(&shortcuts.hints());
         drop(shortcuts);
+        self.hear_anywhere();
         self.extension_keys()
     }
 
@@ -345,7 +358,7 @@ impl App {
             recent: tabs::Recent::default(),
             early: pages::Early::default(),
             tools: tools::Tools::default(),
-            sidebar_locked: Cell::default(),
+            controls: Controls::default(),
             listed,
         });
         chrome::attach(id, ui);
@@ -429,6 +442,7 @@ impl App {
             return;
         }
         drop(self.littles.take());
+        drop(self.hot_key.take());
         self.devtools.take();
         let windows = self.windows.take();
         for window in &windows {
@@ -504,6 +518,9 @@ impl Host {
                     self.recheck_imports();
                     self.read_wallpaper().unwrap_or_else(Self::alert);
                     self.app.place_tabs();
+                    if self.app.started.get() {
+                        self.app.show_icon();
+                    }
                     self.app.extension_keys().unwrap_or_else(Self::alert);
                 }
                 self.record();
@@ -511,6 +528,7 @@ impl Host {
             }
             WindowEvent::Fullscreen(full) => {
                 notify("windowFullscreenChanged", "isFullscreen", full);
+                self.align_controls();
             }
             WindowEvent::CloseRequested => self.close().unwrap_or_else(Self::alert),
         }

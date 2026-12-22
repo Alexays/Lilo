@@ -1,6 +1,7 @@
 //! What a bug report needs: when each part of the launch was ready, the interface's errors, and the forms on GitHub.
 use super::{
-    Host, Result, Value, chrome, host, json, onboarding::version, tabs::plain, web_url, words::say,
+    Host, Result, Value, chrome, host, json, onboarding::version, system::completed, tabs::plain,
+    web_url,
 };
 use std::{
     cell::RefCell,
@@ -24,7 +25,7 @@ pub(super) struct Diagnostics {
     errors: RefCell<VecDeque<(f64, String)>>,
 }
 
-fn now() -> f64 {
+pub(super) fn now() -> f64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     now.unwrap_or_default().as_secs_f64() * 1000.0
 }
@@ -82,7 +83,7 @@ impl Diagnostics {
     }
 
     /// `startupMetricsLoaded`.
-    fn metrics(&self) -> Vec<u8> {
+    fn metrics(&self, recording: Option<f64>) -> Vec<u8> {
         let mut out = br#"{"event":"startupMetricsLoaded","summary":{"#.to_vec();
         let marks = self.marks.borrow();
         if let Some(boot) = self.boot() {
@@ -104,7 +105,11 @@ impl Diagnostics {
             self.entry(&mut out, id, *at, "message", message);
             out.extend_from_slice(br#","category":"interface"}"#);
         }
-        out.extend_from_slice(b"]}");
+        out.push(b']');
+        if let Some(started) = recording {
+            let _ = write!(out, r#","perfRecordingStartedAt":{started:.0}"#);
+        }
+        out.push(b'}');
         out
     }
 
@@ -178,18 +183,18 @@ impl Host {
                     chrome::send(self.id, event);
                 }
             }
-            "getStartupMetrics" => chrome::send(self.id, &diagnostics.metrics()),
+            "getStartupMetrics" => {
+                let recording = self.app.usage.recording();
+                chrome::send(self.id, &diagnostics.metrics(recording));
+            }
             "copyDiagnosticsReport" => {
                 let copied = Clipboard::write(&plain(&diagnostics.report())).is_ok();
-                let (message, level) = if copied {
-                    ("Diagnostics report copied", "info")
+                let message = if copied {
+                    "Diagnostics report copied"
                 } else {
-                    ("Unable to copy diagnostics report", "error")
+                    "Unable to copy diagnostics report"
                 };
-                let mut event = br#"{"event":"settingsActionCompleted","action":"copyDiagnosticsReport","message":"#.to_vec();
-                json::string(&mut event, &say(message));
-                let _ = write!(event, r#","level":"{level}"}}"#);
-                chrome::send(self.id, &event);
+                completed(self.id, action, message, copied);
             }
             "reportIssue" => self.new_tab(&issue(None), false)?,
             "reportBrokenPage" => {
@@ -241,7 +246,9 @@ mod tests {
         at(READY, 30.0);
         at("early", -5.0);
         hear("reportChromeError", r#"{"message":"a \"quoted\" error"}"#);
-        let event = json::parse(&diagnostics.metrics()).unwrap().into_owned();
+        let event = json::parse(&diagnostics.metrics(Some(1500.0)))
+            .unwrap()
+            .into_owned();
         let list = |key| event.get(key).and_then(Value::as_array).unwrap();
         let marks: Vec<_> = list("marks")
             .iter()
@@ -260,6 +267,8 @@ mod tests {
             ]
         );
         assert_eq!(list("traces").len(), 1);
+        let recording = event.get("perfRecordingStartedAt");
+        assert_eq!(recording.and_then(Value::as_f64), Some(1500.0));
         let summary = event.get("summary").unwrap();
         let boot = summary
             .get("bootDurationMilliseconds")

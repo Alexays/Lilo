@@ -53,6 +53,16 @@ xcrun actool "$ICON" --compile "$RESOURCES" --app-icon "$ICON_NAME" --platform m
     --minimum-deployment-target "$MACOS" --output-partial-info-plist /dev/null >/dev/null
 [ "$ICON_NAME" = AppIcon ] || /bin/mv -f "$RESOURCES/$ICON_NAME.icns" "$RESOURCES/AppIcon.icns"
 
+# The icons to choose from (icons.rs): full size for the Dock, small for the settings.
+ditto Lilo/Resources/AppIcons "$RESOURCES/AppIcons"
+SMALL="$RESOURCES/chrome-ui/app-icons"
+mkdir "$SMALL"
+sips -s format png -Z 128 "$RESOURCES/AppIcon.icns" --out "$SMALL/classic.png" >/dev/null
+sips -Z 128 "$RESOURCES/AppIcons/"*.png --out "$SMALL" >/dev/null
+for icon in "$RESOURCES/AppIcons/halloween/"*.png; do
+    sips -Z 128 "$icon" --out "$SMALL/$(basename "$icon" .png)-seasonal.png" >/dev/null
+done
+
 PLIST="$APP/Contents/Info.plist"
 sed -e "s|\$(LILO_APP_NAME)|$NAME|; s|\$(PRODUCT_BUNDLE_IDENTIFIER)|$ID|; s|\$(MARKETING_VERSION)|$VERSION|" \
     -e "s|\$(CURRENT_PROJECT_VERSION)|$BUILD|; s|\$(STITCH_COMMIT)|$STITCH_COMMIT|; s|\$(SPARKLE_PUBLIC_ED_KEY)|$KEY|" \

@@ -320,6 +320,16 @@ pub fn local_day_start(ms: i64) -> i64 {
         .map_or(ms, |day| day.timestamp().as_millisecond())
 }
 
+/// Today's year, month and day in the system's time zone.
+pub fn local_date() -> (i32, i32, i32) {
+    let today = jiff::Zoned::now().date();
+    (
+        today.year().into(),
+        today.month().into(),
+        today.day().into(),
+    )
+}
+
 /// A background flush and the changes it writes.
 type Flush = (JoinHandle<io::Result<Run>>, Arc<Vec<Change>>);
 /// A background merge, the bytes its buffers took, and the runs it replaces.

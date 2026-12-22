@@ -135,6 +135,21 @@ impl Profiles {
         })
     }
 
+    /// The session of `profile`, or of its private space.
+    pub fn session(
+        &self,
+        profile: &Profile,
+        private: Option<Id>,
+    ) -> stitch_sdk::Result<ProfileHandle> {
+        let Some(space) = private else {
+            return Ok(profile.web.handle());
+        };
+        let open = self.private.borrow();
+        open.get(&space)
+            .map(|(_, web)| web.handle())
+            .ok_or(stitch_sdk::Error::Invalid)
+    }
+
     fn create(
         core: &Core,
         engine: &EngineHandle,
@@ -232,13 +247,7 @@ impl Host {
 
     /// The session of the window's profile, or of its private space.
     pub(super) fn session(&self, private: Option<Id>) -> stitch_sdk::Result<ProfileHandle> {
-        let Some(space) = private else {
-            return Ok(self.profile.borrow().web.handle());
-        };
-        let open = self.app.profiles.private.borrow();
-        open.get(&space)
-            .map(|(_, profile)| profile.handle())
-            .ok_or(stitch_sdk::Error::Invalid)
+        self.app.profiles.session(&self.profile.borrow(), private)
     }
 
     /// The window shows a space of `next` now.
