@@ -1,5 +1,6 @@
 pub mod addons;
 pub mod agents;
+pub mod control;
 pub mod editor;
 pub mod events;
 pub mod fixture;

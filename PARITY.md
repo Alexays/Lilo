@@ -9,7 +9,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Name | State | Proof |
 | --- | --- | --- |
 | acceptExtensionHostAccessRequest | done | crates/lilo-app/tests/support/addons/commands.rs |
-| agentControlResponse | untested | |
+| agentControlResponse | done | crates/lilo-app/tests/support/control.rs |
 | allowCertificateException | untested | |
 | allowPopups | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | answerConversation | done | crates/lilo-app/tests/support/agents.rs |
@@ -47,7 +47,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | completeOnboarding | done | crates/lilo-app/src/onboarding.rs |
 | connectAgentClient | done | crates/lilo-app/tests/support/agents.rs |
 | controlMedia | done | crates/lilo-app/tests/support/events.rs |
-| copyAgentClientEntry | untested | |
+| copyAgentClientEntry | done | crates/lilo-app/tests/support/control.rs |
 | copyDiagnosticsReport | untested | |
 | copyExtensionDiagnostics | untested | |
 | copyPageURL | done | crates/lilo-app/tests/support/events.rs |
@@ -80,9 +80,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | focusProcessTab | done | crates/lilo-app/tests/support/system.rs |
 | forceLifecycleTrim | done | crates/lilo-app/tests/support/events.rs |
 | forgetDeviceSetup | done | crates/lilo-app/tests/support/services.rs |
-| getAgentActionLog | untested | |
-| getAgentActivity | untested | |
-| getAgentClients | untested | |
+| getAgentActionLog | done | crates/lilo-app/tests/support/control.rs |
+| getAgentActivity | done | crates/lilo-app/tests/support/control.rs |
+| getAgentClients | done | crates/lilo-app/tests/support/control.rs |
 | getAppIcons | untested | |
 | getAppNames | untested | |
 | getBrowsingDataSizes | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
@@ -143,7 +143,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | omniboxInputChanged | done | crates/lilo-app/tests/support/addons/commands.rs |
 | omniboxInputEntered | done | crates/lilo-app/tests/support/addons/commands.rs |
 | omniboxInputStarted | done | crates/lilo-app/tests/support/addons/commands.rs |
-| openAgentActionLog | untested | |
+| openAgentActionLog | done | crates/lilo-app/tests/support/control.rs |
 | openConversationChanges | untested | |
 | openConversationFile | untested | |
 | openConversationSignInTerminal | untested | |
@@ -161,7 +161,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | permissionResponse | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | preloadTopHit | done | crates/lilo-app/tests/support/pages.rs |
 | prepareSpaceSwitch | done | crates/lilo-app/tests/support/pages.rs |
-| previewAgentClient | untested | |
+| previewAgentClient | done | crates/lilo-app/tests/support/control.rs |
 | previewConversationArtifact | done | crates/lilo-app/tests/support/agents.rs |
 | quickLookDownload | untested | |
 | ready | done | crates/lilo-app/src/diagnostics.rs |
@@ -191,9 +191,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | resumeDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
 | retryDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
 | returnTabHome | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
-| revealAgentClientConfig | untested | |
+| revealAgentClientConfig | done | crates/lilo-app/tests/support/control.rs |
 | revealTerminal | done | crates/lilo-app/tests/support/terminals.rs |
-| revokeAgentClient | untested | |
+| revokeAgentClient | done | crates/lilo-app/tests/support/control.rs |
 | revokeSitePermission | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | runImport | done | crates/lilo-app/tests/support/onboarding.rs |
 | runInTerminal | done | crates/lilo-app/tests/support/terminals.rs |
@@ -209,7 +209,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | searchHistory | done | crates/lilo-core/src/handler.rs |
 | searchSuggestions | untested | |
 | sendConversationPrompt | done | crates/lilo-app/tests/support/agents.rs |
-| setAgentClientPermission | untested | |
+| setAgentClientPermission | done | crates/lilo-app/tests/support/control.rs |
 | setAutomaticUpdates | done | crates/lilo-app/examples/update.rs |
 | setControlTabOrder | done | crates/lilo-app/tests/support/events.rs |
 | setConversationConfig | untested | |
@@ -302,11 +302,11 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Name | State | Proof |
 | --- | --- | --- |
 | agentActionLog | done | crates/lilo-core/src/agents/log.rs |
-| agentActivity | untested | |
+| agentActivity | done | crates/lilo-app/tests/support/control.rs |
 | agentCatalog | untested | |
-| agentClientPreview | untested | |
-| agentClientsLoaded | untested | |
-| agentControlRequested | untested | |
+| agentClientPreview | done | crates/lilo-app/tests/support/control.rs |
+| agentClientsLoaded | done | crates/lilo-app/tests/support/control.rs |
+| agentControlRequested | done | crates/lilo-app/tests/support/control.rs |
 | agentReadiness | untested | |
 | appIconsLoaded | untested | |
 | appNames | done | crates/lilo-app/src/system.rs |
