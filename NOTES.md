@@ -155,26 +155,22 @@ Ordinary dismissal and shutdown destroy Peek. Hosted link interception remains o
 
 ProfileOptions.remote enables public navigation. LILO_TEST_REMOTE=1 make core-test exercises
 HTTPS against example.com. It failed with NetworkAccessDenied before the change.
-Unpacked MV3 popups and side panels use the same temporary view path as Peek. Select a trusted
-directory through the SDK picker. Only IDs cross the chrome boundary on open. CSS reserves room
-only for a panel. A popup reads its anchor once, with no tracking while closed.
-Only confirmed directories go into the profile's unpacked.log, separate from UI settings.
-At chrome readiness, restore one at a time with resume and withheld access. Recheck canonical paths and
-the MV3 manifest on each launch. Missing directories retain their IDs. Only sidePanel permission is accepted.
-Tests 328c810a7 (+62), c0847011b (−23) originally failed on unpacked-2 in the second process.
-9fee158ca (+130) adds the registry. After four loads, move one directory and request activeTab in
-another. The original popup and panel must still open under IDs 2 and 4 and the profile count must be two.
-At fd796b4fb (−30), extension_ready drained the channel and hid a stall. Passive test a2adcead1 (−2) timed out on the first install.
-Stitch f68b50a09a (+41), 4975c494ac (−4), 759330771f (+238), 50d5f8bd51 (−176) add ProfileHandle::create_with on the engine queue. SDK tests cover isolation, ordering and handler release, plus the channel API. Targeted Clippy, formatting, rules and commit lint passed.
-Lilo 6942fa744 (−4) pins that SDK. Profile events confirm installs, publish toolbar entries and advance restoration without input. make core-test passed 142 tests and the passive offscreen relaunch.
-Site access is applied after loading. The manifest check is not a sandbox for untrusted or changing directories.
-Stitch still needs atomic load-time restrictions and submission results per ID. An immediate rejection without a completion after another successful load can stall later loads. Removal, live extension calls, badge changes and action overrides remain unsupported.
+The records are the Swift app's, read and written as they are: `<profile> extension <id>` and `<profile> access <id>` in state.log, with the copies in Profiles/<id>/Extensions. Fields lilo-app does not know stay. A copy the Swift app prepared for WebKit (a `_lilo` folder inside) shows as failed.
+addons.rs is the one model: a Catalog per opened profile holds the records, the manifests and what the extensions show. Any change edits a record, then follow_addons hands the engine the whole wanted list (the regular session, then each private space with the extensions allowed there) and each window the rows that changed. Extensions start after the first window painted.
+calls.rs answers what the engine leaves to its host. A space is a window to extensions. windows.create opens a tab in the space on screen, windows.remove is refused, and so is any call not listed there: native messages, notifications, bookmarks and history from private spaces.
+App::place_tabs tells the engine where each loaded tab is, from App::settle and when a window comes forward. lilo-core sends only what changed. The muted flag of a placement is what silences a page: call it after a mute.
+A popup opens in two steps: the engine first grants the tab to the extension, then asks for its popup.
+Keys of extension commands are hidden items of the menu bar. An action of Lilo keeps its keys.
+The list of sites the blocker leaves alone is kept, but lilo-app hands the engine no filter list yet: nothing is blocked.
+Missing, for lack of an API in stitch-sdk: installs from the store and updates (fetch, unpack_extension), the filter lists and their status (set_filters, fetch), a reload without the blocker, the count of blocked requests, the list of chrome.debugger sessions and their end.
+Extensions add nothing to page context menus. An icon given as pixels is not drawn. A menu item an extension creates only when installed is absent after a relaunch.
+Written but not run: the journey in tests/support/addons, the only test of tab placement and of calls through the engine. Not checked on screen: every dialog, menu and popup of extensions, and a real folder of the Swift app.
 
 ## History commands
 
 Offscreen relaunch checks Back and Forward in foreground and background tabs, the forward boundary and the original view after closing a copy. Menu tests check nearest-first offsets, repeated or empty titles, boundaries and stale selections. Verify native menu clicks and enabled state timing separately.
 The regular profile used to record zero visits. After restoring opaque session state the child goes forward, back and to a fragment. A refused load, cancellation and shutdown leave exactly those three visits on disk. A URL-only fallback for an already committed tab adds no visit. Both stale snapshot tests check new visits still arrive. Check rapid replacements with identical history positions once Stitch supplies navigation IDs.
-History readers refresh directly after writes. No Swift history.changed relay or JSON visit for a hosted load. ProfileOptions.extension_host is off, so history.onVisited for hosted loads needs host call handling and permission coverage before enabling it.
+History readers refresh directly after writes. No Swift history.changed relay or JSON visit for a hosted load. Extensions hear them too, as history.onVisited.
 A seeded profile checks typed HTTPS root completion against a known www site. Literal links, explicit paths, ports and unknown sites retain their URL. Background creates leave the active tab unchanged and have no view.
 
 ## Copy Page URL
@@ -918,7 +914,7 @@ Menus are filled and enabled as they open, nothing is kept up to date before. Ti
 A page gets its shortcuts first, as in Chrome, except the ones menus::reserved lists.
 The interface draws the recent tabs switcher. The keys are watched only while its modifiers are held.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
-Missing, each with its own lot: items for terminals, agents, captures, extensions, extensions' context menus, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
+Missing, each with its own lot: items for terminals, agents, captures, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
 Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
 
 ## Sleep, archive and media
@@ -949,12 +945,12 @@ A profile opens the first time a window shows one of its spaces, and stays open 
 Deleting the shown space shows the first of the list, then deletes. A tab or folder moved to another profile keeps its history, but its page reloads there, signed in as that profile. A crash between the two halves of that move leaves the tab in both: app.log can record the move, lilo-app does not use it yet.
 A whole space moves with its tree, archive, activation order and saved histories. The target is on disk, then app.log names the new owner, then the source drops its copy: a crash leaves a copy the next move replaces, never a lost space. Recently closed tabs stay behind and are forgotten, as in the Swift app.
 Deleting a profile moves its spaces to the chosen one, hands over the default role, erases its state keys and renames its folder to .deleted-<id> before erasing it on another thread. The next launch finishes an erasure cut short. Its downloads in progress are cancelled first.
-Missing: extension counts of the profiles not opened yet. The command bar searches the shown profile only.
+The command bar searches the shown profile only.
 Databases from before lilo-core (global.db, lilo.db, ArchivedTabs.json) are not moved in by lilo-app: open such a folder with the Swift app first.
 Sign-ins carry over both ways: lilo-app opens the profile's Stitch session (Profiles/<id>/Stitch) under the key the Swift app keeps in the Keychain. The folder's name (Lilo, Lilo-Nightly, Lilo-Debug) picks the key. Any other folder gets its own. Session cookies stay too, unless Lilo is set to open with an empty window. A session whose key is missing or refused stops lilo-app before the engine opens the folder.
 macOS may ask before giving a differently signed build the Swift app's key. Not checked with the real item.
 The cookie file has one format since Stitch 3109ac6831. Site storage does not: this engine rewrites localStorage, IndexedDB and service worker files as version 2, and Cache API files as version 3, which an older engine takes for damaged. Before going back to a Lilo whose engine predates them, keep a copy of the folder.
-Extensions installed by the Swift app are not read. Folders of the Swift tests (LILO_APP_SUPPORT_DIR) keep their key in a file, which lilo-app does not read.
+Folders of the Swift tests (LILO_APP_SUPPORT_DIR) keep their key in a file, which lilo-app does not read.
 
 ## Import and onboarding
 
@@ -1029,7 +1025,7 @@ Each private space owns one in-memory incognito Stitch profile, shared by its ta
 Zoom levels start from the regular profile's and then live in the private Stitch session only. Later changes to regular levels do not reach an open private space.
 Downloads are listed per space in memory. The chrome gets a snapshot when the listed space changes. Deleting the space or quitting cancels its transfers, since Stitch leaves unfinished files behind when a profile is destroyed. Finished files stay. Skipping the cancellation makes the journey fail on the leftover file. Row ids restart in each private space, so the chrome's unseen and announced marks can mix two lists.
 Permission prompts work. Decisions stay in memory with the space. A private space keeps the regular profile's refusals and asks again for what it allows, as Chrome's incognito. The chrome's permission list follows the shown space, so Settings opened there lists private decisions and omits inherited refusals. Core::open_private registers the space's Stitch profile and close_private drops its decisions and transfers before the profile ends.
-Still refused: extension popups and loading. Moving tabs between private and regular spaces stays blocked.
+Extensions run there when the user allows it. Moving tabs between private and regular spaces stays blocked.
 Clear protects visible, preview, never-sleep, loading and runtime-protected tabs. Archive undo keeps positions and restores one selection for a single entry. Keep 200 per space and reload by URL. Verify the toast, multiwindow display and archive expiry. Stitch PageState needs per-view audio, recording and screen-sharing activity for live busy-tab protection.
 
 ## Saved tabs

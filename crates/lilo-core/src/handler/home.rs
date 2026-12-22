@@ -36,6 +36,10 @@ impl AppCore {
         known
     }
 
+    pub fn profile_dir(&self, id: Id) -> std::path::PathBuf {
+        self.dir.join("Profiles").join(format_id(id))
+    }
+
     /// The profile to open first: the last used, else the first space's. An empty folder gets one.
     pub fn first_profile(&self) -> Id {
         let known = self.profiles();
@@ -259,7 +263,7 @@ impl Core {
         profile: Id,
         changed: impl Fn(&[u8]) + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let dir = home.dir.join("Profiles").join(format_id(profile));
+        let dir = home.profile_dir(profile);
         std::fs::create_dir_all(&dir)?;
         let core = Self::open_in(Arc::clone(home), profile, &dir, changed)?;
         let homes = core.edit_tabs(|tabs, _| {

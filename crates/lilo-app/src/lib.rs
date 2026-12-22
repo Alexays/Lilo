@@ -1,6 +1,7 @@
 //! Stitch windows over shared profiles. The interface owns the layout of its named surfaces.
 mod addons;
 mod address;
+mod blocker;
 mod context;
 mod diagnostics;
 mod downloads;
@@ -67,6 +68,7 @@ struct Host {
     folder: folder::Confirmation,
     peek: Surface,
     extension: Surface,
+    addons: addons::Listed,
     shell_open: Cell<bool>,
     ready: Cell<bool>,
     closed: Cell<bool>,
@@ -273,17 +275,15 @@ impl Host {
         }
         let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
         let close_peek = |next| self.dismiss(&self.peek, Self::PEEK_CLOSED, next);
-        if self.private_restriction(action) {
-            return Ok(());
-        }
         match action {
             "chromeVisualReady" if !self.ready.replace(true) => {
                 self.diagnose(action, payload)?;
                 if !self.app.started.replace(true) {
                     for profile in self.app.profiles.opened() {
-                        profile.addons().resume(profile.web.raw());
+                        self.app.profiles.sync_addons(&profile, true);
                     }
                 }
+                self.list_addons();
             }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
@@ -338,12 +338,6 @@ impl Host {
             "deleteProfile" => {
                 if let Some(id) = id() {
                     self.delete_profile(id, text("moveTo").and_then(parse_id))?;
-                }
-            }
-            "loadUnpackedExtension" => self.pick_extension()?,
-            "openExtensionPopup" => {
-                if let Some(id) = text("id") {
-                    self.open_extension(id)?;
                 }
             }
             "closeExtensionSurface" => close_extension(None)?,
@@ -462,7 +456,7 @@ impl Host {
             "toggleMute" => {
                 if let Some(id) = self.active() {
                     let core = self.core();
-                    core.mute(id, !core.muted(id));
+                    core.mute(id, !core.sound(id).1);
                 }
             }
             "closeTab" if matches!(payload, Value::Null) => self.close_front()?,
@@ -537,6 +531,8 @@ impl Host {
                 Shell::open_external("file:///System/Applications/Passwords.app")?;
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
+            _ if self.addon_action(action, payload)? => {}
+            _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}
             _ => self.history(action, payload)?,
         }

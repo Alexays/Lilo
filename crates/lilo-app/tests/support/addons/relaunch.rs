@@ -43,7 +43,9 @@ pub fn surfaces(b: &Browser, app: &WindowApp, restored: bool) -> Result<()> {
     for (id, name) in surfaces {
         let request = format!(r#"{{"id":"{id}"}}"#);
         b.command("openExtensionPopup", &json::parse(&request)?)?;
-        let surface = b.extension_view().expect("missing extension surface");
+        let opened = app.run_until(WAIT, || b.extension_view().is_some());
+        assert!(opened, "missing extension surface");
+        let surface = b.extension_view().unwrap();
         assert!(app.run_until(WAIT, || surface.state().is_ok_and(|s| s.title() == name)));
         assert!(surface.state()?.url().starts_with("chrome-extension://"));
         if restored {
@@ -54,7 +56,8 @@ pub fn surfaces(b: &Browser, app: &WindowApp, restored: bool) -> Result<()> {
         }
     }
     if restored {
-        assert!(!b.extension_ready("unpacked-1") && !b.extension_ready("unpacked-3"));
+        assert!(!b.extension_ready("unpacked-1"), "its folder is gone");
+        assert!(app.run_until(WAIT, || b.extension_ready("unpacked-3")));
     }
     assert_eq!(b.view(), Some(tab));
     Ok(())

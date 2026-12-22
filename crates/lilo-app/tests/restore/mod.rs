@@ -48,5 +48,5 @@ pub fn check(b: Browser, app: &WindowApp) -> Result<()> {
     spaces::return_home(&b, app)?;
     let url = std::env::var("LILO_TEST_PENDING")?;
     b.command("navigate", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
-    stats::check(b, 2)
+    stats::check(b, 4)
 }

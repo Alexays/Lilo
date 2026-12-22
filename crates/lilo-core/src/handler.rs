@@ -394,6 +394,16 @@ impl Core {
         });
     }
 
+    /// Whether the tab makes sound, and whether it is muted.
+    pub fn sound(&self, tab: lilo_store::tabs::Id) -> (bool, bool) {
+        let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
+        let sound = runtime
+            .get(tab)
+            .map(|tab| (tab.is_audio_playing, tab.is_muted));
+        drop(runtime);
+        sound.unwrap_or_default()
+    }
+
     pub(crate) fn patch_runtime(
         &self,
         tab: lilo_store::tabs::Id,

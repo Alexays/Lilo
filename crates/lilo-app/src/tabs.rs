@@ -59,7 +59,7 @@ impl Recent {
 }
 
 /// The open tabs of `space` one can go to, in the sidebar's order.
-fn open_tabs(tabs: &Tabs, space: Id) -> Vec<Id> {
+pub(super) fn open_tabs(tabs: &Tabs, space: Id) -> Vec<Id> {
     let mut open = Vec::new();
     tabs.walk(space, |id, node, _| {
         if node.open_tab() && !tabs.locked(id) {
@@ -143,7 +143,8 @@ impl Host {
             | "openHistory"
             | "openDownloads"
             | "openAddSpaceEditor"
-            | "openClearBrowsingData" => {
+            | "openClearBrowsingData"
+            | "openExtensions" => {
                 self.ask(format!(r#"{{"event":"{action}"}}"#).as_bytes())?;
             }
             "editSpace" => {
@@ -537,7 +538,7 @@ impl Host {
                 active.is_some()
             }
             "toggleMute" => {
-                let muted = active.is_some_and(|id| core.muted(id));
+                let muted = active.is_some_and(|id| core.sound(id).1);
                 toggle(muted, "Unmute Tab", "Mute Tab");
                 active.is_some()
             }
@@ -568,6 +569,7 @@ impl Host {
     pub(super) fn fill(&self, menu: &str) -> Vec<MenuItem> {
         match menu {
             "spaces" => self.spaces_menu(),
+            "extensions" => self.extensions_menu(),
             "recentlyClosed" => {
                 let entries = self.core().closed_entries(self.id);
                 let entries = entries.iter().map(|(entry, title)| {

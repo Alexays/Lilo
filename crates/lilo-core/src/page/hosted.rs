@@ -74,6 +74,9 @@ impl Hosted {
                 && let Some(core) = core.upgrade()
                 && let Ok(state) = page.view.state()
             {
+                if let Some(number) = state.extension_tab_id() {
+                    super::registry::numbered(id, Some(number));
+                }
                 core.view_downloads(id, &mut event.events);
                 crate::chrome::permission::receive(&core, id, page.view, &state, &mut event.events);
                 crate::chrome::find::changed(page.view, &state, event.changed);

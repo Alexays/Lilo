@@ -74,6 +74,7 @@ pub(super) static BAR: &[Entry] = &[
             Line,
             Item("app.settings", "Settings…", &["⌘,"], Run("openSettings")),
             Line,
+            Filled("Extensions", "extensions"),
             Menu("Services", Services, &[]),
             Line,
             Item("app.hide", "Hide Lilo", &["⌘h"], Stock(MenuAction::Hide)),
@@ -383,24 +384,32 @@ pub(super) static BAR: &[Entry] = &[
             ),
         ],
     ),
-    Developer(&[Menu(
+    Menu(
         "Develop",
         Plain,
         &[
-            Item(
-                "app.processManager",
-                "Process Manager",
-                &[],
-                Run(r#"{"event":"openProcessManager"}"#),
-            ),
+            Developer(&[
+                Item(
+                    "app.processManager",
+                    "Process Manager",
+                    &[],
+                    Run(r#"{"event":"openProcessManager"}"#),
+                ),
+                Item(
+                    "",
+                    "Design System",
+                    &[],
+                    Run(r#"{"event":"openDesignSystem"}"#),
+                ),
+            ]),
             Item(
                 "",
-                "Design System",
+                "Load Unpacked Extension…",
                 &[],
-                Run(r#"{"event":"openDesignSystem"}"#),
+                Run("loadUnpackedExtension"),
             ),
         ],
-    )]),
+    ),
     Menu(
         "Window",
         Window,
@@ -521,7 +530,8 @@ pub(super) fn actions() -> Vec<Action> {
                 Menu(_, _, items) => {
                     walk(menu, items, out);
                 }
-                Line | Filled(..) | Developer(_) => {}
+                Developer(items) => walk(menu, items, out),
+                Line | Filled(..) => {}
             }
         }
     }
@@ -529,13 +539,6 @@ pub(super) fn actions() -> Vec<Action> {
     for entry in BAR {
         match entry {
             Menu(title, _, items) => walk(title, items, &mut out),
-            Developer(menus) => {
-                for entry in *menus {
-                    if let Menu(title, _, items) = entry {
-                        walk(title, items, &mut out);
-                    }
-                }
-            }
             Filled(title, "spaces") => {
                 for entries in [SPACES[0], &[SPACE_DIGITS], SPACES[1]] {
                     walk(title, entries, &mut out);
@@ -670,6 +673,7 @@ pub(super) fn bar(keys: &Shortcuts) -> Vec<MenuItem> {
     let mut bar = items(BAR, keys, &mut unlisted);
     if let Some(MenuItem::Submenu { items, .. }) = bar.first_mut() {
         items.append(&mut unlisted);
+        items.extend_from_slice(&keys.extensions);
     }
     bar
 }

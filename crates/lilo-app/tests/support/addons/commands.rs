@@ -1,0 +1,156 @@
+//! The commands of the settings, the menus and the address bar, on the extension "Popup" and on one that calls back.
+use super::{Browser, Path, Result, Value, WAIT, WindowApp, fs, json};
+use stitch_sdk::window::{MenuAction, MenuItem};
+
+const ID: &str = "unpacked-2";
+/// Each event the worker hears, and what it finds out, comes back as its badge.
+const WORKER: &str = r#"
+const show = text => chrome.action.setBadgeText({ text });
+chrome.runtime.onInstalled.addListener(() =>
+  chrome.contextMenus.create({ id: "count", title: "Count tabs", contexts: ["action"] }));
+chrome.contextMenus.onClicked.addListener(async () =>
+  show("tabs" + (await chrome.tabs.query({ active: true, currentWindow: true })).length));
+chrome.commands.onCommand.addListener(name => show(name));
+chrome.omnibox.onInputStarted.addListener(() => show("started"));
+chrome.omnibox.onInputChanged.addListener((text, suggest) => {
+  suggest([{ content: text, description: text }]); show("changed " + text); });
+chrome.omnibox.onInputEntered.addListener(text => show("entered " + text));
+chrome.omnibox.onInputCancelled.addListener(() => show("cancelled"));
+chrome.omnibox.onDeleteSuggestion.addListener(text => show("deleted " + text));
+"#;
+
+fn send(b: &Browser, action: &str, payload: &str) -> Result<()> {
+    b.command(action, &json::parse(payload)?)
+}
+
+fn field(b: &Browser, id: &str, key: &str) -> Option<Value<'static>> {
+    let row = b.extension_row(id)?;
+    let row = json::parse(&row).ok()?;
+    row.get(key).cloned().map(Value::into_owned)
+}
+
+fn command(items: &[MenuItem], wanted: &str) -> Option<String> {
+    items.iter().find_map(|item| match item {
+        MenuItem::Item {
+            title,
+            action: MenuAction::Command(command),
+            ..
+        } if title == wanted => Some(command.clone()),
+        MenuItem::Submenu { items, .. } => command(items, wanted),
+        _ => None,
+    })
+}
+
+pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
+    let on = format!(r#"{{"id":"{ID}"}}"#);
+    send(b, "disableExtension", &on)?;
+    assert!(!b.extension_ready(ID));
+    assert_eq!(field(b, ID, "isEnabled"), Some(Value::Bool(false)));
+    for action in ["enableExtension", "reloadExtension"] {
+        send(b, action, &on)?;
+        assert!(app.run_until(WAIT, || b.extension_ready(ID)), "{action}");
+    }
+    let hosts = format!(r#"{{"id":"{ID}","hosts":["https://www.a.example/x"]}}"#);
+    send(b, "setExtensionSiteAccess", &hosts)?;
+    let access = field(b, ID, "siteAccess").unwrap();
+    assert_eq!(access.to_string(), r#"["a.example"]"#);
+    let allowed = format!(r#"{{"id":"{ID}","allowed":true}}"#);
+    for (action, key) in [
+        ("setExtensionPrivateAccess", "allowsPrivateAccess"),
+        ("setExtensionUserScripts", "allowsUserScripts"),
+    ] {
+        send(b, action, &allowed)?;
+        assert_eq!(field(b, ID, key), Some(Value::Bool(true)), "{action}");
+    }
+    assert!(app.run_until(WAIT, || b.extension_ready(ID)));
+    // What there is no request, dialog or other profile for changes nothing.
+    send(b, "acceptExtensionHostAccessRequest", &on)?;
+    send(
+        b,
+        "extensionPermissionResponse",
+        r#"{"requestId":"99","granted":true}"#,
+    )?;
+    send(b, "getProfileExtensions", r#"{"profileId":"","live":true}"#)?;
+    for action in ["getExtensionDiagnostics", "clearExtensionDiagnostics"] {
+        b.command(action, &Value::Null)?;
+    }
+    for _ in 0..2 {
+        send(b, "toggleBlockerAllowlist", r#"{"host":"a.example"}"#)?;
+    }
+    let store = r#"{"path":"https://chromewebstore.google.com/detail/x"}"#;
+    send(b, "installExtension", store)?;
+
+    let menu = b.context_menu("showExtensionContextMenu", &json::parse(&on)?);
+    assert!(
+        command(&menu, "Remove…")
+            .unwrap()
+            .contains("extensionMenuAction")
+    );
+    let menu = b.menu("extensions");
+    b.choose(&command(&menu, "Popup").unwrap());
+    assert!(app.run_until(WAIT, || b.extension_view().is_some()));
+    b.command("closeExtensionSurface", &Value::Null)?;
+    assert_eq!(
+        command(&menu, "Manage Extensions").as_deref(),
+        Some("openExtensions")
+    );
+    assert!(
+        command(&menu, "Add Extension…")
+            .unwrap()
+            .contains("createTab")
+    );
+    calls(b, app, dir)
+}
+
+fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
+    let path = dir.join("Calls");
+    fs::create_dir(&path)?;
+    fs::write(
+        path.join("manifest.json"),
+        r#"{"manifest_version":3,"name":"Calls","version":"1.0","permissions":["contextMenus","tabs"],"action":{},
+"background":{"service_worker":"worker.js"},"omnibox":{"keyword":"docs"},"commands":{"run":{"description":"Run"}}}"#,
+    )?;
+    fs::write(path.join("worker.js"), WORKER)?;
+    let id = b.load_unpacked(&path)?;
+    assert!(app.run_until(WAIT, || b.extension_ready(&id)));
+    let badge = |text: &str| {
+        let shown = || field(b, &id, "badgeText").is_some_and(|badge| badge.as_str() == Some(text));
+        assert!(
+            app.run_until(WAIT, shown),
+            "{text}: {:?}",
+            b.extension_row(&id)
+        );
+    };
+    let count = || command(&b.menu("extensions"), "Count tabs");
+    assert!(app.run_until(WAIT, || count().is_some()));
+    b.choose(&count().unwrap());
+    badge("tabs1");
+    let keys = format!(r#"{{"id":"{id}","command":"run","key":"9","modifiers":786432}}"#);
+    send(b, "setExtensionCommandShortcut", &keys)?;
+    let commands = field(b, &id, "commands").unwrap();
+    assert!(commands.to_string().contains(r#""key":"9""#));
+    send(
+        b,
+        "extensionCommand",
+        &format!(r#"{{"id":"{id}","command":"run"}}"#),
+    )?;
+    badge("run");
+    for (action, fields, told) in [
+        ("omniboxInputStarted", r#""query":"docs ""#, "started"),
+        ("omniboxInputChanged", r#""query":"docs a""#, "changed a"),
+        (
+            "omniboxDeleteSuggestion",
+            r#""query":"docs a","text":"a""#,
+            "deleted a",
+        ),
+        ("omniboxInputCancelled", r#""query":"""#, "cancelled"),
+        ("omniboxInputEntered", r#""query":"docs b""#, "entered b"),
+    ] {
+        send(b, action, &format!(r#"{{"sessionId":"s",{fields}}}"#))?;
+        badge(told);
+    }
+    send(b, "uninstallExtension", &format!(r#"{{"id":"{id}"}}"#))?;
+    assert_eq!(b.extension_row(&id), None);
+    assert!(path.exists(), "the user's own folder stays");
+    Ok(())
+}

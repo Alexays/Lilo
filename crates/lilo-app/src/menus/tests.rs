@@ -63,7 +63,7 @@ fn an_action_has_one_id() {
 }
 
 #[test]
-fn unlocked_developer_tools_add_the_develop_menu() {
+fn unlocked_developer_tools_add_their_items() {
     let (dir, shortcuts) = open("developer");
     let sends = |event: &str| {
         let mut found = false;
@@ -74,9 +74,17 @@ fn unlocked_developer_tools_add_the_develop_menu() {
         found
     };
     assert!(sends("startOnboarding") && sends("openDiagnostics"));
-    assert!(!sends("openDesignSystem"));
+    assert!(!sends("openDesignSystem") && !sends("openProcessManager"));
     let settings = &shortcuts.settings;
     settings.set("developerToolsUnlocked", Some("true"));
-    assert!(sends("openDesignSystem"));
+    assert!(sends("openDesignSystem") && sends("openProcessManager"));
+    let listed = actions();
+    for (id, keys) in [
+        ("app.processManager", None),
+        ("littleWindow.new", Some("⌥⌘n")),
+    ] {
+        let action = listed.iter().find(|action| action.id == id).unwrap();
+        assert_eq!(action.defaults.first().map(String::as_str), keys);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
