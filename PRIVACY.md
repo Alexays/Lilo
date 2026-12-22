@@ -5,11 +5,10 @@ runs no server: nothing you do in Lilo is sent to its developers.
 
 ## What stays on your Mac
 
-History, bookmarks, sessions, settings, site permissions, downloads and extension data live in
-SQLite databases and WebKit data stores under `~/Library/Application Support/Lilo`, separated per
-profile. Private Spaces use non-persistent WebKit data stores that are discarded when they close.
-Bookmarks are also indexed in Spotlight, on this Mac only, so they show up in Spotlight searches.
-Lilo stores no passwords: HTTP basic-auth credentials go to the macOS keychain.
+History, bookmarks, sessions, settings, site permissions, downloads, cookies, site storage and
+extension data live in files under `~/Library/Application Support/Lilo`, separated per profile.
+Private Spaces keep theirs in memory, gone when they close. Bookmarks are also indexed in Spotlight,
+on this Mac only, so they show up in Spotlight searches. Lilo has no password manager.
 
 Features that keep their own data, all on this Mac:
 
@@ -26,18 +25,12 @@ Features that keep their own data, all on this Mac:
   Accessibility permission and sees no other keystrokes.
 - **Downloads** are stamped with macOS quarantine (the file's source URL, agent "Lilo"), so
   Gatekeeper checks them when you first open them.
-- **Diagnostics** (Help > Diagnostics) are built on demand: "Copy report" puts startup metrics and
-  tab lifecycle counts on your clipboard, for you to paste where you choose. Lilo sends no crash
-  report; macOS keeps its own under `~/Library/Logs/DiagnosticReports`. When Lilo quits, it notes in
-  the macOS log on this Mac where the request came from: a key or click, or the identifier of the app
-  that asked, and the name of the last agent tool. It holds no URL, title, or key or text you typed.
+- **Diagnostics** (Help > Diagnostics) are built on demand: "Copy Report" puts the launch's
+  timings and the interface's errors on your clipboard, for you to paste where you choose. Lilo sends no crash
+  report; macOS keeps its own under `~/Library/Logs/DiagnosticReports`.
 - **Performance recordings** (Help > Record Performance Session) are written to your Downloads
-  folder when you stop one, for you to share or delete: timings of Lilo's own work, CPU, memory,
-  energy and disk use of its processes, the names of menu commands you used, the ids of your
-  installed extensions, and your Mac's model and macOS version. They contain no URL, page title,
-  name or text you typed. Lilo also keeps the hang and crash diagnostics macOS hands it (MetricKit)
-  in its Application Support folder, to add them to the next recording; they never leave your Mac
-  otherwise.
+  folder when you stop one, for you to share or delete: the CPU and memory of Lilo and its processes.
+  They contain no URL, page title, name or text you typed.
 
 ## Import from other browsers
 
@@ -84,49 +77,39 @@ Besides the pages you open, Lilo contacts these services:
 
 | What | Where | When | How to turn it off |
 |---|---|---|---|
-| Filter lists for content blocking | `easylist.to`, `ublockorigin.github.io`, and for the regional lists of your languages `easylist-downloads.adblockplus.org` and `raw.githubusercontent.com` | Every four hours at most | Disable content blocking in Settings (takes effect at the next launch); turn off Regional lists in Settings |
+| Filter lists for content blocking | `easylist.to`, `ublockorigin.github.io`, and for the regional lists of your languages `easylist-downloads.adblockplus.org` and `raw.githubusercontent.com` | Every four hours at most | Disable content blocking in Settings; turn off Regional lists in Settings |
 | Search suggestions | Your search engine's suggestion endpoint (Google, Bing, DuckDuckGo, Brave) with what you type in the address bar | While typing | Turn off search suggestions in Settings |
 | Preload top hit | A site from your history you visit often, loaded with your cookies as if you had opened it | While you type its address in a blank tab, before you press Return | Turn off Preload top hit in Settings |
-| Extension installs and updates | `clients2.google.com` (Chrome Web Store), with the ids and versions of your store extensions | On install, and an update check every five hours while store extensions are installed | Remove store extensions; turning off automatic extension updates only stops installing new versions |
-| Google sign-in for extensions (`chrome.identity.getAuthToken`) | `accounts.google.com`, with the extension's OAuth client id and scopes | Only when an extension asks you to sign in, in a panel you see | Remove the extension, or close the panel |
+| Extension installs and updates | `clients2.google.com` (Chrome Web Store), with the ids and versions of your store extensions | On install, and when you ask for updates in Settings > Extensions | Remove store extensions |
 | Agents for Conversations | `cdn.agentclientprotocol.com` (the ACP registry, kept a day) and the icon addresses it lists; then the chosen agent itself: its package from npm or PyPI, or its archive from the address the registry lists, checked against the registry's SHA-256 | When you pick an agent or start a conversation | Leave "Conversations with your agents" off in Settings > Agents (off by default) |
-| App updates (Sparkle) | `github.com` (the latest release's `appcast.xml`, then the update itself), with Lilo's version in the User-Agent; no system profile | Once an hour, from the first launch | Turn off automatic updates in Settings |
+| App updates | `github.com` (the latest release's `appcast.xml`, then the update itself), with Lilo's version in the User-Agent; no system profile | At launch, then once an hour at most | Turn off automatic updates in Settings |
 
 Extensions install from the Chrome Web Store through the address bar's install button (see
-[COMPATIBILITY.md](COMPATIBILITY.md#user-agent-and-the-chrome-web-store)). Local and debug builds
-never check for app updates.
+[COMPATIBILITY.md](COMPATIBILITY.md#user-agent-and-the-chrome-web-store)). A Lilo run
+from the sources never checks for app updates.
 
-## Requests WebKit and macOS make
+## What macOS does
 
-Lilo uses the WebKit framework that ships with macOS, and with it these system services:
-
-- **Fraudulent website warnings** (Safe Browsing) check visited addresses against Google's or
-  Tencent's lists through Apple's privacy-preserving proxy.
-- **Link tracking protection** strips known tracking parameters using a list macOS keeps up to date.
 - **Page translation** runs on device with Apple's Translation framework.
 - **Screen Time** receives the sites you visit outside Private Spaces, to report usage and enforce
   the limits set in System Settings > Screen Time.
 
-## Tracking prevention and GPC
+Lilo has no list of dangerous websites (Safe Browsing), so it sends your addresses to none.
 
-WebKit's cross-site tracking prevention (Intelligent Tracking Prevention) is on by default, as in
-Safari. A site embedded in another (an iframe, an image, a script) gets none of its own cookies
-there, so it cannot recognize you across the sites that embed it. An embed can ask for its cookies
-through the Storage Access API, and Lilo asks you first. Tracking prevention also deletes the cookies
-of sites it classifies as trackers, unless you used that site in the last 30 days: a click on a page
-counts as using its site. It keeps its statistics on your Mac only.
+## Cross-site tracking and GPC
 
-Cookies a site marks `Partitioned` still work in its frames, kept apart for each site embedding it,
-so embedded apps that sign in with them, such as claude.ai artifacts, keep working. Turned off in
-Settings > Privacy, third-party cookies work as in Chrome, and a `Partitioned` cookie is stored
-unpartitioned. Turning it off clears its statistics, not the sites' data.
+Cross-site tracking prevention is on by default. A site embedded in another (an iframe, an image, a
+script) gets none of its own cookies there, so it cannot recognize you across the sites that embed
+it. Its storage is kept apart for each site embedding it, and so are the cookies it marks
+`Partitioned`, so embedded apps that sign in with them keep working. Turned off in
+Settings > Privacy, embedded sites get cookies kept apart for each site embedding them.
 
 The content blocker lets bot-defense and captcha vendors through (PerimeterX/HUMAN, DataDome, Arkose
 Labs, hCaptcha, Cloudflare Turnstile): sites rely on their scripts to tell people from bots, and with
 them blocked they show a captcha on every visit. They can still see your visits to the sites using them.
 
-Lilo sends the Global Privacy Control signal (`Sec-GPC`, `navigator.globalPrivacyControl`) by
-default, on macOS versions whose WebKit supports it; turn it off in Settings > Privacy.
+Lilo sends the Global Privacy Control signal (`Sec-GPC`, `navigator.globalPrivacyControl`) to every
+site.
 
 ## Tab sharing
 
