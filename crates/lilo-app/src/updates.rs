@@ -56,7 +56,7 @@ fn due(settings: &Settings, now: i64) -> bool {
 
 fn status(settings: &Settings, available: bool) -> String {
     let (version, automatic) = (version(), automatic(settings));
-    let last = looked(settings).map_or("null".into(), |at| (at / 1000).to_string());
+    let last = looked(settings).map_or_else(|| "null".into(), |at| (at / 1000).to_string());
     format!(
         r#"{{"event":"updaterStatus","version":"{version}","webKitVersion":"","webKitFork":false,"available":{available},"automatic":{automatic},"lastCheck":{last}}}"#
     )
@@ -315,6 +315,6 @@ mod tests {
         assert!(!due(settings, 7_200_000 + HOUR - 1));
         assert!(due(settings, 7_200_000 + HOUR));
         assert!(due(settings, 7_199_999));
-        std::fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 }

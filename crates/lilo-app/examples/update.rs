@@ -7,17 +7,19 @@ use stitch_sdk::{
     window::{ActivationPolicy, Window, WindowApp},
 };
 
-const WAIT: Duration = Duration::from_secs(60);
+const WAIT: Duration = Duration::from_mins(1);
 static ALERTS: Mutex<String> = Mutex::new(String::new());
 
 fn main() -> Result<()> {
     let package = Package::open()?;
     let dir = &package.data;
     let build = package.installed.as_ref().map_or(0, |this| this.build);
-    let Ok(step) = std::env::var("UPDATE_TEST") else {
+    // Opened by the update, which hands down its environment.
+    if build == 2 {
         fs::write(dir.join("reopened"), build.to_string())?;
         return Ok(());
-    };
+    }
+    let step = std::env::var("UPDATE_TEST")?;
     let _ = ALERT.set(|text| ALERTS.lock().unwrap().push_str(text));
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
     let context = Box::leak(Box::new(Context::new()?));
@@ -54,7 +56,9 @@ fn main() -> Result<()> {
         }
         _ => {
             run("checkForUpdates", "{}")?;
-            assert!(app.run_until(WAIT, alerted), "no answer");
+            // That it downloads is no answer yet.
+            let answered = || alerted() && !ALERTS.lock().unwrap().ends_with("quit Lilo.");
+            assert!(app.run_until(WAIT, answered), "no answer");
             assert!(!shown());
         }
     }
