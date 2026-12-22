@@ -333,6 +333,7 @@ impl Work<'_> {
             "clickCount" => mouse.clicks, "modifiers" => mouse.modifiers,
             "deltaX" => mouse.delta.0, "deltaY" => mouse.delta.1,
         };
+        self.page.point((x, y));
         self.page.ask("Input.dispatchMouseEvent", event)?;
         Ok(())
     }

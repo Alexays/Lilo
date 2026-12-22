@@ -133,6 +133,8 @@ fn a_click_that_pays_waits_for_the_user() {
         .filter_map(|event| string(event, "type"))
         .collect();
     assert_eq!(kinds, ["mouseMoved", "mousePressed", "mouseReleased"]);
+    // The cursor drawn over the page follows each.
+    assert_eq!(*page_side.points.lock().unwrap(), [(10., 20.); 3]);
     app.allows = false;
     let (said, sent) = ask(&app, &session, "computer", click());
     assert_eq!((said.as_str(), sent), ("error: declined", false));

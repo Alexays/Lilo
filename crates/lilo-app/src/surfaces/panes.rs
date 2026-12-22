@@ -124,6 +124,7 @@ impl Panes {
         }
         chrome::display(host.id, next.into_iter().flatten());
         host.tell_screen_time();
+        self.shown().for_each(|(_, tab)| host.app.draw_cursor(tab));
         host.app.terminals_shown();
         host.app.run_shared()?;
         if visible && let Some(id) = next[selected] {

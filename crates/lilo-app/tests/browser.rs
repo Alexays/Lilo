@@ -94,6 +94,9 @@ fn main() -> Result<()> {
     if runs("agents") {
         support::agents::exercise(&b, &app, &url, &root)?;
     }
+    if runs("cursor") {
+        support::cursor::exercise(&b, &app, &url, &root)?;
+    }
     if runs("share") {
         support::share::exercise(&b, &app)?;
     }
