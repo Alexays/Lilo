@@ -43,6 +43,13 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
         "/silence.wav" => Some(("audio/wav", silence())),
         "/asks" => Some(("text/html", ASKS.into())),
         "/place" => Some(("text/html", PLACE.into())),
+        "/gpc" => {
+            let header = request.to_ascii_lowercase().contains("\r\nsec-gpc: 1\r\n");
+            let page = format!(
+                "<!doctype html><title>Control</title><script>document.title = '{header} ' + !!navigator.globalPrivacyControl</script>"
+            );
+            Some(("text/html", page.into()))
+        }
         "/text" => Some(("text/html", TEXT.into())),
         _ => None,
     })?;
@@ -87,6 +94,11 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     )?;
     super::loaded(b, app, "/place", "refused 1");
     desk.run("closeTab", "null")?;
+
+    open("gpc", "true true")?;
+    desk.set("sendGPC", "false");
+    open("gpc", "false false")?;
+    desk.set("sendGPC", "true");
 
     // The height of a line, and how large a pixel of the page is drawn.
     let text = || -> Result<(u32, f64)> {

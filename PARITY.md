@@ -520,7 +520,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | searchSuggestions | done | crates/lilo-app/tests/support/guard.rs |
 | seasonalAppIcon | untested | |
 | seenTips | done | lilo-ui/e2e/onboarding.spec.ts |
-| sendGPC | missing | waits for `global_privacy_control: bool` in ProfileSettings: Stitch always sends Sec-GPC |
+| sendGPC | done | crates/lilo-app/tests/support/settings.rs |
 | showDevelopMenu | done | crates/lilo-app/src/menus/tests.rs |
 | sidebarFoldedTrays | untested | |
 | sidebarGroupByProject | untested | |
@@ -856,7 +856,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | done | crates/lilo-app/tests/support/captures.rs |
 | Tab lifecycle and memory management, process manager and diagnostics | done | crates/lilo-app/tests/support/system.rs |
 | Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | missing | |
-| Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | untested | GPC cannot be turned off: Stitch always sends Sec-GPC, ProfileSettings needs a global_privacy_control |
+| Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | untested | |
 | Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | done | crates/lilo-app/tests/support/terminal.rs |
 | Split view, page translation | missing | |
 | Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | done | crates/lilo-app/tests/support/share.rs |
