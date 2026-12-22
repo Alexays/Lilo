@@ -8,7 +8,7 @@
 (allow network-outbound (remote unix-socket (subpath (param "RUN"))))
 (deny file-write*)
 (allow file-write* (subpath (param "RUN")) (subpath "/dev"))
-(deny file-read* file-write* (subpath (param "REAL")) (subpath (param "KEYS")))
+(deny file-read* file-write* (subpath (param "REAL")) (subpath (param "WEBKIT")) (subpath (param "KEYS")))
 (deny mach-lookup
     (global-name "com.apple.SecurityServer")
     (global-name "com.apple.securityd")

@@ -7,18 +7,18 @@ use lilo_core::{
 };
 use lilo_store::app::App;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, BufRead, BufReader, Write},
     net::TcpListener,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::{Arc, mpsc},
     time::Duration,
 };
 use stitch_sdk::{
-    Context,
+    Context, ViewHandle,
     json::Value,
     window::{ActivationPolicy, Window, WindowApp},
 };
@@ -55,6 +55,28 @@ fn id(name: &'static str, id: &str) -> Value<'static> {
     Value::Object(vec![(name.into(), Value::String(id.to_owned().into()))])
 }
 
+/// Where the check puts the stores WebKit keeps for the profiles of `root`.
+pub fn webkit(root: &Path) -> PathBuf {
+    root.with_file_name("home/Library/WebKit/fr.arouillard.lilo/WebsiteDataStore")
+}
+
+/// Every cookie the session of `view` holds, as JSON.
+fn cookies(app: &WindowApp, view: ViewHandle) -> Result<String> {
+    let (send, answer) = mpsc::channel();
+    let inspector = view.open_inspector(move |message| {
+        let _ = send.send(message.to_owned());
+    })?;
+    inspector.send(r#"{"id":7001,"method":"Storage.getCookies"}"#)?;
+    let mut found = None;
+    app.run_until(Duration::from_secs(20), || {
+        found = answer
+            .try_iter()
+            .find(|m: &String| m.contains(r#""id":7001"#));
+        found.is_some()
+    });
+    found.ok_or_else(|| "the session does not tell its cookies".into())
+}
+
 /// Takes over all of a folder of Lilo 0.21.0, as the launch and the first window on each profile do.
 pub fn take_over(root: &Path) -> Result<()> {
     let home = Arc::new(AppCore::open(root)?);
@@ -68,10 +90,11 @@ pub fn take_over(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Opens the folder, goes through every space, and quits; with `use_it`, works in it until it is killed.
-/// With `stall`, it quits while a page with a history loads again. `report` gets lines of a word and a value, for the
+/// Opens the folder, goes through every space, and quits. `cut` then waits to be killed, `kill` works in the folder
+/// until it is, and `recover` quits while a page with a history loads again. `report` gets lines of a word and a value, for the
 /// check alone.
-pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> {
+pub fn run(root: &Path, report: &Path, step: &str) -> Result<()> {
+    let (use_it, stall) = (step == "kill", step == "recover");
     let mut report = fs::File::create(report)?;
     let place = report.try_clone()?;
     // A panic's message could quote the folder: only its place is kept.
@@ -88,7 +111,14 @@ pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> 
     });
     let context: &Context = Box::leak(Box::new(Context::new()?));
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
-    let b = Browser::open(&app, context, root, Window::new_offscreen, |_| Ok([42; 32]))?;
+    let b = Browser::open(
+        &app,
+        context,
+        root,
+        Window::new_offscreen,
+        |_| Ok([42; 32]),
+        Some(webkit(root)),
+    )?;
     if !app.run_until(Duration::from_mins(1), || b.ready()) {
         return Err("the interface did not start".into());
     }
@@ -98,7 +128,8 @@ pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> 
     let windows: Vec<_> = index.windows().map(|(number, _)| number).collect();
     drop(index);
     let mut shown = 0;
-    let mut visit = |space| -> Result<()> {
+    let mut told = BTreeSet::new();
+    let mut visit = |space, profile| -> Result<()> {
         b.command("switchSpace", &id("id", &format_id(space)))?;
         // A page that cannot load is left after a moment.
         app.run_until(Duration::from_millis(1500), || {
@@ -109,13 +140,22 @@ pub fn run(root: &Path, report: &Path, use_it: bool, stall: bool) -> Result<()> 
         if let Some(tab) = b.active() {
             writeln!(report, "shown {}", format_id(tab))?;
         }
+        if let Some(view) = b.view().filter(|_| !told.contains(&profile)) {
+            let list = cookies(&app, view)?;
+            writeln!(report, "cookies {} {list}", format_id(profile))?;
+            told.insert(profile);
+        }
         Ok(())
     };
-    for &(space, _) in &spaces {
-        visit(space)?;
+    for &(space, profile) in &spaces {
+        visit(space, profile)?;
         shown += 1;
     }
     writeln!(report, "spaces {shown}")?;
+    if step == "cut" {
+        writeln!(report, "waits 1")?;
+        app.run_until(Duration::MAX, || false);
+    }
 
     if use_it {
         let origin = serve()?;

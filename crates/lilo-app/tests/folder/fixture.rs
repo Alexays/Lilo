@@ -8,6 +8,7 @@ use lilo_store::{
     downloads::{Download, Downloads},
     favicons::{self, Favicons, Put},
     history::History,
+    plist::REFERENCE_DATE,
     settings::Settings,
     tabs::{Field, Folder, Id, Insert, Layout, Section, SpaceProps, Tab, Tabs},
     zoom::Zoom,
@@ -174,6 +175,33 @@ pub fn now() -> Result<i64> {
 }
 
 /// With `released`, less what Lilo 0.21.0 did not keep in its folder: the tabs closed, and what WebKit held.
+/// Cookies WebKit wrote for made-up sites, good for a year, but for one that ends with the session and one expired.
+fn webkit_cookies(now: i64) -> Result<Vec<u8>> {
+    let mut file = include_bytes!("webkit.binarycookies").to_vec();
+    let word = |file: &[u8], at: usize| -> Result<usize> {
+        Ok(u32::from_le_bytes(file[at..at + 4].try_into()?) as usize)
+    };
+    let pages = u32::from_be_bytes(file[4..8].try_into()?) as usize;
+    let mut page = 8 + 4 * pages;
+    #[expect(clippy::cast_precision_loss, reason = "a date in ms")]
+    let next_year = now as f64 / 1000. - REFERENCE_DATE + 365. * 86400.;
+    for index in 0..pages {
+        for record in 0..word(&file, page + 4)? {
+            let at = page + word(&file, page + 8 + 4 * record)?;
+            let name = at + word(&file, at + 20)?;
+            let expires = match &file[name..name + 6] {
+                b"j_plai" => 0.,
+                b"j_none" => 1.,
+                _ => next_year,
+            };
+            file[at + 40..at + 48].copy_from_slice(&expires.to_le_bytes());
+        }
+        let size = 8 + 4 * index;
+        page += u32::from_be_bytes(file[size..size + 4].try_into()?) as usize;
+    }
+    Ok(file)
+}
+
 pub fn create(root: &Path, now: i64, released: bool) -> Result<()> {
     fs::create_dir_all(root)?;
     let profiles: [(Id, &str); 2] = [(0xA1, "Personal"), (0xB2, "Work")];
@@ -231,6 +259,15 @@ pub fn create(root: &Path, now: i64, released: bool) -> Result<()> {
             r##"{{"name":"{name}","isDefault":{default},"color":"#92a8ff","createdAt":1,"modifiedAt":1}}"##
         );
         state.set(&format!("profile {id}"), Some(&value));
+        let store = super::steps::webkit(root).join(id.to_ascii_lowercase());
+        fs::create_dir_all(store.join("Cookies"))?;
+        // The other profile's is damaged, which must not stop Lilo.
+        let saved = if default {
+            webkit_cookies(now)?
+        } else {
+            b"cook".to_vec()
+        };
+        fs::write(store.join("Cookies/Cookies.binarycookies"), saved)?;
         let dir = root.join("Profiles").join(&id);
         let notes = dir.join("Extensions").join(NOTES);
         fs::create_dir_all(&notes)?;

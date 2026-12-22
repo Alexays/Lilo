@@ -96,6 +96,14 @@ fn lost(
                 (full.count() >= ARCHIVE_MAX).then_some("the archive of a space keeps 200 tabs")
             }
         }
+        "cookies" if !row["partition"].is_empty() && row["secure"] == "false" => Some(
+            "kept apart under a site without being Secure, which Stitch refuses as Chrome does",
+        ),
+        "cookies" => {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+            let expires = row["expires"].parse::<u64>().ok()?;
+            (expires <= now.as_secs()).then_some("expired")
+        }
         "settings" if key == "lastQuitAt" => Some("says when Lilo quit"),
         "tab histories" if archive.contains_key(key) => {
             Some("archived after its space's delay, which keeps the page and not its history")

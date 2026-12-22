@@ -27,7 +27,7 @@ pub type Rows = BTreeMap<String, Fields>;
 pub struct Census(pub BTreeMap<&'static str, Rows>);
 
 /// What each kind counts, in the order of the report.
-pub const KINDS: [&str; 23] = [
+pub const KINDS: [&str; 24] = [
     "profiles",
     "spaces",
     "windows",
@@ -50,6 +50,7 @@ pub const KINDS: [&str; 23] = [
     "extension files",
     "extension data",
     "site storage",
+    "cookies",
     "other files",
 ];
 
@@ -154,6 +155,81 @@ impl Census {
         lilo_store::drain();
         fs::remove_dir_all(scratch)?;
         Ok(census)
+    }
+
+    /// The cookies WebKit left for the profiles, each as the engine is to keep it. A damaged file holds none.
+    pub fn webkit_cookies(&mut self, stores: &Path) {
+        for profile in self.rows("profiles").clone().into_keys() {
+            let store = stores.join(profile.to_ascii_lowercase());
+            let Ok(bytes) = fs::read(store.join("Cookies/Cookies.binarycookies")) else {
+                continue;
+            };
+            for cookie in lilo_store::import::safari::cookies(&bytes).unwrap_or_default() {
+                let partition = cookie.partition.unwrap_or_default();
+                let key = [
+                    &profile,
+                    &cookie.domain,
+                    &cookie.path,
+                    &cookie.name,
+                    &partition,
+                ];
+                let key = key.map(String::as_str).join(" ");
+                // Without Secure, None counts as nothing said.
+                let site = cookie
+                    .same_site
+                    .filter(|site| *site != "none" || cookie.secure);
+                let expires = cookie
+                    .expires
+                    .map_or_else(|| "session".into(), |at| format!("{at:.0}"));
+                let fields = row([
+                    ("value", cookie.value),
+                    ("expires", expires),
+                    ("secure", cookie.secure.to_string()),
+                    ("script", (!cookie.http_only).to_string()),
+                    ("same site", site.unwrap_or_default().to_owned()),
+                    ("partition", partition),
+                ]);
+                self.put("cookies", key, fields);
+            }
+        }
+    }
+
+    /// The cookies the session of `profile` told, an answer of the inspector.
+    pub fn told_cookies(&mut self, profile: &str, answer: &str) -> Result<()> {
+        let answer = crate::json::parse(answer)?;
+        let cookies = answer
+            .get("result")
+            .and_then(|result| result.get("cookies"));
+        for cookie in cookies.and_then(Value::as_array).ok_or("no cookies told")? {
+            let text = |key| cookie.get(key).and_then(Value::as_str).unwrap_or_default();
+            let flag = |key| cookie.get(key).is_some_and(Value::truthy);
+            let top = cookie
+                .get("partitionKey")
+                .and_then(|key| key.get("topLevelSite"));
+            let partition = top.and_then(Value::as_str).unwrap_or_default().to_owned();
+            let expires = match cookie.get("expires").and_then(Value::as_f64) {
+                Some(at) if !flag("session") => format!("{at:.0}"),
+                _ => "session".into(),
+            };
+            let fields = row([
+                ("value", text("value").to_owned()),
+                ("expires", expires),
+                ("secure", flag("secure").to_string()),
+                ("script", (!flag("httpOnly")).to_string()),
+                ("same site", text("sameSite").to_ascii_lowercase()),
+                ("partition", partition.clone()),
+            ]);
+            let key = [
+                profile,
+                text("domain"),
+                text("path"),
+                text("name"),
+                &partition,
+            ]
+            .join(" ");
+            self.put("cookies", key, fields);
+        }
+        Ok(())
     }
 
     pub fn rows(&self, kind: &str) -> &Rows {
