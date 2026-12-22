@@ -189,9 +189,11 @@ impl Profiles {
         Ok(profile)
     }
 
-    /// A session for a page of Lilo's own, in memory.
-    pub fn tool(&self) -> stitch_sdk::Result<OwnedProfile> {
-        ProfileHandle::create_with(&self.engine, &ProfileConfig::default(), |_| {})
+    /// A session of Lilo's own, in memory, that reaches this Mac alone unless `remote`.
+    pub fn tool(&self, remote: bool) -> stitch_sdk::Result<OwnedProfile> {
+        let mut config = ProfileConfig::default();
+        config.options.remote = remote;
+        ProfileHandle::create_with(&self.engine, &config, |_| {})
     }
 
     pub fn own_page(

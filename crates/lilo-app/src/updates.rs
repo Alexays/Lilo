@@ -122,7 +122,7 @@ impl App {
             _ => return Ok(()),
         }
         settings.set(LOOKED, Some(&now().to_string()));
-        let session = self.profiles.tool()?;
+        let session = self.profiles.tool(true)?;
         let feed = installed.feed.clone();
         session.handle().fetch(&feed, FEED, move |answer| {
             let feed = body(answer);
