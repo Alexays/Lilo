@@ -27,7 +27,8 @@ impl Core {
         let ended = self.end_pages(|_, id| tabs.contains(&id));
         for &tab in tabs {
             // What a terminal runs goes on without its page.
-            let terminal = |tabs: &Tabs| Some(tabs.node(tab)?.tab()?.get(Field::Kind)? == "terminal");
+            let terminal =
+                |tabs: &Tabs| Some(tabs.node(tab)?.tab()?.get(Field::Kind)? == "terminal");
             if self.with_tabs(terminal) != Some(true) {
                 self.patch_runtime(tab, |out| self.runtime().update(tab, None, out));
             }

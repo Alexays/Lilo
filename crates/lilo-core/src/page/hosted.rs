@@ -42,8 +42,14 @@ pub struct Hosted {
 impl Hosted {
     /// A page of the app's own, which holds `keep` until it ends.
     pub fn own(config: &ViewConfig<'_>, keep: impl Send + 'static) -> stitch_sdk::Result<Self> {
-        let view = ViewHandle::create_with(config, move |_| {
+        let view = ViewHandle::create_with(config, move |event| {
             let _ = &keep;
+            let page = ViewHandle::from_raw(event.view);
+            if event.changed & STITCH_CHANGED_FIND != 0
+                && let Ok(state) = page.state()
+            {
+                crate::chrome::find::changed(page, &state, event.changed);
+            }
         })?;
         let tab = Arc::new(OnceLock::new());
         let own = true;
