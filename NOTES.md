@@ -947,6 +947,8 @@ One arm64 build, ad hoc: Lilo Rust Nightly.app 293 MB, its DMG 131 MB, about 20 
 `make app-check` starts the package on a throwaway folder, home and keychain. The packaged example, in a copy of the bundle and offscreen, opens a page and DevTools and starts a shell with its integration. Lilo's own program then restores that folder, in a window shown for a few seconds: it loads the page (2.0 and 3.3 s after its start, a busy Mac), starts the shell, and lilo-mcp lists its tools. The shells start without USER, since login(1) would give them the user's real home: that wrapper is not covered.
 An app origin (serve_app) opens a document at / or /index.html alone, in its profile's first view, and never in an incognito profile. DevTools follows that. The pages of served.rs do not: a terminal's page ends in BlockedByClient and stays blank, though its shell runs. ProfileOptions.remote has to be on for a session that leaves this Mac, as the updater's.
 Checked besides: an appcast made by appcast with a throwaway key, and the published one, verify with openssl over the bytes update.rs reads.
+On 2026-12-22, at Stitch 4e0457e226, on this branch: make validate, make nightly-install, make app-check NIGHTLY=1, make dmg NIGHTLY=1, make update-test and make e2e (809 tests) exit 0, signed ad hoc. The Nightly is a 284 MB app and a 133 MB DMG for one architecture. scripts/check-folder.sh, from feat/lilo-app, on the maintainer's folder ends with "nothing is lost"; two cookies of a site inside an extension's page are not carried over.
+
 Not checked: how the packaged app looks, DevTools from Lilo's own program, Lilo 0.21 updating to this app, an update signed by a team, the published feed read by the app, the universal build, release, release.yml.
 
 ## Sleep, archive and media
@@ -1011,7 +1013,6 @@ Limits: Changes kept in a tab lose the comparison with the first prompt. A file 
 Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe, and a PNG decoder.
 Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. tests/support/control.rs is an agent on the socket: refused, let in, asked before it deletes, logged, revoked. It connects without `lilo-mcp`, so it has no name Lilo can check. tests/support/talk.rs types in the Ask bar, then has a conversation in a repository: its card, questions, options, files, undo, sign-ins and changes.
 Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe.
-Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. It has not run.
 
 ## Screen shares
 
@@ -1022,7 +1023,7 @@ Limits: only a tab the call could have been offered takes the place, so one of i
 Meetings come from the calendar (meetings.rs), with no code per site. The card of a call in progress comes from what the page captures, on any site.
 The system asks for the calendars only when the user turns the setting on. One read covers 24 hours, then one timer waits for the next time the card changes. A change of the calendars or a wake reads again. Off, nothing is read and nothing waits. A refusal turns the setting back off, and one given earlier opens System Settings, the only place that can change it.
 Stitch lacks: bringing a shared window forward.
-Not checked on screen: all of it. tests/support/share.rs covers a tab share, a switch, its stop and a refusal, and has not run yet.
+Not checked on screen: all of it. tests/support/share.rs covers a tab share, a switch, its stop and a refusal.
 
 ## Page tools
 
@@ -1043,7 +1044,7 @@ A page's window opens as a tab beside its opener, one asked for with a size as a
 The desktop picture is read again when the window takes the focus: nothing tells that it changes.
 Translate Page runs translate.js in the page once asked, and never before: it hands over 64 texts at a time, then waits for those the page adds. A second choice, or a refused language download, gives the page its own text back. A page already in the user's language does nothing. The system's translator is not tested, since it can ask for a download.
 tests/support/tools.rs covers the reader, the device, the source, page windows and previews. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. The system's own surfaces (print, share and color panels, Quick Look) are not checked.
-Not checked on screen: the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
+Not checked on screen: the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide.
 
 ## What tests replace
 
@@ -1145,7 +1146,7 @@ Not checked on screen: all of it. Spotlight and Screen Time stop at Stitch's edg
 crates/lilo-app/intents.json names the actions, their one list (the spaces) and the Focus filter, with their titles, parameters and phrases. build.rs hands it to `stitch_swift::intents`, which writes the Swift types the system wants and links them. scripts/package-app.sh copies the description it makes, `Metadata.appintents`, into the bundle before signing. Without Xcode the build goes on without actions, and the packaging stops.
 intents.rs answers them, `App::intent`, by the id of the file. A new action is an entry there and an arm here. A private space is never listed, and its tabs are never told. The Focus filter leaves the space as the Focus ends, and does not bring Lilo forward.
 The system knows an action, the list and the filter by their Swift type and its module: `type` and `module` hold the names Lilo 0.21 and before gave them, for the shortcuts and Focus set up with it. Never rename one. That such a shortcut still runs has to be checked on a real one.
-tests/support/intents.rs starts from the request, and packaged.mjs looks for the actions in the package. Not run. Shortcuts, Siri, Spotlight and a real Focus were not tried.
+tests/support/intents.rs starts from the request, and packaged.mjs looks for the actions in the package. Shortcuts, Siri, Spotlight and a real Focus were not tried.
 
 ## Private spaces
 
