@@ -711,7 +711,7 @@ core-test:
 
 ## Check Rust without opening windows
 core-test-headless: vt-build build/chrome-ui/index.html
-	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) -p lilo-core -p lilo-store
+	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) -p lilo-core -p lilo-store -p lilo-terminal
 
 # The Rust Lilo as an app (docs/RELEASING.md). lilo-helpers puts Stitch's programs in the workspace: one cargo build
 # compiles the engine once for all five.
@@ -724,7 +724,7 @@ APP_RS_IDENTITY ?= -
 .PHONY: app-rs-bundle app-rs-nightly app-rs-dmg app-rs-appcast app-rs-release
 
 ## Build the Rust Lilo.app into build/app-rs, signed ad hoc or by APP_RS_IDENTITY (NIGHTLY=1 for the Nightly)
-app-rs-bundle: build/chrome-ui/index.html
+app-rs-bundle: vt-build build/chrome-ui/index.html
 	@$(CORE_STITCH); programs=build/app-rs/programs; mkdir -p $$programs; \
 	for arch in $(STITCH_ARCHS); do \
 		($(STITCH_ENV); cargo build --bins --profile embed --locked $(CORE_CONFIG) --target $$arch-apple-darwin -p lilo-app -p lilo-helpers $(addprefix -p ,$(APP_RS_HELPERS))); \
