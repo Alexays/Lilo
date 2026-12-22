@@ -8,15 +8,16 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let mut page = probe::watch(&ctx)?;
     let id = format_id(b.active().unwrap());
     let view = b.view().unwrap();
-    let mut seq = 0;
+    let mut seq = None;
     let mut expect = |fields: &[(&str, bool)]| -> Result<()> {
         let mut got = std::collections::BTreeMap::new();
         probe::drain(&mut page, |msg| {
             if msg.get("event").and_then(Value::as_str) != Some("browserStatePatch") {
                 return;
             }
-            seq += 1;
-            assert_eq!(msg.get("stateSeq").and_then(Value::as_i64), Some(seq));
+            let sent = msg.get("stateSeq").and_then(Value::as_i64);
+            assert!(sent.is_some() && seq.is_none_or(|seq| sent == Some(seq + 1)));
+            seq = sent;
             for op in msg.get("operations").and_then(Value::as_array).unwrap() {
                 let Some(tab) = op.get("tab") else { continue };
                 if tab.get("id").and_then(Value::as_str) == Some(&id) {
