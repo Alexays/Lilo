@@ -465,7 +465,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | agentActionLog | done | crates/lilo-core/src/agents/log.rs |
 | agentAlwaysAllowedSites | done | crates/lilo-core/src/agents/permissions.rs |
 | agentAskBeforeActions | done | crates/lilo-core/src/agents/permissions.rs |
-| agentBackgroundHost | untested | closing the last window leaves an item in the menu bar, which a test must not show |
+| agentBackgroundHost | done | crates/lilo-app/tests/support/services.rs |
 | agentCommands | done | crates/lilo-app/tests/support/agents.rs |
 | agentControlEnabled | done | crates/lilo-app/tests/support/agents.rs |
 | agentConversationPlacement | done | crates/lilo-app/tests/support/agents.rs |
@@ -501,11 +501,11 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | hiddenElements | done | crates/lilo-app/src/filters.rs |
 | hideSpaceNames | done | lilo-ui/e2e/spaceLabel.spec.ts |
 | holdToQuit | done | crates/lilo-app/src/quit.rs |
-| httpsOnly | untested | Stitch upgrades no loopback address: its own fetch_main.rs proves the rule the setting gives it |
+| httpsOnly | done | crates/lilo-core/src/session.rs |
 | lifecyclePreset | done | crates/lilo-app/tests/support/choices.rs |
 | littleWindowHotKey | done | crates/lilo-app/tests/support/choices.rs |
 | locale | done | crates/lilo-app/tests/support/choices.rs |
-| meetingCard | untested | turning it on asks for the calendars, which only a person answers; the card is proven in meetings.rs |
+| meetingCard | done | crates/lilo-app/tests/support/services.rs |
 | minimumFontSize | done | crates/lilo-app/tests/support/settings.rs |
 | onboardingUsage | done | crates/lilo-app/src/onboarding.rs |
 | peekPinnedTabLinks | done | crates/lilo-app/tests/support/peek.rs |
@@ -856,7 +856,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | done | crates/lilo-app/tests/support/captures.rs |
 | Tab lifecycle and memory management, process manager and diagnostics | done | crates/lilo-app/tests/support/system.rs |
 | Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | done | crates/lilo-app/tests/support/files.rs |
-| Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | untested | |
+| Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | Terminal tabs (libghostty-vt core, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | done | crates/lilo-app/tests/support/terminal.rs |
 | Split view, page translation | done | crates/lilo-app/tests/support/split.rs |
 | Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | done | crates/lilo-app/tests/support/share.rs |

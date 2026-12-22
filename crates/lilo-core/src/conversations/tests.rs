@@ -42,11 +42,14 @@ impl Rig {
             Some(&value::text(&vec![command].to_json())),
         );
         let (tell, news) = channel();
+        let asked = folder.0.join("network");
         let ways = Ways {
             settings: Arc::new(settings),
             helper: "/helper".into(),
-            // An agent of the user's own starts without the network.
-            fetch: Box::new(|url, _| panic!("{url} was asked for")),
+            fetch: Box::new(move |_, _| {
+                fs::write(&asked, "").unwrap();
+                None
+            }),
             tell: Box::new(move |news| {
                 let _ = tell.send(news);
             }),
@@ -479,6 +482,8 @@ fn a_check_tells_what_an_agent_needs() {
     assert_eq!(string(told, "state"), Some("needsSignIn"));
     let method = &told.get("authMethods").unwrap().as_array().unwrap()[0];
     assert!(string(method, "id") == Some("way") && method.get("args").is_none());
+    let network = rig.folder.0.join("network");
+    assert!(!network.exists(), "only the registry's agents wait on it");
     rig.host.check("nobody", None);
     rig.wait(|news| *news == News::Ready("nobody".to_owned()));
     while rig.host.record("nobody").is_none() {
@@ -486,6 +491,7 @@ fn a_check_tells_what_an_agent_needs() {
     }
     let record = rig.host.record("nobody").unwrap();
     assert_eq!(string(&record, "state"), Some("unavailable"));
+    assert!(network.exists());
     let saved = value::read(rig.folder.read("Agents/readiness.json").as_bytes()).unwrap();
     assert!(saved.get("fake").unwrap().get("models").is_some());
 }

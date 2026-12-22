@@ -9,6 +9,7 @@ use super::{
 use lilo_core::{
     agents::permissions,
     handler::{agents::shown, media, tabs::format_id},
+    outside::outside,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -83,7 +84,7 @@ impl App {
                 app.choose_status(command);
             }
         };
-        let item = StatusItem::new(Some(&icon), "", open, choose);
+        let item = outside().show_status(&icon, Box::new(open), Box::new(choose));
         status.item.replace(item.ok());
     }
 
@@ -156,7 +157,7 @@ impl App {
         }
         if !self.status.background.replace(true) {
             if let Some(runtime) = self.runtime() {
-                runtime.set_activation_policy(ActivationPolicy::Accessory);
+                outside().set_activation_policy(&runtime, ActivationPolicy::Accessory);
             }
             self.show_status();
         }
@@ -166,7 +167,7 @@ impl App {
     pub fn leave_background(&self) {
         if self.status.background.replace(false) {
             if let Some(runtime) = self.runtime() {
-                runtime.set_activation_policy(ActivationPolicy::Regular);
+                outside().set_activation_policy(&runtime, ActivationPolicy::Regular);
             }
             self.show_status();
         }

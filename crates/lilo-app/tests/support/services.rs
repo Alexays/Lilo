@@ -1,4 +1,4 @@
-use super::{Browser, Result, Value, WAIT, WindowApp, fixture, json, loaded};
+use super::{Browser, Result, Value, WAIT, WindowApp, desk::Desk, fixture, json, loaded};
 use crate::restore::probe;
 use lilo_core::handler::tabs::format_id;
 use std::{
@@ -80,6 +80,37 @@ fn scripts(b: &Browser, app: &WindowApp, hears: Hears<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Turned on, the card asks for the calendars; refused, it goes back off, and the next time shows where to allow them.
+fn refused_calendars(b: &Browser, app: &WindowApp, hears: Hears<'_>) {
+    let desk = Desk::take(b, app);
+    for (call, names) in [("calendars", ""), ("open", "Privacy_Calendars")] {
+        desk.set("meetingCard", "true");
+        let (what, _) = desk.takes(call);
+        assert!(what.ends_with(names), "{what}");
+        hears("settingsLoaded", &|e| {
+            let card = e.get("settings").and_then(|all| all.get("meetingCard"));
+            card.and_then(Value::as_str) == Some("false")
+        });
+    }
+}
+
+/// Closed with agents let in, the last window leaves the Dock but not the machine, and comes back from the menu bar.
+fn background(b: &Browser, app: &WindowApp) -> Result<()> {
+    let desk = Desk::take(b, app);
+    desk.set("agentControlEnabled", "true");
+    desk.set("agentBackgroundHost", "true");
+    desk.docked();
+    let (tab, windows) = (b.active(), b.windows());
+    desk.run("closeWindow", "null")?;
+    assert!(app.run_until(WAIT, || desk.docked() == [false]));
+    desk.choose_status("showLilo");
+    assert!(app.run_until(WAIT, || desk.docked() == [true]));
+    assert_eq!((b.active(), b.windows()), (tab, windows));
+    desk.set("agentBackgroundHost", "false");
+    desk.set("agentControlEnabled", "false");
+    Ok(())
+}
+
 /// Scripts, the card of a meeting and the devices of a desk, on invented events and with both settings off: neither the
 /// calendars nor the devices of this machine are read.
 pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
@@ -150,5 +181,6 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
         address()
     );
     b.command("closeTab", &Value::Null)?;
-    Ok(())
+    refused_calendars(b, app, &hears);
+    background(b, app)
 }
