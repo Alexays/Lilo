@@ -287,12 +287,11 @@ fn an_address_is_read_as_agents_write_it() {
 
 #[test]
 fn a_recording_is_saved_as_a_gif() {
-    let (_, page) = fake("https://example.com/", |method, params| {
+    /// A red pixel, then a blue one.
+    const SHOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR42mP4zwAE/wEHAAH/PX2MSQAAAABJRU5ErkJggg==";
+    let (_, page) = fake("https://example.com/", |method, _| {
         if method == "Page.captureScreenshot" {
-            object! { "data" => "cGl4ZWw=" }
-        } else if script(params).contains("data:image/png;base64,cGl4ZWw=") {
-            let pixels = Json::String("/wAA/wAA//8=".into());
-            valued(Json::Array(vec![Json::Int(2), Json::Int(1), pixels]))
+            object! { "data" => SHOT }
         } else {
             valued(vec![2, 1, 1])
         }
