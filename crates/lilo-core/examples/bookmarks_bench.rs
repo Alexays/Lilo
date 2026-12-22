@@ -1,6 +1,6 @@
 //! `bookmarks_bench <dir>` saves 10,010 bookmarks (100 folders of 99, in 10 folders of the bar) through the app's entry
 //! point, reopens them and replies the tree, then moves one bookmark back and
-//! forth between two folders 200 times. The tree and the steps match the Swift store's bench.
+//! forth between two folders 200 times.
 
 use std::io::{self, Write};
 mod support;

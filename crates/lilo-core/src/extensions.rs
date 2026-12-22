@@ -44,7 +44,7 @@ pub use stitch_embed::{
 
 use crate::handler::Core;
 
-/// High tag range reserved for Rust-initiated extension loads so they never collide with Swift's
+/// High tag range reserved for the extension loads this module starts, so they never collide with the host's
 /// tags (starting at 1) or cookie import (`u64::MAX`).
 const EXT_LOAD_TAG_BASE: u64 = 1_u64 << 62;
 const MAX_MANIFEST_BYTES: usize = 512 * 1024;
@@ -1764,7 +1764,7 @@ fn handle_webstore_call(profile: u64, reply_raw: u64, method: &str, args: &[Valu
 }
 
 /// Translates direct `history.*` and `bookmarks.*` Stitch extension calls into `handler::Core`
-/// actions and answers Stitch directly without bouncing to Swift.
+/// actions and answers Stitch directly without the host.
 fn try_handle_core_data_call(
     core: &Core,
     reply_raw: u64,
@@ -2304,10 +2304,10 @@ pub fn side_panel_info_json(profile: u64, lilo_id: &str, tab_id: Option<i32>) ->
     out
 }
 
-/// Central Rust router for `STITCH_EVENT_EXTENSION_CALL` and `STITCH_EVENT_EXTENSION_NOTICE`.
+/// Central router for `STITCH_EVENT_EXTENSION_CALL` and `STITCH_EVENT_EXTENSION_NOTICE`.
 ///
-/// Returns either an empty buffer (completely handled in Rust, including replying to Stitch) or a
-/// compact JSON UI directive for the thin Swift AppKit presentation glue.
+/// Returns either an empty buffer (completely handled here, including replying to Stitch) or a
+/// compact JSON directive for the host's interface.
 #[expect(
     clippy::too_many_arguments,
     reason = "matches StitchEvent extension fields directly"
@@ -2438,7 +2438,7 @@ pub fn handle_event(
         }
     }
 
-    // 6. Forward remaining UI/window/tab calls & notices to thin Swift glue with resolved Lilo ID.
+    // 6. Forward remaining UI/window/tab calls & notices to the host with resolved Lilo ID.
     let mut out = Vec::with_capacity(96);
     out.extend_from_slice(br#"{"action":"forward","extensionId":"#);
     json::string(&mut out, &lilo_id);

@@ -106,7 +106,7 @@ impl Field {
         Self::NeverSleep,
     ];
 
-    /// Its name in the app's JSON, as Swift's `Tab` spells it.
+    /// Its name in the app's JSON, as the interface's `Tab` spells it.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Url => "url",

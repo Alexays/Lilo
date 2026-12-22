@@ -13,12 +13,12 @@ fn main() -> Result<()> {
     let context = Box::leak(Box::new(stitch_sdk::Context::new()?));
     let browser = Browser::open(&app, context, &dir, Window::new, move |session| {
         let root = root.canonicalize()?;
-        // The Swift app's data folders open under the key it keeps for each of its builds.
+        // The data folders of each released build open under that build's key.
         let app = match root.file_name().and_then(|name| name.to_str()) {
             Some("Lilo") => "fr.arouillard.lilo.stitch-cookies",
             Some("Lilo-Nightly") => "fr.arouillard.lilo.nightly.stitch-cookies",
             Some("Lilo-Debug") => "fr.arouillard.lilo.debug.stitch-cookies",
-            // A throwaway folder of the Swift app's keeps its own key.
+            // A throwaway folder of an earlier version keeps its own key.
             _ if root.join("stitch-cookie-key").exists() => {
                 return std::fs::read(root.join("stitch-cookie-key"))?
                     .try_into()

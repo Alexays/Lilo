@@ -1,6 +1,6 @@
 //! `history_bench build <dir>` records a million synthetic visits; `history_bench query <dir>` opens that history and
 //! times 300 searches, then the same searches as messages through the app's entry
-//! point. The history and queries match the Swift store's bench.
+//! point.
 
 #![expect(
     clippy::cast_possible_truncation,

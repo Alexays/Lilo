@@ -1,4 +1,4 @@
-//! Folder passwords, kept as the Swift app keeps them: a salt then its PBKDF2 hash, by folder, in the system's store.
+//! Folder passwords, kept as a salt then its PBKDF2 hash, by folder, in the system's store.
 use super::{Host, Result, Value, addons, chrome, parse_id, words::say};
 use lilo_core::handler::tabs::format_id;
 use lilo_store::tabs::Id;
@@ -7,7 +7,7 @@ use stitch_sdk::window::{Secrets, WindowApp};
 
 const ROUNDS: u32 = 600_000;
 
-/// The name the passwords of a data folder go by: each build of the Swift app has its own.
+/// The name the passwords of a data folder go by: each released build has its own.
 fn service(root: &Path) -> &'static str {
     match root.file_name().and_then(|name| name.to_str()) {
         Some("Lilo") => "fr.arouillard.lilo.folder-lock",
@@ -182,13 +182,13 @@ impl Host {
 }
 
 #[test]
-fn a_password_opens_what_it_sealed_and_the_swift_apps_items() {
+fn a_password_opens_what_it_sealed_and_the_items_of_earlier_versions() {
     let sealed = seal("open sesame").unwrap();
     assert_eq!(sealed.len(), 48);
     assert!(opens("open sesame", &sealed));
     assert!(!opens("open sesamf", &sealed) && !opens("", &sealed));
     assert!(!opens("open sesame", &sealed[..47]) && !opens("open sesame", &[]));
-    // An item as the Swift app lays it out, its hash from another implementation.
+    // An item as earlier versions lay it out, its hash from another implementation.
     let mut kept: Vec<u8> = (0..16).collect();
     kept.extend(HASH);
     assert!(opens("correct horse", &kept));

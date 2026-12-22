@@ -13,7 +13,7 @@ const SETTLED: Duration = Duration::from_secs(1);
 #[derive(Default)]
 pub(super) struct Spotlight(RefCell<Vec<Id>>);
 
-/// The Swift app's own name for them, so that its links go as Lilo's come.
+/// The name earlier versions gave them, so that their links go as new ones come.
 fn group(profile: Id) -> String {
     format!("bookmarks.{}", format_id(profile))
 }

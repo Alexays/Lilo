@@ -1379,7 +1379,7 @@ mod tests {
     }
 
     #[test]
-    fn ids_round_trip_in_swifts_spelling() {
+    fn ids_round_trip_in_uppercase() {
         let id = parse_id("0a1b2c3d-0000-4000-8000-0000000000ff").unwrap();
         let mut out = Vec::new();
         write_id(&mut out, id);

@@ -1,7 +1,7 @@
 /*
  * Lilo reader view: renders the article parsed by the bundled Mozilla Readability.js into a clean,
  * themable reading surface with in-page controls (text size, theme, width). Injected together with
- * Readability.js by ReaderMode.swift, which reads `true` back once the page shows the article. Exiting
+ * Readability.js by the host (tools.rs), which reads `true` back once the page shows the article. Exiting
  * reader mode is a plain reload, handled natively.
  */
 (function () {
@@ -66,7 +66,7 @@
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
     function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
 
-    // Settings live in Lilo, never in the site's storage: ReaderMode.swift passes them in and keeps what changes.
+    // Settings live in Lilo, never in the site's storage: the host passes them in and keeps what changes.
     var prefs = typeof liloReaderPrefs === "object" && liloReaderPrefs || {};
     var fontSize = clamp(prefs.fontSize || 19, 14, 28);
     var theme = THEMES.indexOf(prefs.theme) >= 0 ? prefs.theme : "auto";

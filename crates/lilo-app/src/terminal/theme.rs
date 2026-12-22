@@ -416,7 +416,7 @@ impl Theme {
         }
     }
 
-    /// As the settings keep it: the Swift app reads the same.
+    /// As the settings keep it.
     fn write(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(b"{\"id\":");
         json::string(out, &self.id);

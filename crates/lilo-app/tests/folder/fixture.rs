@@ -1,4 +1,4 @@
-//! A made-up folder laid out as the Swift app leaves it. Its pages are on a closed port of this machine.
+//! A made-up folder laid out as an earlier version leaves it. Its pages are on a closed port of this machine.
 use crate::Result;
 use lilo_core::handler::tabs::format_id;
 use lilo_store::{

@@ -160,7 +160,7 @@ fn layout(layout: &Layout) -> Plist {
     }
 }
 
-/// A list of the sidebar as Swift encodes its enum of tabs and folders.
+/// A list of the sidebar as Lilo 0.21 encodes its enum of tabs and folders.
 fn nodes(tabs: &Tabs, space: Id, parent: Option<Id>, section: Section) -> Plist {
     let list = tabs.children(space, parent, section).iter().map(|&id| {
         let node = tabs.node(id).expect("a child is a node");

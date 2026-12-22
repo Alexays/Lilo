@@ -37,7 +37,7 @@ fn wanted(catalog: &Catalog, private: bool) -> Value<'static> {
 }
 
 #[test]
-fn the_records_of_the_swift_app_are_read_as_they_are() {
+fn the_records_of_earlier_versions_are_read_as_they_are() {
     let dir = folder("records");
     let home = Arc::new(AppCore::open(&dir).unwrap());
     let store = home.profile_dir(PROFILE).join("Extensions");

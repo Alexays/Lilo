@@ -16,7 +16,7 @@ use stitch_sdk::{
     window::{Dialog, FileDialogOptions},
 };
 
-/// The source of rows whose resume data is what Stitch names their body with; the Swift app's rows have their own.
+/// The source of rows whose resume data is what Stitch names their body with; the rows of earlier versions have their own.
 const STITCH: &str = "stitch";
 
 fn safe_name(name: &str) -> &str {

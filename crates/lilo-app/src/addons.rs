@@ -30,7 +30,7 @@ use stitch_sdk::{
 
 /// Lines the diagnostics keep.
 const LOGGED: usize = 200;
-/// Where the Swift app keeps what it adds to a copy, which this engine cannot run.
+/// Where Lilo 0.21 and before kept what it added to a copy, which this engine cannot run.
 const PREPARED: &str = "_lilo";
 
 pub(super) fn string(text: &str) -> Value<'static> {

@@ -74,7 +74,7 @@ impl Setups {
         }
     }
 
-    /// As the Swift app keeps them: `{key: {"label", "devices": {role: {"uid", "name"}}}}`.
+    /// As the settings keep them: `{key: {"label", "devices": {role: {"uid", "name"}}}}`.
     fn write(&self) -> String {
         let mut out = b"{".to_vec();
         for (key, setup) in &self.known {
@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn the_swift_app_s_setups_are_read_and_a_broken_value_is_none() {
+    fn kept_setups_are_read_and_a_broken_value_is_none() {
         let kept = r#"{"builtin":{"devices":{"camera":{"name":"Cam","uid":"c"}},"label":"Desk"}}"#;
         let setups = Setups::read(Some(kept));
         let setup = &setups.known["builtin"];
