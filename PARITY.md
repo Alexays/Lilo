@@ -8,7 +8,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| acceptExtensionHostAccessRequest | missing | |
+| acceptExtensionHostAccessRequest | done | crates/lilo-app/tests/support/addons/commands.rs |
 | agentControlResponse | missing | |
 | allowCertificateException | missing | |
 | allowPopups | missing | |
@@ -33,7 +33,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | claimTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | clearArchivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | clearBrowsingData | missing | |
-| clearExtensionDiagnostics | missing | |
+| clearExtensionDiagnostics | done | crates/lilo-app/tests/support/addons/commands.rs |
 | clearUnpinnedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | closeExtensionSurface | done | crates/lilo-app/tests/support/addons/relaunch.rs |
 | closeHistoryPage | untested | |
@@ -49,7 +49,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | controlMedia | missing | |
 | copyAgentClientEntry | missing | |
 | copyDiagnosticsReport | missing | |
-| copyExtensionDiagnostics | missing | |
+| copyExtensionDiagnostics | untested | |
 | copyPageURL | untested | |
 | createProfile | untested | |
 | createSpace | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/private.rs |
@@ -60,7 +60,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | deleteProfile | done | crates/lilo-app/tests/restore/checkpoint/snapshot/profiles.rs |
 | deleteSpace | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/private.rs |
 | deleteTabFolder | done | crates/lilo-app/tests/restore/checkpoint/snapshot/folder.rs |
-| disableExtension | missing | |
+| disableExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | dismissDefaultBrowserInvite | missing | |
 | dismissFind | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | dismissMeeting | missing | |
@@ -68,9 +68,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | dismissWhatsNew | missing | |
 | duplicateActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | editCapture | missing | |
-| enableExtension | missing | |
+| enableExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | eraseDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
-| extensionPermissionResponse | missing | |
+| extensionPermissionResponse | done | crates/lilo-app/tests/support/addons/commands.rs |
 | findInPage | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | findNext | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | findPrevious | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
@@ -90,13 +90,13 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getDefaultBrowserStatus | missing | |
 | getDeviceSetup | missing | |
 | getExtensionDebuggers | missing | |
-| getExtensionDiagnostics | missing | |
+| getExtensionDiagnostics | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getKeepAwakeState | missing | |
 | getMediaActivity | missing | |
 | getOnboardingState | missing | |
 | getPageMetrics | missing | |
 | getProcessSnapshot | missing | |
-| getProfileExtensions | missing | |
+| getProfileExtensions | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getProfileStats | done | crates/lilo-app/tests/restore/stats.rs |
 | getRecentHistory | untested | |
 | getRunningApps | missing | |
@@ -113,7 +113,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | hideTabGlance | done | crates/lilo-app/tests/support/glance.rs |
 | importTerminalTheme | missing | |
 | initialStateApplied | missing | |
-| installExtension | missing | |
+| installExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | installUpdate | missing | |
 | joinMeeting | missing | |
 | littleClose | missing | |
@@ -138,11 +138,11 @@ States: `done` names the test that covers it, `untested` is written without one,
 | navigate | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
 | newSplitView | done | crates/lilo-core/tests/split.rs |
 | newTerminal | missing | |
-| omniboxDeleteSuggestion | missing | |
-| omniboxInputCancelled | missing | |
-| omniboxInputChanged | missing | |
-| omniboxInputEntered | missing | |
-| omniboxInputStarted | missing | |
+| omniboxDeleteSuggestion | done | crates/lilo-app/tests/support/addons/commands.rs |
+| omniboxInputCancelled | done | crates/lilo-app/tests/support/addons/commands.rs |
+| omniboxInputChanged | done | crates/lilo-app/tests/support/addons/commands.rs |
+| omniboxInputEntered | done | crates/lilo-app/tests/support/addons/commands.rs |
+| omniboxInputStarted | done | crates/lilo-app/tests/support/addons/commands.rs |
 | openAgentActionLog | missing | |
 | openConversationChanges | missing | |
 | openConversationFile | missing | |
@@ -168,7 +168,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | recordShortcut | untested | |
 | releaseCapture | missing | |
 | reload | untested | |
-| reloadExtension | missing | |
+| reloadExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | reloadProcessTab | missing | |
 | removeAgentClient | missing | |
 | removeDownloadFile | missing | |
@@ -215,10 +215,10 @@ States: `done` names the test that covers it, `untested` is written without one,
 | setConversationConfig | missing | |
 | setConversationMode | missing | |
 | setDefaultBrowser | missing | |
-| setExtensionCommandShortcut | missing | |
-| setExtensionPrivateAccess | missing | |
-| setExtensionSiteAccess | missing | |
-| setExtensionUserScripts | missing | |
+| setExtensionCommandShortcut | done | crates/lilo-app/tests/support/addons/commands.rs |
+| setExtensionPrivateAccess | done | crates/lilo-app/tests/support/addons/commands.rs |
+| setExtensionSiteAccess | done | crates/lilo-app/tests/support/addons/commands.rs |
+| setExtensionUserScripts | done | crates/lilo-app/tests/support/addons/commands.rs |
 | setOnboardingStep | missing | |
 | setResponsiveMode | missing | |
 | setSetting | done | crates/lilo-core/tests/layout.rs |
@@ -239,7 +239,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | showDownloadContextMenu | missing | |
 | showDownloadInFinder | missing | |
 | showDownloadsFolder | missing | |
-| showExtensionContextMenu | missing | |
+| showExtensionContextMenu | done | crates/lilo-app/tests/support/addons/commands.rs |
 | showFindBar | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | showFolderContextMenu | done | crates/lilo-app/tests/support/menus.rs |
 | showForwardHistoryMenu | untested | |
@@ -270,7 +270,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | tabShare.resolve | missing | |
 | terminalCompletions | missing | |
 | terminateProcess | missing | |
-| toggleBlockerAllowlist | missing | |
+| toggleBlockerAllowlist | done | crates/lilo-app/tests/support/addons/commands.rs |
 | togglePerfRecording | missing | |
 | togglePinActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | toggleReader | missing | |
@@ -280,7 +280,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | translatePage | missing | |
 | unbookmarkTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | undoConversationFile | missing | |
-| uninstallExtension | missing | |
+| uninstallExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | unlockDeveloperTools | missing | |
 | unlockTabFolder | missing | |
 | unmuteTab | missing | |
@@ -314,7 +314,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | beginFolderLockSetup | missing | |
 | beginFolderUnlock | untested | |
 | beginTabEdit | untested | |
-| blockerAllowlistChanged | missing | |
+| blockerAllowlistChanged | untested | |
 | browserStateChanged | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer/recent.rs |
 | browserStatePatch | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
 | browsingDataSizesLoaded | missing | |
@@ -339,12 +339,12 @@ States: `done` names the test that covers it, `untested` is written without one,
 | downloadsSnapshot | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
 | downloadUpdated | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
 | editTabFolder | untested | |
-| extensionActionCompleted | missing | |
+| extensionActionCompleted | untested | |
 | extensionDebuggers | missing | |
-| extensionDiagnosticsLoaded | missing | |
-| extensionMenuAction | missing | |
-| extensionPermissionRequested | missing | |
-| extensionsChanged | untested | |
+| extensionDiagnosticsLoaded | untested | |
+| extensionMenuAction | done | crates/lilo-app/tests/support/addons/commands.rs |
+| extensionPermissionRequested | untested | |
+| extensionsChanged | done | crates/lilo-app/src/addons/tests.rs |
 | extensionSurfaceChanged | untested | |
 | findInPageResult | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | findPageCommitted | untested | |
@@ -365,7 +365,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | littleState | missing | |
 | mediaActivity | missing | |
 | meetingChanged | missing | |
-| omniboxSuggestions | missing | |
+| omniboxSuggestions | done | crates/lilo-app/src/addons/omnibox.rs |
 | onboardingState | missing | |
 | openAddSpaceEditor | untested | |
 | openAskBar | missing | |
@@ -375,7 +375,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | openDesignSystem | missing | |
 | openDiagnostics | missing | |
 | openDownloads | untested | |
-| openExtensions | missing | |
+| openExtensions | done | crates/lilo-app/tests/support/addons/commands.rs |
 | openHistory | untested | |
 | openProcessManager | missing | |
 | openSettings | done | crates/lilo-app/tests/support/editor.rs |
@@ -394,7 +394,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | profileActivated | missing | |
 | profileCreated | untested | |
 | profileDeleted | done | crates/lilo-core/tests/home_folder.rs |
-| profileExtensionsLoaded | missing | |
+| profileExtensionsLoaded | untested | |
 | profileStats | done | crates/lilo-app/tests/restore/stats.rs |
 | profileUpdated | untested | |
 | reduceTransparencyChanged | missing | |
@@ -407,7 +407,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | screenshotSaved | missing | |
 | searchSuggestions | missing | |
 | sessionRestoreDegraded | missing | |
-| settingsActionCompleted | missing | |
+| settingsActionCompleted | untested | |
 | settingsLoaded | untested | |
 | shortcutConflict | untested | |
 | shortcutKeys | untested | |
@@ -665,7 +665,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Enter Responsive Design Mode | missing | |
 | Toggle Page Profiling | missing | |
 | Process Manager | missing | |
-| Load Unpacked Extension... | missing | |
+| Load Unpacked Extension... | untested | |
 | Design System | missing | |
 | Minimize | untested | |
 | Zoom | untested | |
@@ -681,9 +681,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Report an Issue... | missing | |
 | Report a Broken Page... | missing | |
 | No History | missing | |
-| Add Extension... | missing | |
-| Open Popup | missing | |
-| Manage Extensions | missing | |
+| Add Extension... | done | crates/lilo-app/tests/support/addons/commands.rs |
+| Open Popup | untested | |
+| Manage Extensions | done | crates/lilo-app/tests/support/addons/commands.rs |
 | Check for Extension Updates | missing | |
 | Import and Relaunch | missing | |
 | Cancel | missing | |
@@ -714,8 +714,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| Remove | missing | |
-| Cancel | missing | |
+| Remove | untested | |
+| Cancel | untested | |
 
 ## Menus of TerminalView+Input.swift
 
