@@ -5,7 +5,7 @@ use stitch_sdk::Context;
 
 pub(super) fn check(b: &Browser, local: Id, remote: Id) -> Result<()> {
     let context = Context::new()?;
-    let mut observer = probe::attach(&context)?;
+    let mut observer = probe::watch(&context)?;
     for (id, expected) in [(local, 0), (remote, 1), (remote, 0)] {
         let mut archives = 0;
         let mut snapshots = 0;
@@ -28,6 +28,5 @@ pub(super) fn check(b: &Browser, local: Id, remote: Id) -> Result<()> {
         assert_eq!(archives, expected);
         assert_eq!(snapshots, expected);
     }
-    lilo_core::chrome::detach(1);
     Ok(())
 }

@@ -27,7 +27,7 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     const BODY: &[u8] = b"<title>Files</title><a style='position:fixed;inset:0' download='report.txt' href='/file'>Save</a>";
     let dir = std::path::PathBuf::from(std::env::var_os("LILO_TEST_CHECKPOINT").unwrap());
     let ctx = Context::new()?;
-    let mut page = probe::attach(&ctx)?;
+    let mut page = probe::watch(&ctx)?;
     let url = fixture::serve(BODY)?;
     b.view().unwrap().navigate(Navigate::Load {
         url: &url,
@@ -91,6 +91,5 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     cancel::check(b, app, &mut page, &dir)?;
     private::check(b, app, &mut page, &dir)?;
     profile::check(b, app, &dir)?;
-    lilo_core::chrome::detach(1);
     Ok(())
 }

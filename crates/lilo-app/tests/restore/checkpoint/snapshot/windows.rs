@@ -34,7 +34,7 @@ pub(super) fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let view = b.view();
     let first = b.window();
     let context = Context::new()?;
-    let mut probe = probe::attach(&context)?;
+    let mut probe = probe::watch(&context)?;
     let mut offered = || -> Result<Vec<String>> {
         let mut tabs = Vec::new();
         probe::drain(&mut probe, |event| {

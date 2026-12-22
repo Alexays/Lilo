@@ -112,21 +112,16 @@ pub fn exercise(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     let context = Context::new()?;
     let mut observer = probe::watch(&context)?;
     b.choose(&command(&menu, "Check for Extension Updates").unwrap());
-    probe::wait(app, &mut observer.page, "extensionsChanged", |event| {
+    probe::wait(app, &mut observer, "extensionsChanged", |event| {
         let last = event.get("updateCheck").and_then(|c| c.get("lastCheck"));
         last.and_then(Value::as_f64).is_some_and(|last| last > 0.)
     });
     // A folder of the user is never replaced.
     send(b, "updateExtension", &on)?;
-    probe::wait(
-        app,
-        &mut observer.page,
-        "extensionActionCompleted",
-        |event| {
-            event.get("action").and_then(Value::as_str) == Some("update")
-                && event.get("success") == Some(&Value::Bool(false))
-        },
-    );
+    probe::wait(app, &mut observer, "extensionActionCompleted", |event| {
+        event.get("action").and_then(Value::as_str) == Some("update")
+            && event.get("success") == Some(&Value::Bool(false))
+    });
     drop(observer);
     assert!(b.extension_ready(ID));
     calls(b, app, dir)
@@ -169,7 +164,7 @@ fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     let mut observer = probe::watch(&context)?;
     let mut debuggers = |count| {
         let mut first = String::new();
-        probe::wait(app, &mut observer.page, "extensionDebuggers", |event| {
+        probe::wait(app, &mut observer, "extensionDebuggers", |event| {
             let rows = event.get("debuggers").and_then(Value::as_array);
             let rows = rows.unwrap_or_default();
             let id = rows.first().and_then(|row| row.get("id")?.as_str());

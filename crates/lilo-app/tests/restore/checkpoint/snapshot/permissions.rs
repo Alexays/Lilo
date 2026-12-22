@@ -53,7 +53,7 @@ fn answer(b: &Browser, id: &str, grant: bool, remember: bool) -> Result<()> {
 
 pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let ctx = Context::new()?;
-    let mut page = probe::attach(&ctx)?;
+    let mut page = probe::watch(&ctx)?;
     let view = b.view().unwrap();
     let url = fixture::serve(
         b"<body><script>
@@ -118,6 +118,5 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     loaded(b, app, "/fresh", "prompt");
     probe::drain(&mut page, |msg| assert!(!is_request(msg)))?;
     private::check(b, app, &mut page, &url)?;
-    lilo_core::chrome::detach(1);
     Ok(())
 }

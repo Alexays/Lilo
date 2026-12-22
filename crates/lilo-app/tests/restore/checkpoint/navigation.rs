@@ -5,7 +5,7 @@ use stitch_sdk::{Context, Navigate};
 
 pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let ctx = Context::new()?;
-    let mut page = probe::attach(&ctx)?;
+    let mut page = probe::watch(&ctx)?;
     let id = format_id(b.active().unwrap());
     let view = b.view().unwrap();
     let mut seq = 0;
@@ -66,6 +66,5 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     b.command("stopLoading", &Value::Null)?;
     assert!(app.run_until(crate::WAIT, || view.state().is_ok_and(|s| !s.loading())));
     expect(&[("isLoading", false)])?;
-    lilo_core::chrome::detach(1);
     Ok(())
 }

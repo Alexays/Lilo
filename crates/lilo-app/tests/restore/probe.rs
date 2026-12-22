@@ -1,13 +1,29 @@
 use super::{Result, json};
 use crate::WAIT;
 use lilo_core::chrome;
-use std::path::Path;
+use std::{
+    ops::{Deref, DerefMut},
+    path::Path,
+};
 use stitch_sdk::{Context, ScriptedPage, Size, app::UiPageHandle, window::WindowApp};
 
 /// Hears the events of an open window until it is dropped, in place of its interface.
 pub struct Watch<'a> {
-    pub page: ScriptedPage<'a>,
+    page: ScriptedPage<'a>,
     interface: Option<UiPageHandle>,
+}
+
+impl<'a> Deref for Watch<'a> {
+    type Target = ScriptedPage<'a>;
+    fn deref(&self) -> &Self::Target {
+        &self.page
+    }
+}
+
+impl DerefMut for Watch<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.page
+    }
 }
 
 impl Drop for Watch<'_> {
