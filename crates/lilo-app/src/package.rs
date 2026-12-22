@@ -8,9 +8,9 @@ use std::{
 
 #[derive(Debug)]
 pub struct Package {
-    pub version: String,
-    /// Holds the interface, `chrome-ui`.
-    pub resources: PathBuf,
+    /// The package's Resources, or the source tree.
+    root: PathBuf,
+    shipped: bool,
     /// The default data folder, inside the home folder.
     pub data: PathBuf,
     /// `None` where no feed replaces this build.
@@ -25,15 +25,21 @@ impl Package {
         match std::fs::read(shipped.join("package.json")) {
             Ok(about) => Self::read(shipped.canonicalize()?, &about),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self {
-                version: env!("CARGO_PKG_VERSION").into(),
-                resources: Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build")
+                root: Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../..")
                     .canonicalize()?,
+                shipped: false,
                 data: ".lilo".into(),
                 installed: None,
             }),
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// A folder at `path` in the source tree, which ships under its last name.
+    pub(crate) fn resource(&self, path: &str) -> PathBuf {
+        let shipped = path.rsplit('/').next().filter(|_| self.shipped);
+        self.root.join(shipped.unwrap_or(path))
     }
 
     fn read(resources: PathBuf, about: &[u8]) -> Result<Self> {
@@ -43,8 +49,8 @@ impl Package {
             value.ok_or_else(|| format!("package.json has no {name}"))
         };
         Ok(Self {
-            version: text("version")?.into(),
-            resources,
+            root: resources,
+            shipped: true,
             data: text("data")?.into(),
             installed: Installed::read(&about)?,
         })
@@ -58,11 +64,12 @@ mod tests {
     #[test]
     fn a_package_names_its_data_folder() {
         let read = |about: &str| Package::read("/shipped".into(), about.as_bytes());
-        let package = read(r#"{"version":"1.2","build":3,"data":"Data/Example"}"#).unwrap();
-        assert_eq!(package.version, "1.2");
+        let package = read(r#"{"build":3,"data":"Data/Example"}"#).unwrap();
+        let interface = package.resource("build/chrome-ui");
+        assert_eq!(interface, Path::new("/shipped/chrome-ui"));
         assert_eq!(package.data, Path::new("Data/Example"));
         assert!(package.installed.is_none());
-        assert!(read(r#"{"version":"1.2","build":3}"#).is_err());
+        assert!(read(r#"{"build":3}"#).is_err());
         assert!(read("").is_err());
     }
 }

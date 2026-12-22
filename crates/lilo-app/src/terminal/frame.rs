@@ -40,8 +40,44 @@ pub struct Sent {
 pub struct Search {
     query: String,
     case: bool,
-    /// The line and the character of the match shown.
-    at: Option<(u64, usize)>,
+    /// The match shown.
+    at: Option<Hit>,
+}
+
+/// The line and the character a match starts at, then those it ends before.
+type Hit = (u64, usize, u64, usize);
+
+/// A line of text, whatever the rows the width cut it in.
+#[derive(Default)]
+struct Joined {
+    text: Vec<char>,
+    /// The row it starts at, and where in the text each of its rows does.
+    row: u64,
+    rows: Vec<usize>,
+}
+
+impl Joined {
+    fn place(&self, at: usize) -> (u64, usize) {
+        let row = self.rows.partition_point(|&start| start <= at) - 1;
+        (self.row + row as u64, at - self.rows[row])
+    }
+
+    /// Adds where `wanted` is in the line, which it empties.
+    fn search(&mut self, wanted: &[char], hits: &mut Vec<Hit>) {
+        let mut at = 0;
+        while at < self.text.len() {
+            if self.text[at..].starts_with(wanted) {
+                at += wanted.len();
+                let (row, column) = self.place(at - wanted.len());
+                let (to, stop) = self.place(at - 1);
+                hits.push((row, column, to, stop + 1));
+            } else {
+                at += 1;
+            }
+        }
+        self.text.clear();
+        self.rows.clear();
+    }
 }
 
 fn quoted(text: &str) -> String {
@@ -191,8 +227,11 @@ impl Session {
             });
         }
         let dark = ask.get("dark").is_some_and(Value::truthy);
-        if self.screen().look.dark != dark {
-            self.restyle(Some(dark));
+        let screen = self.screen();
+        let (was, tint) = (screen.look.dark, screen.look.tint);
+        drop(screen);
+        if was != dark {
+            self.restyle(dark, tint);
         }
         // Less than 0 for a page that has nothing yet.
         let seen = u64::try_from(integer(ask, "seen")).ok();
@@ -325,6 +364,9 @@ impl Session {
                 "f" => {
                     screen.focused = at(1).truthy();
                     out.extend(screen.terminal.focus(at(1).truthy()));
+                    if screen.status.secret {
+                        self.tell();
+                    }
                 }
                 _ => {}
             }
@@ -348,7 +390,8 @@ impl Session {
             if search.case { c } else { lower }
         };
         let wanted: Vec<char> = search.query.chars().map(fold).collect();
-        let mut hits: Vec<(u64, usize)> = Vec::new();
+        let mut hits: Vec<Hit> = Vec::new();
+        let mut joined = Joined::default();
         let mut next = 0;
         while !wanted.is_empty() && hits.len() < HITS {
             let mut screen = self.screen();
@@ -359,24 +402,27 @@ impl Session {
                 break;
             }
             let from = usize::try_from(next - extent.first).unwrap_or(usize::MAX);
-            let texts = (from..from.saturating_add(SEARCHED))
-                .map_while(|y| Some(screen.terminal.line(y)?.text))
+            let lines = (from..from.saturating_add(SEARCHED))
+                .map_while(|y| screen.terminal.line(y))
                 .collect::<Vec<_>>();
             drop(screen);
-            for text in texts {
-                let line: Vec<char> = text.chars().map(fold).collect();
-                let mut at = 0;
-                while at + wanted.len() <= line.len() {
-                    if line[at..].starts_with(&wanted) {
-                        hits.push((next, at));
-                        at += wanted.len();
-                    } else {
-                        at += 1;
-                    }
+            for line in lines {
+                // Rows of the history can be dropped between two reads.
+                if joined.row + joined.rows.len() as u64 != next {
+                    joined.search(&wanted, &mut hits);
                 }
+                if joined.rows.is_empty() {
+                    joined.row = next;
+                }
+                joined.rows.push(joined.text.len());
+                joined.text.extend(line.text.chars().map(fold));
                 next += 1;
+                if !line.wrapped {
+                    joined.search(&wanted, &mut hits);
+                }
             }
         }
+        joined.search(&wanted, &mut hits);
         // The newest output is what one looks for first.
         let index = match search.at {
             None => hits.len().saturating_sub(1),
@@ -395,8 +441,8 @@ impl Session {
         let found = (search.query.clone(), hits.len(), index);
         let shown = search.at;
         drop(search);
-        if let Some((line, column)) = shown {
-            self.ask(format!(r#"{{"find":[{line},{column},{}]}}"#, wanted.len()));
+        if let Some((line, column, to, stop)) = shown {
+            self.ask(format!(r#"{{"find":[{line},{column},{to},{stop}]}}"#));
         }
         found
     }

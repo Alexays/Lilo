@@ -1,8 +1,8 @@
 // Draws the rows the host sends and sends it what the user does. Rows go by their line's number, which stays theirs
 // while output scrolls, so only those in sight are elements and the engine does selection, copy and accessibility.
 "use strict";
-const [scroller, content, rows, bars, cursor, keys, look, cell] =
-	["scroller", "content", "rows", "bars", "cursor", "keys", "look", "cell"].map((id) => document.getElementById(id));
+const [scroller, content, rows, bars, cursor, keys, look, cell, said] =
+	["scroller", "content", "rows", "bars", "cursor", "keys", "look", "cell", "said"].map((id) => document.getElementById(id));
 const EDGE = 8;
 const OVER = 20;
 const KEPT = 5000;
@@ -22,6 +22,7 @@ let marks = [];
 // The markup of the lines known, and the elements of those drawn.
 const known = new Map();
 const drawn = new Map();
+// The place to select once its rows are drawn: a line and a character, then those it ends before.
 let aim;
 // Whether everything is selected, the rows out of sight included.
 let all = false;
@@ -141,6 +142,7 @@ function draw(frame) {
 		place();
 	} else fit();
 	point(frame.cursor);
+	listen(fresh, frame.marks);
 	for (const asked of frame.asks ?? []) {
 		if (asked.all) selectAll();
 		if (asked.find) {
@@ -171,6 +173,33 @@ function point(cell) {
 		element.style.top = `${top}px`;
 		element.style.left = `${EDGE + x * w}px`;
 	}
+}
+
+// Screen readers are told each line once, when the cursor has left it: what a program draws again stays silent.
+let told = 0;
+let telling;
+function listen(fresh, commands) {
+	const here = first + history + placed[1];
+	if (fresh) told = here;
+	// A cleared screen starts again above what was told.
+	else if (commands && here < told) told = commands.at(-1)[1];
+	if (here > told && !(modes & 1)) telling ??= setTimeout(tell, 500);
+}
+
+function tell() {
+	telling = undefined;
+	const to = first + history + placed[1];
+	let text = "";
+	// Of a flood, the last screen.
+	for (let line = Math.max(told, to - lines); line < to; line++) {
+		text += drawn.get(line)?.textContent ?? "";
+		if (!known.get(line)?.wrapped) text += "\n";
+	}
+	told = Math.max(told, to);
+	if (!text.trim()) return;
+	const news = document.createElement("div");
+	news.textContent = text;
+	said.replaceChildren(news);
 }
 
 let awaited = false;
@@ -288,13 +317,13 @@ function spot(line, column) {
 }
 
 function select(from, start, to, stop) {
-	aim = [from, start, 0, to, stop];
+	aim = [from, start, to, stop];
 	paint();
 }
 
 // Selects what is aimed at once its rows are drawn.
 function show() {
-	const [line, start, length, to = line, stop = start + length] = aim;
+	const [line, start, to, stop] = aim;
 	aim = undefined;
 	const from = Math.max(line, Math.min(...drawn.keys()));
 	const last = Math.min(to, Math.max(...drawn.keys()));
@@ -402,10 +431,21 @@ addEventListener("keyup", (event) => {
 	if (modes & 4 && !event.metaKey && !event.isComposing) send(...key(event, true));
 });
 
+// The field holds a space, for Select All in the menu bar to have something to select.
+function empty() {
+	keys.value = " ";
+	keys.setSelectionRange(1, 1);
+}
+keys.addEventListener("select", () => {
+	if (keys.selectionStart === keys.selectionEnd || keys.classList.contains("composing")) return;
+	keys.setSelectionRange(1, 1);
+	selectAll();
+});
+
 // What an input method, dictation or the emoji panel types.
 function take() {
-	const text = keys.value;
-	keys.value = "";
+	const text = keys.value.replace(/^ /, "");
+	empty();
 	if (text) typed(["t", text]);
 }
 keys.addEventListener("compositionstart", () => keys.classList.add("composing"));
@@ -502,6 +542,7 @@ addEventListener("blur", focused);
 
 new ResizeObserver(resized).observe(scroller);
 dark.addEventListener("change", ask);
+empty();
 measure();
 ask();
 keys.focus({ preventScroll: true });

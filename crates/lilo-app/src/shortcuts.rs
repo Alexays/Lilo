@@ -192,6 +192,34 @@ impl Shortcuts {
         self.save();
     }
 
+    /// Gives `id` the keys pressed, and answers what the interface hears: the new list, or the action that has them.
+    /// None for the keys that type, which never run an action: others are waited for.
+    fn record(&mut self, id: &str, press: &Shortcut) -> Option<Vec<u8>> {
+        match (press.modifiers, press.key.as_str()) {
+            (0, "Escape") => {}
+            (0, "Backspace" | "Delete") => self.set(id, Some(Vec::new())),
+            _ => {
+                let combo = combo(press)?;
+                if let Some(owner) = self.owner(&combo).filter(|owner| owner.id != id) {
+                    let mut out = Vec::from(*br#"{"event":"shortcutConflict""#);
+                    for (key, text) in [
+                        ("id", id),
+                        ("combo", &combo),
+                        ("keys", &display(&combo)),
+                        ("owner", &owner.title),
+                    ] {
+                        let _ = write!(out, r#","{key}":"#);
+                        json::string(&mut out, text);
+                    }
+                    out.push(b'}');
+                    return Some(out);
+                }
+                self.set(id, Some(vec![combo]));
+            }
+        }
+        Some(self.listed())
+    }
+
     fn preset(&mut self, name: &str) {
         let changes: &[(&str, &[&str])] = if name == "arc" { &ARC } else { &[] };
         let owned = |keys: &[&str]| keys.iter().map(|&key| key.to_owned()).collect();
@@ -313,9 +341,7 @@ impl App {
                 return false;
             };
             let end = |commit| {
-                if let Some(runtime) = app.runtime() {
-                    runtime.on_keys(None);
-                }
+                app.hear_keys(None);
                 tell(Held::End(commit));
             };
             let (modifiers, press) = match event {
@@ -341,9 +367,7 @@ impl App {
             }
             true
         };
-        if let Some(runtime) = self.runtime() {
-            runtime.on_keys(Some(Box::new(handler)));
-        }
+        self.hear_keys(Some(Box::new(handler)));
     }
 }
 
@@ -389,14 +413,11 @@ impl Host {
     /// The next key press becomes the keys of `id`: Escape cancels, Delete leaves it without any, and keys another
     /// action has go back to the interface to confirm.
     fn record_shortcut(&self, id: Option<&str>) {
-        let Some(runtime) = self.app.runtime() else {
-            return;
-        };
         let Some(id) = id.map(str::to_owned) else {
-            return runtime.on_keys(None);
+            return self.app.hear_keys(None);
         };
         let (app, window) = (Rc::downgrade(&self.app), self.id);
-        runtime.on_keys(Some(Box::new(move |event| {
+        self.app.hear_keys(Some(Box::new(move |event| {
             let KeyEvent::Down(press) = event else {
                 return false;
             };
@@ -410,41 +431,11 @@ impl Host {
     }
 
     fn recorded(&self, id: &str, press: &Shortcut) -> Result<()> {
-        let combo = match (press.modifiers, press.key.as_str()) {
-            (0, "Escape") => None,
-            (0, "Backspace" | "Delete") => Some(Vec::new()),
-            _ => match combo(press) {
-                Some(combo) => Some(vec![combo]),
-                // The keys that type never run an action: wait for others.
-                None => return Ok(()),
-            },
+        let Some(told) = self.app.shortcuts.borrow_mut().record(id, press) else {
+            return Ok(());
         };
-        if let Some(runtime) = self.app.runtime() {
-            runtime.on_keys(None);
-        }
-        let mut shortcuts = self.app.shortcuts.borrow_mut();
-        if let Some(combo) = combo {
-            if let Some(combo) = combo.first()
-                && let Some(owner) = shortcuts.owner(combo).filter(|owner| owner.id != id)
-            {
-                let mut out = Vec::from(*br#"{"event":"shortcutConflict""#);
-                for (key, text) in [
-                    ("id", id),
-                    ("combo", combo),
-                    ("keys", &display(combo)),
-                    ("owner", &owner.title),
-                ] {
-                    let _ = write!(out, r#","{key}":"#);
-                    json::string(&mut out, text);
-                }
-                out.push(b'}');
-                chrome::send(self.id, &out);
-                return Ok(());
-            }
-            shortcuts.set(id, Some(combo));
-        }
-        chrome::send(self.id, &shortcuts.listed());
-        drop(shortcuts);
+        self.app.hear_keys(None);
+        chrome::send(self.id, &told);
         self.app.refresh_menus()
     }
 }
@@ -499,6 +490,32 @@ pub(super) mod tests {
             .settings
             .get(SETTING, |stored| assert_eq!(stored, None));
         json::parse(std::str::from_utf8(&shortcuts.listed()).unwrap()).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn recorded_keys_go_to_their_action_unless_another_has_them() {
+        let (dir, mut shortcuts) = open("shortcut-record");
+        let press = |key: &str, modifiers| Shortcut {
+            key: key.into(),
+            modifiers,
+            page_first: false,
+        };
+        assert_eq!(shortcuts.record("tab.pin", &press("a", 0)), None);
+        let conflict = shortcuts.record("tab.pin", &press("t", META)).unwrap();
+        assert_eq!(
+            String::from_utf8(conflict).unwrap(),
+            r#"{"event":"shortcutConflict","id":"tab.pin","combo":"⌘t","keys":"⌘T","owner":"New Tab"}"#
+        );
+        assert_eq!(shortcuts.keys("tab.new"), ["⌘t"], "nothing moves unasked");
+        let mut recorded = |key, modifiers| {
+            let told = shortcuts.record("tab.pin", &press(key, modifiers)).unwrap();
+            assert!(told.starts_with(br#"{"event":"shortcutsLoaded""#));
+            shortcuts.keys("tab.pin").to_vec()
+        };
+        assert_eq!(recorded("1", CONTROL | ALT), ["⌃⌥1"]);
+        assert_eq!(recorded("Escape", 0), ["⌃⌥1"], "cancelled");
+        assert!(recorded("Backspace", 0).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

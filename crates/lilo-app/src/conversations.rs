@@ -266,7 +266,7 @@ impl App {
             title
         };
         let id = format!("{NOTIFICATION}{}", format_id(tab));
-        let _ = Notifications::post(&id, &title, body, sound);
+        let _ = Notifications::post(&id, &title, body, sound, &[]);
     }
 
     /// Sends every window the conversations, once per turn.

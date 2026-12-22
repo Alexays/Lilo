@@ -71,6 +71,7 @@ pub(super) static BAR: &[Entry] = &[
         Plain,
         &[
             Item("", "About Lilo", &[], Stock(MenuAction::About)),
+            Item("", "Check for Updates…", &[], Run("checkForUpdates")),
             Line,
             Item("app.settings", "Settings…", &["⌘,"], Run("openSettings")),
             Line,
@@ -200,6 +201,7 @@ pub(super) static BAR: &[Entry] = &[
                 &["⌥⇧⌘v", "⇧⌘v"],
                 Stock(MenuAction::PasteAsPlainText),
             ),
+            Item("", "Delete", &[], Stock(MenuAction::Delete)),
             Item(
                 "edit.selectAll",
                 "Select All",
@@ -225,6 +227,23 @@ pub(super) static BAR: &[Entry] = &[
                         &["⌘e"],
                         Run("findSelection"),
                     ),
+                ],
+            ),
+            Menu(
+                "Transformations",
+                Plain,
+                &[
+                    Item("", "Make Upper Case", &[], Stock(MenuAction::UpperCase)),
+                    Item("", "Make Lower Case", &[], Stock(MenuAction::LowerCase)),
+                    Item("", "Capitalize", &[], Stock(MenuAction::Capitalize)),
+                ],
+            ),
+            Menu(
+                "Speech",
+                Plain,
+                &[
+                    Item("", "Start Speaking", &[], Stock(MenuAction::StartSpeaking)),
+                    Item("", "Stop Speaking", &[], Stock(MenuAction::StopSpeaking)),
                 ],
             ),
         ],
@@ -384,6 +403,7 @@ pub(super) static BAR: &[Entry] = &[
                 Run("duplicateActiveTab"),
             ),
             Item("tab.mute", "Mute Tab", &["⇧⌘m"], Run("toggleMute")),
+            Item("", "Keep Awake Until Done", &[], Run("keepAwakeUntilDone")),
             Item("tab.pin", "Pin Tab", &[], Run("togglePinActiveTab")),
             Item(
                 "tab.bookmark",
@@ -581,6 +601,12 @@ pub(super) static BAR: &[Entry] = &[
                 "Diagnostics",
                 &[],
                 Run(r#"{"event":"openDiagnostics"}"#),
+            ),
+            Item(
+                "",
+                "Record Performance Session",
+                &[],
+                Run("togglePerfRecording"),
             ),
             Item("", "Report an Issue…", &[], Run("reportIssue")),
             Item("", "Report a Broken Page…", &[], Run("reportBrokenPage")),

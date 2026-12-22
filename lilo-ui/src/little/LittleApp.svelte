@@ -7,10 +7,16 @@
   import { t } from "../lib/i18n/state.svelte";
   import { deriveSidebarThemeVariables } from "../lib/sidebarTheme";
   import { closeCommandBar, dockCommandBar, isCommandBarDocked } from "../stores/commandBar.svelte";
+  import { getActiveUrlBarDrawer } from "../stores/urlBarDrawer.svelte";
   import LittleBar from "./LittleBar.svelte";
   import { getLittleState } from "./little.svelte";
 
   const little = $derived(getLittleState());
+  // Its page is in no tab, as is its request.
+  const request = $derived.by(() => {
+    const drawer = getActiveUrlBarDrawer();
+    return drawer?.kind === "sitePermission" ? drawer : null;
+  });
   const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
   const contrast = window.matchMedia("(prefers-contrast: more)");
   let dark = $state(colorScheme.matches);
@@ -47,7 +53,7 @@
 
   // Escape closes the window once nothing of the bar is left to leave: the bar takes its own first.
   function handleKeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || little.mode !== "page") return;
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || little.mode !== "page" || request) return;
     event.preventDefault();
     littleActions.close();
   }
@@ -71,6 +77,13 @@
     <div class="page">
       <stitch-surface name="page" role="document" aria-label={little.url}></stitch-surface>
     </div>
+    {#if request}
+      <div class="request float-surface">
+        {#await import("../components/urlbar/PermissionRequestDrawer.svelte") then drawer}
+          <drawer.default {request} />
+        {/await}
+      </div>
+    {/if}
   {/if}
   <CommandBar
     onEscape={littleActions.close}
@@ -92,6 +105,17 @@
     inset: 52px 8px 8px;
     overflow: hidden;
     border-radius: 10px;
+  }
+
+  .request {
+    position: fixed;
+    top: 58px;
+    left: 16px;
+    z-index: 30;
+    box-sizing: border-box;
+    width: min(320px, 100% - 32px);
+    padding: 16px;
+    border-radius: var(--radius-lg);
   }
 
   .drag {

@@ -1,5 +1,6 @@
 //! Terminal tabs: a shell of the user's on a pseudo terminal, whose screen a page of the app's own draws. A shell starts
 //! as its tab first shows, and goes on in tabs out of sight.
+mod awake;
 mod complete;
 mod frame;
 pub(super) mod prompt;
@@ -7,6 +8,7 @@ pub(super) mod session;
 #[cfg(test)]
 mod tests;
 pub(super) mod theme;
+mod tint;
 
 use super::{
     App, Host, Id, Rc, Result, Value, ViewHandle,
@@ -17,11 +19,13 @@ use super::{
     profiles::Profile,
     served::{Served, empty, response},
     tabs,
-    words::say,
+    words::{say, say_count},
 };
+use awake::Awake;
 use complete::Completions;
 use lilo_core::handler::{Core, tabs::format_id};
 use lilo_store::tabs::{Field, MAX_PANES, Node, Section, Tab, Tabs};
+use lilo_terminal::Rgb;
 use session::{Launch, QUIET, Session, State, Status, User, now};
 use std::{
     cell::{Cell, RefCell},
@@ -73,6 +77,9 @@ pub(super) struct Terminals {
     completions: RefCell<Option<Arc<Mutex<Completions>>>>,
     /// Whether the user is in another app.
     pub away: Cell<bool>,
+    awake: RefCell<Awake>,
+    /// Whether other apps are kept from what is typed.
+    guarded: Cell<bool>,
 }
 
 fn app() -> Option<Rc<App>> {
@@ -83,7 +90,7 @@ fn app() -> Option<Rc<App>> {
 pub(super) fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
     // Refused outside a bundle, where notifications are too.
-    let _ = Notifications::on_click(|id| {
+    let _ = Notifications::on_click(|id, _| {
         if let Some(app) = self::app()
             && let Some(tab) = ["terminal.", super::conversations::NOTIFICATION]
                 .iter()
@@ -205,6 +212,39 @@ fn duration(seconds: f64) -> String {
     }
 }
 
+/// What quitting stops, one line each for the commands and the downloads; none when nothing runs.
+fn quitting(commands: &[String], downloads: usize) -> Option<String> {
+    let mut lines = Vec::new();
+    if !commands.is_empty() {
+        lines.push(stopped(commands));
+    }
+    if downloads > 0 {
+        lines.push(say_count(
+            "%d downloads are in progress and will be paused until Lilo opens again.",
+            downloads,
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn stopped(commands: &[String]) -> String {
+    let named: Vec<&str> = commands
+        .iter()
+        .map(|command| &**command)
+        .filter(|command| !command.is_empty())
+        .collect();
+    let mut list = named[..named.len().min(3)].join(", ");
+    if named.len() > 3 {
+        list = say_count("%@ and %d more", named.len() - 3).replace("%@", &list);
+    }
+    let text = if list.is_empty() {
+        "%d terminals are still running a command. They will be stopped."
+    } else {
+        "%d terminals are still running a command (%@). They will be stopped."
+    };
+    say_count(text, commands.len()).replace("%@", &list)
+}
+
 fn kind(tabs: &Tabs, id: Id) -> Option<&str> {
     tabs.node(id)?.tab()?.get(Field::Kind)
 }
@@ -268,30 +308,6 @@ impl Terminals {
         running.values().map(|r| Arc::clone(&r.session)).collect()
     }
 
-    /// The windows show other tabs: what printed out of sight has been read.
-    pub fn shown(&self) {
-        for session in self.sessions() {
-            let mut screen = session.screen();
-            screen.shown = chrome::displaying(session.id).is_some();
-            let read = screen.shown && std::mem::take(&mut screen.status.unread);
-            let asked = screen.shown && screen.status.asked_at > 0;
-            drop(screen);
-            if read {
-                session.tell();
-            }
-            if asked {
-                let _ = Notifications::withdraw(&notification(session.id));
-            }
-        }
-    }
-
-    /// The terminals take the look the settings give.
-    pub fn restyle(&self) {
-        for session in self.sessions() {
-            session.restyle(None);
-        }
-    }
-
     /// Checks what went quiet when the first of them can have.
     fn time(app: &Rc<App>, due: Duration) -> Result<()> {
         if app.terminals.timed.replace(true) {
@@ -326,6 +342,72 @@ fn notification(id: Id) -> String {
 }
 
 impl App {
+    /// The windows show other tabs: what printed out of sight has been read.
+    pub fn terminals_shown(&self) {
+        for session in self.terminals.sessions() {
+            let mut screen = session.screen();
+            screen.shown = chrome::displaying(session.id).is_some();
+            let read = screen.shown && std::mem::take(&mut screen.status.unread);
+            let asked = screen.shown && screen.status.asked_at > 0;
+            let (shown, dark, tint) = (screen.shown, screen.look.dark, screen.look.tint);
+            drop(screen);
+            // Its tab can have moved to another space.
+            let next = if shown { self.tint(session.id) } else { tint };
+            if next != tint {
+                session.restyle(dark, next);
+            }
+            if read {
+                session.tell();
+            }
+            if asked {
+                let _ = Notifications::withdraw(&notification(session.id));
+            }
+        }
+        self.guard_input();
+    }
+
+    /// The terminals take the look the settings and their space give.
+    pub fn restyle_terminals(&self) {
+        for session in self.terminals.sessions() {
+            let dark = session.screen().look.dark;
+            session.restyle(dark, self.tint(session.id));
+        }
+    }
+
+    /// The color of the space the tab `id` is in, when it has one.
+    pub fn tint(&self, id: Id) -> Option<Rgb> {
+        let core = &self.profile_of(id)?.core;
+        let space = core.with_tabs(|tabs| tabs.node(id).map(|node| node.space))?;
+        let index = self.profiles.home.index();
+        theme::color(&index.space(space)?.props.color)
+    }
+
+    /// Keeps what is typed to a password's prompt on screen from other apps, and nothing else.
+    fn guard_input(&self) {
+        let sessions = self.terminals.sessions();
+        let asks = sessions.iter().any(|session| {
+            let screen = session.screen();
+            screen.status.secret && screen.focused && screen.shown
+        });
+        if self.terminals.guarded.replace(asks) != asks
+            && let Some(runtime) = self.runtime()
+        {
+            runtime.secure_input(asks);
+        }
+    }
+
+    /// Whether Lilo may quit: the user is asked when commands or downloads still run.
+    pub fn may_quit(&self) -> bool {
+        let sessions = self.terminals.sessions().into_iter();
+        let commands: Vec<_> = sessions.filter_map(|session| session.running()).collect();
+        let profiles = self.profiles.opened().into_iter();
+        let downloads = profiles.map(|profile| profile.core.running_downloads());
+        let Some(why) = quitting(&commands, downloads.sum()) else {
+            return true;
+        };
+        Dialog::confirm(&say("Quit Lilo?"), &why, &say("Quit"), &say("Cancel")).unwrap_or(true)
+    }
+
     /// The open profile with the open tab `id`.
     fn profile_of(&self, id: Id) -> Option<Rc<Profile>> {
         let mut opened = self.profiles.opened().into_iter();
@@ -359,10 +441,12 @@ impl App {
             .filter(|_| !self.private(core, id));
         let launch = Launch {
             user: self.terminals.user.borrow().clone(),
+            integration: self.package.resource("Lilo/Resources/shell-integration"),
             folder: tab.get(Field::Cwd).unwrap_or_default().into(),
             command: self.terminals.commands.borrow_mut().remove(&id),
             typed: tab.get(Field::ResumeCommand).map(str::to_owned),
             snapshot,
+            tint: self.tint(id),
         };
         let session = Session::start(id, launch, Arc::clone(&core.settings))?;
         let running = Running {
@@ -406,7 +490,8 @@ impl App {
         }
         self.notify(session, &before, &status)?;
         self.tell_activity();
-        Ok(())
+        self.guard_input();
+        self.keep_awake()
     }
 
     /// Has the tab show and keep what its terminal tells.
@@ -505,7 +590,7 @@ impl App {
                 let body = say("%@ finished in %@.").replacen("%@", &status.command, 1);
                 ("Command finished", body.replacen("%@", &took, 1))
             };
-            let _ = Notifications::post(&notification(id), &say(heading), &body, true);
+            let _ = Notifications::post(&notification(id), &say(heading), &body, true, &[]);
         }
         Ok(())
     }
@@ -582,12 +667,14 @@ impl App {
     }
 
     /// Ends the shells whose tab is closed, their screen kept for who reopens it.
-    pub fn end_terminals(&self) {
+    pub fn end_terminals(&self) -> Result<()> {
+        let mut ended = false;
         for session in self.terminals.sessions() {
             let id = session.id;
             if self.profile_of(id).is_some() {
                 continue;
             }
+            ended = true;
             self.terminals.running.borrow_mut().remove(&id);
             self.terminal_done(id);
             self.profiles.pages.forget(id);
@@ -612,6 +699,11 @@ impl App {
                 session.end();
             }
         }
+        if ended {
+            self.guard_input();
+            self.keep_awake()?;
+        }
+        Ok(())
     }
 
     fn save(session: &Session, file: &Path) {
@@ -692,7 +784,13 @@ fn attention(session: &Session) {
     let choices = prompt.choices.iter().take(3);
     let choices = choices.map(|(key, label)| format!("{key}. {label}"));
     let body: Vec<String> = std::iter::once(asked).chain(choices).collect();
-    let _ = Notifications::post(&notification(session.id), &heading, &body.join("\n"), true);
+    let _ = Notifications::post(
+        &notification(session.id),
+        &heading,
+        &body.join("\n"),
+        true,
+        &[],
+    );
 }
 
 impl Host {
@@ -714,6 +812,7 @@ impl Host {
                 id,
                 folder,
                 &self.app.profiles.home.settings,
+                self.app.tint(id),
                 false,
                 None,
             ))
@@ -755,6 +854,14 @@ impl Host {
         ["terminal", "changes"]
             .iter()
             .any(|kind| self.active_kind(kind).is_some())
+    }
+
+    /// Whether the terminal of `id`, or the window's, keeps the machine awake until its command is done; None when it runs
+    /// none.
+    pub(super) fn until_done(&self, id: Option<Id>) -> Option<bool> {
+        let terminals = &self.app.terminals;
+        let named = id.map(|id| terminals.get(id));
+        terminals.until_done(&*named.unwrap_or_else(|| self.active_terminal())?)
     }
 
     /// Whether the window's terminal is in a repository.
@@ -843,10 +950,13 @@ impl Host {
             "getTerminalOptions" => {
                 let settings = Arc::clone(&self.app.profiles.home.settings);
                 let terminal = self.active_terminal();
-                let dark = terminal.is_none_or(|session| session.screen().look.dark);
+                let look = terminal.map(|session| session.screen().look.clone());
+                let look = look.map_or((true, None), |look| (look.dark, look.tint));
+                let fonts = self.app.runtime().map(|runtime| runtime.fonts(true));
                 let window = self.id;
                 thread::spawn(move || {
-                    let options = theme::options(&settings, &theme::home(), dark);
+                    let fonts = fonts.unwrap_or_default();
+                    let options = theme::options(&settings, &theme::home(), look, &fonts);
                     WindowApp::post(move || chrome::send(window, options.as_bytes()));
                 });
             }
@@ -869,19 +979,23 @@ impl Host {
                     .unwrap_or_default();
                 self.restore_terminal(usize::try_from(index).unwrap_or(usize::MAX))?;
             }
+            "getKeepAwakeState" | "keepAwakeUntilDone" | "letSleep" => {
+                let named = tab().map(|id| self.app.terminals.get(id));
+                self.awake_action(action, named.unwrap_or_else(|| self.active_terminal()))?;
+            }
             "showNextWaitingTerminal" => self.next_waiting()?,
             "showChanges" => self.show_changes(tab(), None)?,
             "requestTabPreview" => {
-                let Some(id) = tab() else { return Ok(true) };
+                let session = |id| Some((id, self.app.terminals.get(id)?));
+                let Some((id, session)) = tab().and_then(session) else {
+                    return Ok(false);
+                };
                 let mut fields = vec![("tabId", string(&format_id(id)))];
-                // A page has no picture to show: the card keeps its title and address.
-                if let Some(session) = self.app.terminals.get(id) {
-                    let mut prompt = prompt::Prompt::read(&session.lines());
-                    if session.screen().status.asked_at == 0 {
-                        prompt.choices.clear();
-                    }
-                    fields.extend(prompt.fields());
+                let mut prompt = prompt::Prompt::read(&session.lines());
+                if session.screen().status.asked_at == 0 {
+                    prompt.choices.clear();
                 }
+                fields.extend(prompt.fields());
                 chrome::send(self.id, &event("tabPreviewReady", fields));
             }
             _ => return Ok(false),
@@ -1034,7 +1148,7 @@ impl Host {
         placed.first().map_or(Ok(()), |tab| self.go_to_tab(tab.id))
     }
 
-    /// The terminals that run, as the interface lists them.
+    /// The terminals that run, as the interface lists them, then what gives the machine its sleep back.
     pub(super) fn terminals_menu(&self) -> Vec<MenuItem> {
         let told = self.app.terminals.told.borrow();
         let told = told.get(&self.id).and_then(|told| json::parse(told).ok());
@@ -1046,7 +1160,12 @@ impl Host {
             let reveal = tabs::message("revealTerminal", &[("tabId", text("tabId")?)]);
             Some(tabs::item(text("title")?, reveal))
         };
-        rows.unwrap_or_default().iter().filter_map(row).collect()
+        let mut menu: Vec<_> = rows.unwrap_or_default().iter().filter_map(row).collect();
+        if self.app.terminals.holds_awake() {
+            let sleep = tabs::item(&say("Let sleep"), "letSleep".into());
+            menu.extend([MenuItem::Separator, sleep]);
+        }
+        menu
     }
 
     /// Goes to the terminal that waits the longest, then to the next one at each press.
@@ -1088,7 +1207,7 @@ impl Host {
             return Ok(());
         };
         theme::add(&self.app.profiles.home.settings, theme);
-        self.app.terminals.restyle();
+        self.app.restyle_terminals();
         self.message("core", r#"{"action":"getSettings"}"#);
         self.command("getTerminalOptions", &Value::Null)
     }

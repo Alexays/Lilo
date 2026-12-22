@@ -95,7 +95,7 @@ impl Host {
             tools.window.focus();
             return Ok(());
         }
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Vendor/devtools-frontend");
+        let root = self.app.package.resource("Vendor/devtools-frontend");
         let root = root
             .canonicalize()
             .map_err(|_| "make devtools-frontend has not run")?;

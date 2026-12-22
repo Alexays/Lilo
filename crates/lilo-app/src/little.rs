@@ -1,8 +1,8 @@
 //! Little windows: one page in a small window of its own, in no space until it opens in one. As Peek's, the page has no
-//! tab: Open in Space makes it one's.
+//! tab: Open in Space makes it one's. A page's popup is one too, which leaves nothing behind.
 use super::{
     App, Cell, ChildId, Field, Host, Id, Rc, RefCell, Result, ScriptedPage, Value, ViewHandle,
-    Window, WindowApp, chrome,
+    Window, WindowApp, addons, chrome,
     history::reload,
     json,
     links::opens,
@@ -14,11 +14,14 @@ use super::{
     windows::{frame_text, parse_frame},
     words::say,
 };
-use lilo_core::handler::{Core, tabs::format_id};
-use lilo_store::tabs::Tab;
+use lilo_core::{
+    handler::{Core, tabs::format_id},
+    page::{Asked, Owner, Place},
+};
+use lilo_store::{import::host, tabs::Tab};
 use std::{io::Write as _, sync::Arc, time::Duration};
 use stitch_sdk::{
-    Navigate, PageState, ViewConfig,
+    Navigate, PageState, ReplyHandle, ViewConfig,
     window::{Clipboard, ItemState, Rect, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
@@ -28,6 +31,8 @@ const FIRST: u64 = 1 << 32;
 const FRAME: &str = "littleWindowFrame";
 const START: (f64, f64) = (512., 380.);
 const PAGE: (f64, f64) = (900., 640.);
+/// How far a page's own window opens from the one over which it is centered.
+const CASCADE: f64 = 24.;
 /// The menus' commands it takes while it has the focus.
 const COMMANDS: &[&str] = &[
     "closeTab",
@@ -47,9 +52,12 @@ pub(super) struct Little {
     _interface: ScriptedPage<'static>,
     /// None on the start card.
     page: RefCell<Option<page::Hosted>>,
-    profile: Rc<Profile>,
+    pub profile: Rc<Profile>,
     /// "Open in" names it, and the closed page reopens there.
     space: Id,
+    /// The space, when it is private.
+    pub private: Option<Id>,
+    popup: bool,
     /// The spaces of every `littleState`.
     spaces: String,
     focused: Cell<bool>,
@@ -60,7 +68,12 @@ fn spaces(app: &App, space: Id) -> Result<String> {
     let index = app.profiles.home.index();
     let mut own = Vec::new();
     let mut others = Vec::new();
-    for known in index.spaces().iter().filter(|space| !space.props.private) {
+    // A private page opens nowhere else.
+    let private = app.profiles.owns(space);
+    let offered = |known: &&lilo_store::app::IndexedSpace| {
+        known.id == space || !private && !known.props.private
+    };
+    for known in index.spaces().iter().filter(offered) {
         let out = if known.id == space {
             &mut own
         } else {
@@ -133,6 +146,39 @@ impl App {
         } else {
             self.front().map(|front| start_frame(front.window.frame()))
         };
+        let page = url.map(|url| (url, None));
+        self.add_little(profile, space, frame, page, false)
+    }
+
+    /// Opens the page that answers `asked` in a window over the one that asks, as the asking document's.
+    fn open_beside(
+        self: &Rc<Self>,
+        profile: Rc<Profile>,
+        space: Id,
+        over: Rect,
+        asked: Asked,
+    ) -> Result<()> {
+        let mut frame = page_frame(over, PAGE);
+        frame.x += CASCADE;
+        frame.y -= CASCADE;
+        let page = Some((&*asked.url, Some(asked.reply)));
+        self.add_little(
+            profile,
+            space,
+            Some(frame),
+            page,
+            asked.place == Place::Popup,
+        )
+    }
+
+    fn add_little(
+        self: &Rc<Self>,
+        profile: Rc<Profile>,
+        space: Id,
+        frame: Option<Rect>,
+        page: Option<(&str, Option<ReplyHandle>)>,
+        popup: bool,
+    ) -> Result<()> {
         let window = (self.create)(&WindowConfig {
             title: say("Little Window"),
             width: PAGE.0,
@@ -143,7 +189,7 @@ impl App {
             ..WindowConfig::default()
         })?;
         window.set_control_position(15, 26);
-        window.set_always_on_top(url.is_none());
+        window.set_always_on_top(page.is_none());
         // The interface's bundle tells the two kinds of window apart by their address.
         let boot = r#"history.replaceState(null,"","?little")"#;
         let (interface, child) = self.interface(&window, boot)?;
@@ -158,14 +204,16 @@ impl App {
             page: RefCell::default(),
             profile,
             space,
+            private: self.profiles.owns(space).then_some(space),
+            popup,
             spaces: spaces(self, space)?,
             focused: Cell::default(),
         });
         chrome::attach(little.id, ui);
         self.littles.borrow_mut().push(Rc::clone(&little));
         little.listen()?;
-        if let Some(url) = url {
-            little.load(url, false)?;
+        if let Some((url, opener)) = page {
+            little.load(url, opener, false)?;
         }
         little.window.focus();
         little.drain(ui);
@@ -188,11 +236,17 @@ impl App {
         little.map_or(Ok(()), |little| little.keep())
     }
 
-    /// Ends the Little windows of a profile that goes.
-    pub fn close_littles(&self, profile: Id) {
+    /// The Little window of a page in no tab.
+    pub fn little_on(&self, view: ViewHandle) -> Option<Rc<Little>> {
+        let littles = self.littles.borrow();
+        let little = littles.iter().find(|little| little.view() == Some(view));
+        little.cloned()
+    }
+
+    /// Ends the Little windows whose session goes, and keeps nothing of them.
+    pub fn close_littles(&self, goes: impl Fn(&Little) -> bool) {
         let mut littles = self.littles.borrow_mut();
-        let own = |little: &mut Rc<Little>| little.profile.core.profile_id() == profile;
-        let gone: Vec<_> = littles.extract_if(.., own).collect();
+        let gone: Vec<_> = littles.extract_if(.., |little| goes(little)).collect();
         drop(littles);
         drop(gone);
     }
@@ -209,7 +263,33 @@ impl App {
     }
 }
 
+impl Host {
+    pub(super) fn open_popup(&self, asked: Asked) -> Result<()> {
+        let Some(space) = self.space() else {
+            return Ok(());
+        };
+        let over = self.window.frame();
+        self.app.open_beside(self.profile(), space, over, asked)
+    }
+}
+
 impl Little {
+    /// A page it opens is another Little window, never a tab of the window behind.
+    pub fn open_asked(&self, asked: Asked) -> Result<()> {
+        let core = &self.profile.core;
+        if !asked.user && !core.may_open_windows(self.private, asked.view.state()?.url()) {
+            return Ok(());
+        }
+        if asked.place == Place::Disk {
+            let session = self.app.profiles.session(&self.profile, self.private)?;
+            session.download(&asked.url)?;
+            return Ok(());
+        }
+        let profile = Rc::clone(&self.profile);
+        self.app
+            .open_beside(profile, self.space, self.window.frame(), asked)
+    }
+
     fn view(&self) -> Option<ViewHandle> {
         self.page.borrow().as_ref().map(page::Hosted::handle)
     }
@@ -289,7 +369,7 @@ impl Little {
                 let typed = self.profile.core.typed_destination(url, payload);
                 let url = typed.as_deref().unwrap_or(url);
                 if action == "navigate" {
-                    self.load(url, true)?;
+                    self.load(url, None, true)?;
                 } else {
                     if let Some(host) = self.app.window_on(self.space)? {
                         host.new_tab(url, false)?;
@@ -297,6 +377,10 @@ impl Little {
                     self.close()?;
                 }
             }
+            "permissionResponse" => {
+                chrome::permission::respond(&self.profile.core, self.id, self.view(), payload);
+            }
+            "startWindowDrag" => drop(self.window.start_drag()),
             "focusPage" if self.view().is_some() => {
                 self.window.focus_embedded(self.child, "page")?;
             }
@@ -331,8 +415,8 @@ impl Little {
         Ok(())
     }
 
-    /// Shows `url`. The start card grows into the page's window.
-    fn load(&self, url: &str, card: bool) -> Result<()> {
+    /// Shows `url`, as the document of `opener` when a page asks for it. The start card grows into the page's window.
+    fn load(&self, url: &str, opener: Option<ReplyHandle>, card: bool) -> Result<()> {
         if let Some(view) = self.view() {
             view.navigate(Navigate::Load {
                 url,
@@ -340,19 +424,46 @@ impl Little {
             })?;
             return Ok(());
         }
-        let (id, spaces) = (self.id, self.spaces.clone());
-        let mut visited = String::new();
+        let (id, spaces, private) = (self.id, self.spaces.clone(), self.private);
+        let (mut visited, mut titled) = (String::new(), String::new());
         let watch = move |core: &Core, page: &PageState| {
             let (url, loading) = (page.url(), page.loading());
             chrome::send(id, &state(&spaces, Some((url, loading))));
-            if !loading && page.error_domain() == 0 && url.starts_with("http") && url != visited {
+            let title = match page.title() {
+                "" => host(url).unwrap_or_default(),
+                title => title.to_owned(),
+            };
+            if !title.is_empty() && title != titled {
+                titled.clone_from(&title);
+                WindowApp::post(move || entitle(id, &title));
+            }
+            if private.is_none()
+                && !loading
+                && page.error_domain() == 0
+                && url.starts_with("http")
+                && url != visited
+            {
                 url.clone_into(&mut visited);
                 // A history that cannot be written shows when it is read.
                 let _ = core.visit(url, page.title());
             }
         };
-        let config = ViewConfig::new(self.profile.web.handle(), url, detached(&self.window));
-        let page = page::Hosted::watched(&self.profile.core, &config, Some(Box::new(watch)))?;
+        let session = self.app.profiles.session(&self.profile, private)?;
+        let mut state = detached(&self.window);
+        state.requests.permission = true;
+        state.requests.geolocation = true;
+        let opener = opener.map_or(0, ReplyHandle::take_raw);
+        let config = ViewConfig::new(session, url, state).opener(opener);
+        let owner = Owner {
+            window: id,
+            private,
+        };
+        let page = page::Hosted::owned(
+            &self.profile.core,
+            &config,
+            Some(owner),
+            Some(Box::new(watch)),
+        )?;
         self.window.embed_view(self.child, "page", &page.handle())?;
         self.page.replace(Some(page));
         if card {
@@ -378,7 +489,7 @@ impl Little {
             return Ok(());
         };
         let core = host.core();
-        if Arc::ptr_eq(&core, &self.profile.core) && host.private_space().is_none() {
+        if Arc::ptr_eq(&core, &self.profile.core) && host.private_space() == self.private {
             let id = core.new_tab(host.id, state.url(), false)?;
             if !state.loading() {
                 // Its visit is in the history: a tab with a title does not add one.
@@ -397,7 +508,7 @@ impl Little {
     }
 
     /// Closes once the event or message that asks for it is handled: both run inside the window.
-    fn close(&self) -> Result<()> {
+    pub fn close(&self) -> Result<()> {
         let (app, id) = (Rc::downgrade(&self.app), self.id);
         WindowApp::after(Duration::ZERO, move || {
             if let Some(app) = app.upgrade() {
@@ -408,6 +519,9 @@ impl Little {
     }
 
     fn record(&self) {
+        if self.popup {
+            return;
+        }
         let settings = &self.app.profiles.home.settings;
         settings.set(FRAME, Some(&frame_text(self.window.frame())));
     }
@@ -419,7 +533,7 @@ impl Little {
         };
         self.record();
         let state = view.state()?;
-        if !opens(state.url()) {
+        if self.popup || self.private.is_some() || !opens(state.url()) {
             return Ok(());
         }
         self.profile.core.edit_tabs(|tabs, now| {
@@ -432,6 +546,15 @@ impl Little {
             tabs.push_closed_page(self.space, tabs.fresh_id(), tab, now)
         })?;
         Ok(())
+    }
+}
+
+/// The window's title follows its page's, out of the event that tells it.
+fn entitle(id: u64, title: &str) {
+    if let Some(app) = addons::app()
+        && let Some(little) = app.littles.borrow().iter().find(|little| little.id == id)
+    {
+        little.window.set_title(title);
     }
 }
 

@@ -150,7 +150,12 @@ impl Core {
             out.extend_from_slice(br#","title":"#);
             json::string(out, fields.get(Field::Title).unwrap_or_default());
             let _ = write!(out, r#","muted":{}"#, r.is_muted);
-            if !call {
+            if call {
+                chrome::share::write(out, tab, |shared| {
+                    let tab = tabs.node(shared)?.tab()?;
+                    Some(tab.get(Field::Title)?.to_owned())
+                });
+            } else {
                 let _ = write!(out, r#","playing":{}"#, r.is_audio_playing);
             }
             drop(runtime);

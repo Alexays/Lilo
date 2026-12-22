@@ -49,7 +49,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its helper programs, C header and Swift SDK, the zip
 # `make stitch-zip` makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := d1d0bb927b8119b997cdf53bc52b0b0c3f0e0688
+STITCH_COMMIT := 70c88253e6904df2831b2f69dc851a07cae8157b
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -685,8 +685,8 @@ $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 	xcodebuild -create-xcframework -library build/lilo-core/liblilo_core.a -headers crates/lilo-core/include -output Vendor/LiloCore.xcframework >/dev/null
 
 RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"; export LILO_HELPERS="$$helpers/debug"; arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
-.PHONY: app-rs core-test core-test-headless app-rs-deps app-rs-compare
-app-rs core-test core-test-headless app-rs-deps app-rs-bundle: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
+.PHONY: app-rs core-test core-test-headless app-rs-deps app-rs-compare app-rs-update-test
+app-rs core-test core-test-headless app-rs-deps app-rs-bundle app-rs-update-test: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
 app-rs-deps: vt-build build/chrome-ui/index.html
 	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
@@ -697,6 +697,11 @@ build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
 ## Run the Rust browser or measure hosted views (LILO_MEASURE=switch, present, selection, anim, 1 or 20)
 app-rs:
 	@$(RUST_ENV); cargo run --profile core-test --locked $(CORE_CONFIG) -p lilo-app $(if $(LILO_MEASURE),--example measure)
+
+## Test an update end to end, out of sight: a loopback feed, a throwaway key and ad hoc apps in a temporary folder
+app-rs-update-test: app-rs-deps
+	@$(RUST_ENV); cargo build --profile core-test --locked $(CORE_CONFIG) -p lilo-app --example update; \
+	node crates/lilo-app/examples/update.mjs "$$CARGO_TARGET_DIR/core-test"
 
 ## Compare selection callback timings with installed Chrome in three pairs
 app-rs-compare: $(UI_DEPS)
@@ -724,7 +729,7 @@ APP_RS_IDENTITY ?= -
 .PHONY: app-rs-bundle app-rs-nightly app-rs-dmg app-rs-appcast app-rs-release
 
 ## Build the Rust Lilo.app into build/app-rs, signed ad hoc or by APP_RS_IDENTITY (NIGHTLY=1 for the Nightly)
-app-rs-bundle: vt-build build/chrome-ui/index.html
+app-rs-bundle: vt-build devtools-frontend build/chrome-ui/index.html
 	@$(CORE_STITCH); programs=build/app-rs/programs; mkdir -p $$programs; \
 	for arch in $(STITCH_ARCHS); do \
 		($(STITCH_ENV); cargo build --bins --profile embed --locked $(CORE_CONFIG) --target $$arch-apple-darwin -p lilo-app -p lilo-helpers $(addprefix -p ,$(APP_RS_HELPERS))); \

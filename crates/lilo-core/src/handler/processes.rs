@@ -48,8 +48,23 @@ impl Core {
     }
 }
 
-/// `processSnapshotUpdated` of the tabs of `cores`.
-pub fn snapshot(cores: &[Arc<Core>]) -> Vec<u8> {
+/// The bytes of memory a process costs, and its share of a core in percent once known.
+pub type Usage = (u64, Option<f64>);
+
+/// The processes tabs' pages run in, each with how many it runs.
+pub fn pids() -> BTreeMap<u32, u32> {
+    let mut pids = BTreeMap::new();
+    for (_, view) in page::views() {
+        let pid = view.state().map_or(0, |state| state.helper_pid());
+        if let Some(pid) = u32::try_from(pid).ok().filter(|&pid| pid > 0) {
+            *pids.entry(pid).or_default() += 1;
+        }
+    }
+    pids
+}
+
+/// `processSnapshotUpdated` of the tabs of `cores`; `usage` measures the process of a pid.
+pub fn snapshot(cores: &[Arc<Core>], usage: impl FnMut(u32) -> Option<Usage>) -> Vec<u8> {
     let pages = page::views().into_iter().filter_map(|(tab, view)| {
         let state = view.state().ok()?;
         Some(Page {
@@ -59,10 +74,14 @@ pub fn snapshot(cores: &[Arc<Core>]) -> Vec<u8> {
             activity: state.activity(),
         })
     });
-    list(cores, pages)
+    list(cores, pages, usage)
 }
 
-fn list(cores: &[Arc<Core>], pages: impl Iterator<Item = Page>) -> Vec<u8> {
+fn list(
+    cores: &[Arc<Core>],
+    pages: impl Iterator<Item = Page>,
+    mut usage: impl FnMut(u32) -> Option<Usage>,
+) -> Vec<u8> {
     let mut processes: BTreeMap<i32, (bool, Vec<u8>)> = BTreeMap::new();
     for page in pages.filter(|page| page.pid > 0) {
         let mut row = Vec::new();
@@ -84,7 +103,18 @@ fn list(cores: &[Arc<Core>], pages: impl Iterator<Item = Page>) -> Vec<u8> {
         let comma = if at > 0 { "," } else { "" };
         let _ = write!(
             out,
-            r#"{comma}{{"id":"webContent-{pid}","kind":"webContent","pid":{pid},"metrics":null,"webProcessStateLabel":"unknown","webProcessIsResponsive":{responsive},"tabs":["#
+            r#"{comma}{{"id":"webContent-{pid}","kind":"webContent","pid":{pid},"metrics":"#
+        );
+        match usage(pid.unsigned_abs()) {
+            Some((bytes, cpu)) => {
+                let cpu = cpu.map_or_else(|| "null".to_owned(), |cpu| format!("{cpu:.1}"));
+                let _ = write!(out, r#"{{"residentSizeBytes":{bytes},"cpuPercent":{cpu}}}"#);
+            }
+            None => out.extend_from_slice(b"null"),
+        }
+        let _ = write!(
+            out,
+            r#","webProcessStateLabel":"unknown","webProcessIsResponsive":{responsive},"tabs":["#
         );
         out.extend_from_slice(rows);
         out.extend_from_slice(b"]}");
@@ -120,7 +150,8 @@ fn a_snapshot_groups_the_tabs_by_process() {
         page(7, 42, true, 0),
         page(b, 0, true, 0),
     ];
-    let event = list(&[Arc::clone(&core)], pages.into_iter());
+    let usage = |pid| (pid == 40).then_some((1024, Some(12.34)));
+    let event = list(&[Arc::clone(&core)], pages.into_iter(), usage);
     let event = json::parse(&event).unwrap();
     assert_eq!(
         event.get("event").and_then(|e| e.as_str()),
@@ -135,6 +166,10 @@ fn a_snapshot_groups_the_tabs_by_process() {
     };
     assert_eq!(processes.len(), 2);
     assert_eq!((rows(0).len(), rows(1).len()), (2, 1));
+    let used = |at: usize, key| processes[at].get("metrics")?.get(key)?.as_f64();
+    assert_eq!(used(0, "residentSizeBytes"), Some(1024.0));
+    assert_eq!(used(0, "cpuPercent"), Some(12.3));
+    assert_eq!(used(1, "cpuPercent"), None);
     let hung = processes[0].get("webProcessIsResponsive").unwrap();
     assert!(!hung.truthy());
     let row = &rows(0)[0];

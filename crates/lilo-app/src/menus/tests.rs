@@ -117,7 +117,13 @@ fn the_system_s_own_actions_have_their_keys() {
             MenuAction::PasteAsPlainText,
             Some(("v", META | ALT | SHIFT)),
         ),
+        (MenuAction::Delete, None),
         (MenuAction::SelectAll, Some(("a", META))),
+        (MenuAction::UpperCase, None),
+        (MenuAction::LowerCase, None),
+        (MenuAction::Capitalize, None),
+        (MenuAction::StartSpeaking, None),
+        (MenuAction::StopSpeaking, None),
         (MenuAction::ToggleFullscreen, Some(("f", META | CONTROL))),
         (MenuAction::Minimize, Some(("m", META))),
         (MenuAction::Zoom, None),
@@ -151,5 +157,24 @@ fn moving_the_tabs_runs_from_the_keys_the_user_gives_it() {
         let set = r#"{"action":"setSetting","payload":{"key":"tabPosition","value":""#;
         assert_eq!(runs, [format!(r#"{set}{edge}"}}}}"#)]);
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_help_menu_records_a_performance_session() {
+    let (dir, shortcuts) = open("help-menu");
+    let mut title = None;
+    walk(&bar(&shortcuts), &mut |item| {
+        if let MenuItem::Item {
+            action,
+            title: named,
+            ..
+        } = item
+            && *action == MenuAction::Command("togglePerfRecording".into())
+        {
+            title = Some(named.clone());
+        }
+    });
+    assert_eq!(title.as_deref(), Some("Record Performance Session"));
     std::fs::remove_dir_all(dir).unwrap();
 }

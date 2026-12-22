@@ -193,6 +193,67 @@ fn a_flood_draws_what_is_there_at_the_end_in_few_frames() {
 }
 
 #[test]
+fn a_match_goes_on_where_the_width_cut_its_line() {
+    let script = "read a; printf 'one needle two\\nneed\\nle\\ndone'; sleep 60";
+    let (session, dir) = run("wraps", script, None);
+    let mut page = Mirror::default();
+    page.next(&session, r#","cols":8,"rows":9,"width":80,"height":90"#);
+    say_to(&session, r#"[["k","Enter","","",0,0,false,false]]"#);
+    page.until(&session, "done");
+    assert_eq!(session.find(Some(("Needle", false)), false).1, 1);
+    let ask = page.ask("");
+    let frame = session.frame(&json::parse(&ask).unwrap()).unwrap();
+    let row = page.known.iter().find(|(_, row)| *row == "one need");
+    let row = *row.unwrap().0;
+    let found = format!(r#""asks":[{{"find":[{row},4,{},2]}}]"#, row + 1);
+    assert!(frame.contains(&found), "{found} in {frame}");
+    session.end();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_program_that_reads_a_password_is_known_until_it_has_it() {
+    let script = "stty -echo; printf 'Password:'; read a; stty echo; printf 'thanks'; sleep 60";
+    let (session, dir) = run("secret", script, None);
+    let mut page = Mirror::default();
+    page.next(&session, "");
+    page.until(&session, "Password:");
+    assert!(session.screen().status.secret);
+    say_to(
+        &session,
+        r#"[["t","hidden"],["k","Enter","","",0,0,false,false]]"#,
+    );
+    let late = Instant::now() + Duration::from_secs(20);
+    while !session.text().contains("thanks") {
+        assert!(Instant::now() < late);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!session.screen().status.secret);
+    assert!(!session.text().contains("hidden"));
+    session.end();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_question_before_quitting_names_three_commands_and_counts_downloads() {
+    let commands = ["make", "", "vim", "ssh host", "less"].map(String::from);
+    assert_eq!(quitting(&[], 0), None);
+    let one = quitting(&commands[..1], 0).unwrap();
+    assert!(one.contains('1') && one.contains("make"), "{one}");
+    let all = quitting(&commands, 0).unwrap();
+    assert!(
+        all.contains('5') && all.contains("make, vim, ssh host"),
+        "{all}"
+    );
+    assert!(!all.contains("less") && !all.contains("%@"), "{all}");
+    assert!(!quitting(&commands[1..2], 0).unwrap().contains("()"));
+    let both = quitting(&commands[..1], 3).unwrap();
+    let lines: Vec<_> = both.lines().collect();
+    assert_eq!((lines.len(), lines[0]), (2, &*one), "{both}");
+    assert!(lines[1].starts_with('3'), "{both}");
+}
+
+#[test]
 fn a_shell_s_marks_give_its_state_and_a_program_s_bell_waits() {
     let marks = "printf '\\033]133;A\\007$ \\033]133;C\\007out\\n\\033]133;D;3\\007'; read a; \
         printf '\\033]133;A\\007$ \\033]133;C\\007\\033]0;\\342\\234\\263 Agent\\007\\007'; read a; sleep 60";

@@ -28,10 +28,18 @@ impl Surface {
         self.shown.get()
     }
 
-    pub(super) fn open(&self, host: &Host, url: &str, kind: ViewKind) -> Result<bool> {
-        let (profile, state) = host.view_context(host.private_space())?;
-        let config = ViewConfig::new(profile, url, state).kind(kind);
-        let view = page::Hosted::new(&host.core(), &config)?;
+    /// Loads `url` in it, for the page whose request is `opener` when one asks (0 for none).
+    pub(super) fn open(&self, host: &Host, url: &str, kind: ViewKind, opener: u64) -> Result<bool> {
+        let private = host.private_space();
+        let (profile, state) = host.view_context(private)?;
+        let config = ViewConfig::new(profile, url, state)
+            .kind(kind)
+            .opener(opener);
+        let owner = page::Owner {
+            window: host.id,
+            private,
+        };
+        let view = page::Hosted::owned(&host.core(), &config, Some(owner), None)?;
         let old = self.replace(host, Some(view.handle()))?;
         self.owned.set(Some(view));
         Ok(old.is_none())
@@ -145,6 +153,13 @@ impl Host {
             self.shell_open.set(true);
         } else if self.shell_open.replace(false) {
             self.show()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn open_peek(&self, url: &str, opener: u64) -> Result<()> {
+        if self.peek.open(self, url, ViewKind::Tab, opener)? {
+            chrome::send(self.id, br#"{"event":"peekChanged","visible":true}"#);
         }
         Ok(())
     }

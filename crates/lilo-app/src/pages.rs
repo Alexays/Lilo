@@ -159,7 +159,11 @@ impl Host {
     }
 
     /// What `view` does while no surface shows it.
-    fn set_visibility(&self, view: ViewHandle, visibility: ViewVisibility) -> Result<()> {
+    pub(super) fn set_visibility(
+        &self,
+        view: ViewHandle,
+        visibility: ViewVisibility,
+    ) -> Result<()> {
         let (_, mut state) = self.view_context(None)?;
         state.visibility = visibility;
         state.requests.permission = true;
@@ -186,7 +190,7 @@ impl Host {
         let state = self.page().view().map(ViewHandle::state).transpose()?;
         let profile = self.profile();
         let url = report(
-            &self.app.package.version,
+            super::onboarding::version(),
             state.as_ref().map_or("", |state| state.url()),
             &profile.addons.borrow().names(),
         );
