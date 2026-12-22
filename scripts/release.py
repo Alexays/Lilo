@@ -22,15 +22,14 @@ def version_updates(version, released):
         config = re.sub(r"^VERSION=\S+$", f"VERSION={version}", config, flags=re.MULTILINE)
         config = re.sub(r"^BUILD=\d+$", f"BUILD={int(build[1]) + 1}", config, flags=re.MULTILINE)
         updates[config_path] = config
-    for directory in ["lilo-ui", "Lilo/Extensions/bridge-src"]:
-        for name in ["package.json", "package-lock.json"]:
-            path = Path(directory) / name
-            data = json.loads(path.read_text())
-            root = data["packages"][""] if name == "package-lock.json" else data
-            # Rewritten only when a version differs, so the file keeps npm's formatting otherwise.
-            if data["version"] != version or root["version"] != version:
-                data["version"] = root["version"] = version
-                updates[path] = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    for name in ["package.json", "package-lock.json"]:
+        path = Path("lilo-ui") / name
+        data = json.loads(path.read_text())
+        root = data["packages"][""] if name == "package-lock.json" else data
+        # Rewritten only when a version differs, so the file keeps npm's formatting otherwise.
+        if data["version"] != version or root["version"] != version:
+            data["version"] = root["version"] = version
+            updates[path] = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     return updates
 
 

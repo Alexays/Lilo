@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHANGIE = os.environ.get("CHANGIE", "")
 CONFIG = Path("crates/lilo-app/app.conf")
 HIGHLIGHTS = Path("lilo-ui/src/components/whatsnew/releaseHighlights.json")
-DIRECTORIES = [Path("lilo-ui"), Path("Lilo/Extensions/bridge-src")]
+INTERFACE = Path("lilo-ui")
 BASE = "VERSION=0.1.4\nBUILD=5\nMACOS=26.0\n"
 HISTORY = "## [0.1.4] - 2026-10-24\n\n- Existing release.\n"
 
@@ -34,14 +34,13 @@ class ReleaseTests(unittest.TestCase):
         self.write("CHANGELOG.md", "# Changelog\n\n" + HISTORY)
         self.write(CONFIG, BASE)
         self.write(HIGHLIGHTS, "{}\n")
-        for directory in DIRECTORIES:
-            package = {"name": directory.name, "private": True, "version": "0.1.4"}
-            self.write(directory / "package.json", json.dumps(package, indent=2) + "\n")
-            lock = dict(package, lockfileVersion=3, packages={
-                "": package,
-                "node_modules/example": {"version": "1.2.3"},
-            })
-            self.write(directory / "package-lock.json", json.dumps(lock, indent=2) + "\n")
+        package = {"name": INTERFACE.name, "private": True, "version": "0.1.4"}
+        self.write(INTERFACE / "package.json", json.dumps(package, indent=2) + "\n")
+        lock = dict(package, lockfileVersion=3, packages={
+            "": package,
+            "node_modules/example": {"version": "1.2.3"},
+        })
+        self.write(INTERFACE / "package-lock.json", json.dumps(lock, indent=2) + "\n")
 
     def write(self, file, content):
         path = self.root / file
@@ -74,12 +73,11 @@ class ReleaseTests(unittest.TestCase):
 
     def assert_versions(self, version, build=6):
         self.assertEqual(self.read(CONFIG), BASE.replace("BUILD=5", f"BUILD={build}").replace("0.1.4", version))
-        for directory in DIRECTORIES:
-            self.assertEqual(json.loads(self.read(directory / "package.json"))["version"], version)
-            lock = json.loads(self.read(directory / "package-lock.json"))
-            self.assertEqual(lock["version"], version)
-            self.assertEqual(lock["packages"][""]["version"], version)
-            self.assertEqual(lock["packages"]["node_modules/example"]["version"], "1.2.3")
+        self.assertEqual(json.loads(self.read(INTERFACE / "package.json"))["version"], version)
+        lock = json.loads(self.read(INTERFACE / "package-lock.json"))
+        self.assertEqual(lock["version"], version)
+        self.assertEqual(lock["packages"][""]["version"], version)
+        self.assertEqual(lock["packages"]["node_modules/example"]["version"], "1.2.3")
         self.assertFalse((self.root / "package.json").exists())
         self.assertFalse((self.root / "package-lock.json").exists())
         self.assertFalse((self.root / "node_modules").exists())
@@ -164,7 +162,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_unreadable_app_files_keep_the_notes(self):
         self.note("Fixed")
-        self.write(DIRECTORIES[0] / "package.json", "{}\n")
+        self.write(INTERFACE / "package.json", "{}\n")
         before = self.snapshot()
         self.run_release("version", success=False)
         self.assertEqual(self.snapshot(), before)
@@ -176,9 +174,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.read(CONFIG), BASE.replace("BUILD=5", "BUILD=6").replace("0.1.4", "0.1.5"))
 
     def test_status_ignores_package_formatting(self):
-        for directory in DIRECTORIES:
-            path = directory / "package.json"
-            self.write(path, json.dumps(json.loads(self.read(path)), indent="\t"))
+        path = INTERFACE / "package.json"
+        self.write(path, json.dumps(json.loads(self.read(path)), indent="\t"))
         before = self.snapshot()
         self.run_release("status")
         self.run_release("version")
@@ -191,7 +188,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.run_release("version")
         self.assert_versions("0.1.5")
-        lock_path = DIRECTORIES[0] / "package-lock.json"
+        lock_path = INTERFACE / "package-lock.json"
         stale = self.read(lock_path).replace("0.1.5", "0.1.4")
         self.write(lock_path, stale)
         before = self.snapshot()

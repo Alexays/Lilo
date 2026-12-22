@@ -1,6 +1,0 @@
-#include "Release.xcconfig"
-
-// BuildIdentity's Nightly identity, in the app and both helpers.
-SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) NIGHTLY
-// Lilo's feed would replace it with Lilo: a Nightly never updates itself.
-SPARKLE_PUBLIC_ED_KEY =

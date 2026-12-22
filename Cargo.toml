@@ -71,11 +71,6 @@ lto = "fat"
 codegen-units = 1
 panic = "unwind"
 
-[profile.dev-link]
-inherits = "embed"
-lto = "thin"
-codegen-units = 16
-
 [profile.core-test]
 inherits = "dev"
 
