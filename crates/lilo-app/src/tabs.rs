@@ -534,6 +534,7 @@ impl Host {
             "moveToNewWindow" => active.is_some() && !self.single_window(),
             "newSplitView" => active.is_some() && panes() < MAX_PANES,
             "closeSplitView" | "closeSplitPane" => panes() > 0,
+            "reportBrokenPage" => self.reportable().is_some(),
             "editSpace" => self.private_space().is_none(),
             _ => return None,
         };

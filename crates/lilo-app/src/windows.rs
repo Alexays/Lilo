@@ -1,7 +1,12 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
     Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, chrome,
-    folder, json, menus, page,
+    diagnostics::Diagnostics,
+    folder,
+    imports::Imports,
+    json, menus,
+    onboarding::Launch,
+    page,
     profiles::{Key, Profile, Profiles},
     shortcuts::Shortcuts,
     surfaces, tabs, words,
@@ -31,7 +36,10 @@ pub(super) struct App {
     windows: RefCell<Vec<Rc<Host>>>,
     /// Whether a window painted its interface, which work that can wait lets go first.
     pub started: Cell<bool>,
-    closed: Cell<bool>,
+    pub closed: Cell<bool>,
+    pub diagnostics: Diagnostics,
+    pub launch: Launch,
+    pub imports: Imports,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -51,6 +59,7 @@ impl App {
         create: Create,
         key: Key,
     ) -> Result<Rc<Self>> {
+        let diagnostics = Diagnostics::new();
         std::fs::create_dir_all(dir)?;
         let lock = std::fs::File::options()
             .create(true)
@@ -62,6 +71,7 @@ impl App {
         let profiles = Profiles::open(Arc::new(AppCore::open(dir)?), key)?;
         let settings = Arc::clone(&profiles.home.settings);
         settings.get("locale", words::speak);
+        let launch = Launch::new(&profiles.home);
         let app = Rc::new(Self {
             _lock: lock,
             context,
@@ -72,6 +82,9 @@ impl App {
             windows: RefCell::default(),
             started: Cell::default(),
             closed: Cell::default(),
+            diagnostics,
+            launch,
+            imports: Imports::new(),
         });
         app.listen(runtime)?;
         let mut saved = Vec::new();
@@ -348,6 +361,7 @@ impl App {
             Host::alert(error);
         }
         drop(windows);
+        Launch::end(&self.profiles.home);
         lilo_store::drain();
     }
 }
@@ -406,6 +420,7 @@ impl Host {
             WindowEvent::Focus(focused) => {
                 if focused {
                     self.app.bring_forward(self);
+                    self.recheck_imports();
                 }
                 self.record();
                 notify("windowFocusChanged", "focused", focused);
