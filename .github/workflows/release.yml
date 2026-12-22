@@ -1,4 +1,4 @@
-# Release workflow: builds, signs, notarizes, and uploads a DMG to GitHub Releases.
+# Release workflow: builds, signs, notarizes, and uploads a DMG of the Rust Lilo to GitHub Releases.
 # Maintainer-only: it runs on v* tags of Alexays/Lilo, never in forks, and needs these secrets:
 #   APPLE_CERT              - base64-encoded .p12 Developer ID certificate
 #   APPLE_CERT_PASSWORD     - password for the .p12
@@ -6,6 +6,7 @@
 #   APPLE_NOTARY_APPLE_ID   - Apple ID for notarytool
 #   APPLE_NOTARY_PASSWORD   - app-specific password for notarytool
 #   SPARKLE_ED_PRIVATE_KEY  - Sparkle EdDSA private key (generate_keys -x) that signs the appcast
+#   STITCH_TOKEN            - fine-grained token with contents: read on Alexays/Stitch, the engine's private repository
 
 name: Release
 
@@ -29,7 +30,8 @@ jobs:
     # a workflow pushed on any other branch cannot read them.
     environment: release
     runs-on: xcode-27
-    timeout-minutes: 90
+    # The engine compiles once for each architecture, optimized as a whole.
+    timeout-minutes: 240
     permissions:
       contents: write
 
@@ -55,50 +57,32 @@ jobs:
       - name: Show selected Xcode
         run: xcodebuild -version
 
-      - name: Install Metal Toolchain
-        run: xcodebuild -downloadComponent MetalToolchain
-
-      # The generated UI sources, also saved by build.yml's release-build job. The key covers the version and the
-      # release notes the UI embeds, as the Makefile's UI_SOURCES does.
-      - name: Restore the UI build
-        id: ui-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            Lilo/Generated/ChromeUIAssets.swift
-            Lilo/Generated/NativeStrings.swift
-          key: ui-${{ hashFiles('lilo-ui/package-lock.json', 'lilo-ui/package.json', 'lilo-ui/src/**', 'lilo-ui/public/**', 'lilo-ui/index.html', 'lilo-ui/releaseNotesPlugin.ts', 'lilo-ui/svelte.config.js', 'lilo-ui/tsconfig.json', 'lilo-ui/vite.config.ts', 'release-media/catalog.ts', '.changes/v*.md', 'scripts/embed_chrome_ui.py', 'scripts/generate_native_strings.py') }}
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: '.nvmrc'
-      # Before any secret is in reach: no install script runs. The bridge bundles are committed, and checked against
-      # bridge-src by CI on main.
+      # Everything compiles before the signing secrets are in reach, and no npm install script runs.
       - name: Build the UI
-        if: steps.ui-cache.outputs.cache-hit != 'true'
         run: |
           npm --prefix lilo-ui ci --ignore-scripts
-          make ui-build
+          make build/chrome-ui/index.html
 
-      # A checkout dates every file now, which would make Xcode rebuild all of the cached build: files, the generated
-      # UI sources included, keep the date of their content, and XCBuild ignores the new inodes.
-      - name: Date files by their content
+      # The only step that reads Stitch: the token stays in its environment, and the build is offline from it.
+      # stitch-archives checks each archive against the checksum Stitch pins.
+      - name: Download the engine
+        env:
+          GH_TOKEN: ${{ secrets.STITCH_TOKEN }}
+          CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.STITCH_TOKEN }}@github.com/Alexays/Stitch.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/Alexays/Stitch
         run: |
-          { git ls-files -s -z
-            for f in Lilo/Generated/ChromeUIAssets.swift Lilo/Generated/NativeStrings.swift; do
-              printf '100644 %s 0\t%s\0' "$(git hash-object "$f")" "$f"
-            done; } | python3 scripts/pin_mtimes.py
-          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
-      # The Release build of build.yml's release-build job on the last main push: only what
-      # changed since compiles.
-      - name: Restore the last main release build
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .derived.noindex/build-app
-            !.derived.noindex/build-app/Logs
-          key: deriveddata-release-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
-          restore-keys: deriveddata-release-${{ hashFiles('Lilo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
+          cargo fetch --locked
+          make stitch-archives
+
+      # Ad hoc: the signed package below reuses these programs.
+      - name: Build
+        run: make app-rs-bundle STITCH_ARCHS='aarch64 x86_64'
 
       - name: Import certificate
         env:
@@ -117,44 +101,19 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s \
             -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
-      # The prebuilt published by ghostty-vt.yml, checked against VT_SHA256.
-      - name: Download libghostty-vt
-        run: make vt-build
-
-      # Lilo's Rust and the engine, which make core-build links: one cargo target directory per STITCH_COMMIT.
-      - name: Read the Stitch commit
-        id: stitch
-        run: echo "commit=$(sed -n 's/^STITCH_COMMIT := //p' Makefile)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/Library/Caches/lilo
-          key: lilo-core-${{ steps.stitch.outputs.commit }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: lilo-core-${{ steps.stitch.outputs.commit }}-
-
-      # The helper programs Stitch publishes for STITCH_COMMIT, checked against STITCH_EMBED_SHA256.
-      - name: Download Stitch
-        run: make stitch-build
-
       # Signed with Developer ID, hardened runtime and a secure timestamp; the DMG's notarization covers it.
-      - name: Build and sign
-        env:
-          LILO_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
-        run: make release-archive
+      - name: Sign and create DMG
+        run: make app-rs-dmg STITCH_ARCHS='aarch64 x86_64' APP_RS_IDENTITY='Developer ID Application'
 
-      # The build reuses cached UI sources and DerivedData: a stale one would ship another version or its notes.
       - name: Check the app is at the tag's version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          app=build/release/export/Lilo.app
+          app=build/app-rs/Lilo.app
           bundled=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
           [ "$bundled" = "$version" ] \
             || { echo "::error::Lilo.app is at $bundled, not $version."; exit 1; }
-          grep -aqF "{\"version\":\"$version\",\"date\":\"2" "$app/Contents/MacOS/Lilo" \
-            || { echo "::error::Lilo.app does not embed the $version release notes."; exit 1; }
-
-      # Installs the pinned dmgbuild into build/ and lays out the window from scripts/dmg/.
-      - name: Create DMG
-        run: make dmg
+          grep -qF "{\"version\":\"$version\",\"date\":\"2" "$app/Contents/Resources/chrome-ui/release-notes.json" \
+            || { echo "::error::Lilo.app does not hold the $version release notes."; exit 1; }
 
       # One submission: the ticket covers the DMG and the app inside, and is stapled to the DMG.
       - name: Sign and notarize DMG
@@ -163,63 +122,44 @@ jobs:
           LILO_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
           LILO_NOTARY_APP_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
         run: |
-          codesign --sign "Developer ID Application" --timestamp build/Lilo.dmg
-          xcrun notarytool submit build/Lilo.dmg --wait \
+          codesign --sign "Developer ID Application" --timestamp build/app-rs/Lilo.dmg
+          xcrun notarytool submit build/app-rs/Lilo.dmg --wait \
             --apple-id "$LILO_NOTARY_APPLE_ID" \
             --team-id "$LILO_TEAM_ID" \
             --password "$LILO_NOTARY_APP_PASSWORD"
-          xcrun stapler staple build/Lilo.dmg
+          xcrun stapler staple build/app-rs/Lilo.dmg
 
       # Gatekeeper's verdict on what users download: the stapled DMG and the app inside it.
       - name: Verify DMG
         run: |
-          xcrun stapler validate build/Lilo.dmg
-          spctl -a -vvv -t open --context context:primary-signature build/Lilo.dmg
+          xcrun stapler validate build/app-rs/Lilo.dmg
+          spctl -a -vvv -t open --context context:primary-signature build/app-rs/Lilo.dmg
           mount="$RUNNER_TEMP/lilo-dmg"
-          diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$mount" build/Lilo.dmg
+          diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$mount" build/app-rs/Lilo.dmg
           spctl -a -vvv "$mount/Lilo.app"
           diskutil eject "$mount"
 
-      # The last published releases' DMGs give generate_appcast the bases of its deltas. The appcast keeps only the
-      # new version, its deltas from those releases attached.
-      - name: Generate Sparkle appcast
+      # Full downloads only: Lilo does not apply Sparkle's deltas.
+      - name: Generate the appcast
         env:
-          GH_TOKEN: ${{ github.token }}
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/sparkle.tar.xz" \
-            https://github.com/sparkle-project/Sparkle/releases/download/2.10.0/Sparkle-2.10.0.tar.xz
-          echo "c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c  $RUNNER_TEMP/sparkle.tar.xz" | shasum -a 256 -c -
-          mkdir -p "$RUNNER_TEMP/sparkle" build/appcast
-          tar -xf "$RUNNER_TEMP/sparkle.tar.xz" -C "$RUNNER_TEMP/sparkle"
-          /bin/cp -f build/Lilo.dmg build/appcast/
-          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 20 \
-            --json tagName --jq '[.[].tagName | select(startswith("v"))][:3][]')
-          for tag in $tags; do
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p Lilo.dmg -O "build/appcast/Lilo-$tag.dmg"
-          done
           trap 'rm -f "$RUNNER_TEMP/sparkle.key"' EXIT
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
-          "$RUNNER_TEMP/sparkle/bin/generate_appcast" \
-            --ed-key-file "$RUNNER_TEMP/sparkle.key" \
-            --maximum-versions 1 \
-            --maximum-deltas 3 \
-            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
-            build/appcast
-          # A missing delta costs users the full DMG, not the update: worth a warning, not a failed release.
-          if [ -n "$tags" ] && ! grep -q '<sparkle:deltas>' build/appcast/appcast.xml; then
-            echo "::warning::appcast.xml holds no delta update: every copy downloads the full DMG."
-          fi
+          make app-rs-appcast SPARKLE_KEY_FILE="$RUNNER_TEMP/sparkle.key"
+
+      # The programs before they lose their symbols, which crash reports are read with.
+      - name: Keep the symbols
+        run: ditto -c -k --keepParent build/app-rs/programs build/app-rs/Lilo-symbols.zip
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           draft: true
           files: |
-            build/Lilo.dmg
-            build/appcast/appcast.xml
-            build/appcast/*.delta
-            build/release/dist/Lilo-dSYMs.zip
+            build/app-rs/Lilo.dmg
+            build/app-rs/appcast/appcast.xml
+            build/app-rs/Lilo-symbols.zip
           # The version's notes, as make release-version wrote them for this tag.
           body_path: .changes/${{ github.ref_name }}.md
 
