@@ -508,8 +508,12 @@ impl Host {
                 (state.history_index() as usize) + 1 < state.history_entries().len()
             }),
             "stopLoading" => view().is_some_and(|state| state.loading()),
-            "reload" | "reloadWithoutCache" | "zoomIn" | "zoomOut" | "zoomReset"
-            | "showFindBar" | "findNext" | "findPrevious" => self.navigation_target().is_some(),
+            "reload" | "reloadWithoutCache" => self.navigation_target().is_some(),
+            "zoomIn" | "zoomOut" | "zoomReset" | "showFindBar" | "findNext" | "findPrevious" => {
+                self.navigation_target().is_some() || self.own_page()
+            }
+            "showChanges" => self.in_repository(),
+            "showNextWaitingTerminal" => self.terminals_wait(),
             "copyPageURL" | "copyPageLink" | "duplicateActiveTab" => {
                 active.and_then(page::view).is_some()
             }
@@ -548,7 +552,9 @@ impl Host {
                 active.is_some()
             }
             "moveToNewWindow" => active.is_some() && !self.single_window(),
-            "newSplitView" => active.is_some() && panes() < MAX_PANES,
+            "newSplitView" | "newTerminalBeside" | "newTerminalBelow" => {
+                active.is_some() && panes() < MAX_PANES
+            }
             "closeSplitView" | "closeSplitPane" => panes() > 0,
             "movePaneLeft" | "movePaneRight" | "movePaneUp" | "movePaneDown" => {
                 title = Some(say(match command {
@@ -575,6 +581,7 @@ impl Host {
         match menu {
             "spaces" => self.spaces_menu(),
             "extensions" => self.extensions_menu(),
+            "terminals" => or_placeholder(self.terminals_menu(), "No Terminals"),
             "recentlyClosed" => {
                 let entries = self.core().closed_entries(self.id);
                 let entries = entries.iter().map(|(entry, title)| {

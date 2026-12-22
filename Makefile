@@ -49,7 +49,7 @@ WEBKIT_FORK_SHA256 :=
 WEBKIT_FORK_STAMP := Vendor/.webkit-fork-sha256
 # Stitch, the engine that draws the interface (MIGRATION.md): its helper programs, C header and Swift SDK, the zip
 # `make stitch-zip` makes at STITCH_COMMIT, published as a release of Alexays/Stitch. Deferred, so the $(shell) runs only when stitch-build does.
-STITCH_COMMIT := be6a07d0477965213d2874a11c092749d2a79b2c
+STITCH_COMMIT := 718c70038af5edd141010e6e583ae6f0649c16e2
 STITCH_EMBED_URL = https://github.com/Alexays/Stitch/releases/download/embed-$(shell printf %.12s $(STITCH_COMMIT))/StitchEmbed.zip
 STITCH_EMBED_SHA256 :=
 # Chromium's DevTools front end, which web tabs on Stitch open: the devtools-frontend.zip of a Chromium snapshot.
@@ -688,7 +688,7 @@ RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"
 .PHONY: app-rs core-test core-test-headless app-rs-deps app-rs-compare
 app-rs core-test core-test-headless app-rs-deps app-rs-bundle: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
-app-rs-deps: build/chrome-ui/index.html
+app-rs-deps: vt-build build/chrome-ui/index.html
 	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
 
 build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
@@ -710,8 +710,8 @@ core-test:
 	@$(RUST_CHECK) && $(RUST_TEST)
 
 ## Check Rust without opening windows
-core-test-headless: build/chrome-ui/index.html
-	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) -p lilo-core -p lilo-store
+core-test-headless: vt-build build/chrome-ui/index.html
+	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) -p lilo-core -p lilo-store -p lilo-terminal
 
 # The Rust Lilo as an app (docs/RELEASING.md). lilo-helpers puts Stitch's programs in the workspace: one cargo build
 # compiles the engine once for all five.
@@ -724,7 +724,7 @@ APP_RS_IDENTITY ?= -
 .PHONY: app-rs-bundle app-rs-nightly app-rs-dmg app-rs-appcast app-rs-release
 
 ## Build the Rust Lilo.app into build/app-rs, signed ad hoc or by APP_RS_IDENTITY (NIGHTLY=1 for the Nightly)
-app-rs-bundle: build/chrome-ui/index.html
+app-rs-bundle: vt-build build/chrome-ui/index.html
 	@$(CORE_STITCH); programs=build/app-rs/programs; mkdir -p $$programs; \
 	for arch in $(STITCH_ARCHS); do \
 		($(STITCH_ENV); cargo build --bins --profile embed --locked $(CORE_CONFIG) --target $$arch-apple-darwin -p lilo-app -p lilo-helpers $(addprefix -p ,$(APP_RS_HELPERS))); \

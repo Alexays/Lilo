@@ -1,11 +1,11 @@
 use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
-    WindowApp, addons, chrome, filters, parse_id,
+    WindowApp, addons, chrome, filters, parse_id, served,
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
 use std::sync::Arc;
 use std::{cell::RefCell, collections::HashMap, io, path::Path, rc::Rc};
-use stitch_sdk::ProfileEvent;
+use stitch_sdk::{ProfileEvent, ViewState};
 
 pub(super) type Key = Box<dyn Fn(&Path) -> io::Result<[u8; 32]>>;
 
@@ -31,6 +31,8 @@ pub(super) struct Profiles {
     pub home: Arc<AppCore>,
     key: Key,
     engine: EngineHandle,
+    /// The pages of the app's own.
+    pub pages: served::Pages,
     open: RefCell<Vec<Rc<Profile>>>,
     private: RefCell<HashMap<Id, (Arc<Core>, OwnedProfile)>>,
 }
@@ -52,6 +54,7 @@ impl Profiles {
             home,
             key,
             engine,
+            pages: served::Pages::default(),
             open: RefCell::default(),
             private: RefCell::default(),
         })
@@ -167,6 +170,15 @@ impl Profiles {
         ProfileHandle::create_with(&self.engine, &ProfileConfig::default(), |_| {})
     }
 
+    pub fn own_page(
+        &self,
+        id: Id,
+        served: served::Served,
+        state: ViewState,
+    ) -> Result<page::Hosted> {
+        self.pages.open(&self.engine, id, served, state)
+    }
+
     fn start(&self, core: &Arc<Core>) -> Result<Id> {
         let id = core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
         let owner = Arc::downgrade(core);
@@ -211,6 +223,7 @@ impl Profiles {
             result = result.and(saved);
         }
         page::clear();
+        self.pages.clear();
         let spaces: Vec<Id> = self.private.borrow().keys().copied().collect();
         for space in spaces {
             self.retire(space);

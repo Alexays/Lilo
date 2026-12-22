@@ -18,6 +18,8 @@ pub(crate) struct Live {
     before_load: Option<(u64, u32, usize)>,
     /// When the page last left the screen, or opened off it.
     left_at: i64,
+    /// A page of the app's own, which no site, history or extension knows of.
+    pub own: bool,
 }
 
 // The last delivered state can still describe the previous document immediately
@@ -32,7 +34,7 @@ pub(super) fn position(state: &PageState) -> (u64, u32, usize) {
 
 impl Live {
     pub fn committed<'a>(&self, state: &'a PageState) -> Option<(&'a str, &'a str)> {
-        if state.loading() || self.before_load == Some(position(state)) {
+        if self.own || state.loading() || self.before_load == Some(position(state)) {
             return None;
         }
         let (url, title) = state
@@ -46,7 +48,13 @@ pub(crate) fn live(tab: Id) -> Option<Live> {
     PAGES.with_borrow(|pages| pages.get(&tab).map(|p| p.1))
 }
 
+/// The web page of `tab`.
 pub fn view(tab: Id) -> Option<ViewHandle> {
+    live(tab).filter(|p| !p.own).map(|p| p.view)
+}
+
+/// The page of `tab`, one of the app's own included.
+pub fn any(tab: Id) -> Option<ViewHandle> {
     live(tab).map(|p| p.view)
 }
 
@@ -56,6 +64,7 @@ pub fn attach(tab: Id, owned: Hosted) -> ViewHandle {
         view: owned.handle(),
         before_load: None,
         left_at: now_ms(),
+        own: owned.own,
     };
     PAGES.with_borrow_mut(|pages| pages.insert(tab, (owned, page)));
     page.view

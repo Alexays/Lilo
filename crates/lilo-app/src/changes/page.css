@@ -1,0 +1,55 @@
+:root { --h: calc(var(--size) * 1.5); --quiet: color-mix(in srgb, var(--fg) 65%, var(--bg)); --edge: color-mix(in srgb, var(--fg) 14%, var(--bg)); --lift: color-mix(in srgb, var(--fg) 5%, var(--bg)); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { display: grid; grid-template: auto 1fr / minmax(160px, 22%) 1fr; background: var(--bg); color: var(--fg); font: 13px system-ui; }
+::selection { background: var(--selection); }
+button, select { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; padding: 3px 8px; }
+button:hover, select:hover { background: var(--lift); }
+:focus-visible { outline: 2px solid AccentColor; outline-offset: -2px; }
+
+#bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--edge); user-select: none; }
+#where { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+#about { color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick { display: inline-flex; background: var(--lift); border-radius: 7px; padding: 2px; }
+.pick button[aria-checked="true"] { background: var(--edge); }
+.plus { color: var(--green); }
+.minus { color: var(--red); }
+#counts, .stat { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#counts { color: var(--quiet); }
+
+#files { overflow: hidden auto; border-right: 1px solid var(--edge); padding: 6px; user-select: none; }
+#files h2 { margin: 8px 6px 2px; font: 11px system-ui; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+#files button { display: flex; gap: 6px; width: 100%; text-align: left; }
+#files button span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#files button[aria-current="true"] { background: var(--edge); }
+.D span:first-child { text-decoration: line-through; }
+
+#diff { overflow: auto; outline: none; }
+#diff section { border-bottom: 1px solid var(--edge); }
+#diff section > header { position: sticky; top: 0; z-index: 1; left: 0; background: var(--bg); border-bottom: 1px solid var(--edge); }
+#diff section > header button { display: flex; gap: 8px; width: 100%; border-radius: 0; text-align: left; padding: 7px 12px; }
+#diff section > header button span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.from { color: var(--quiet); }
+.fold { display: block; width: 100%; padding: 10px; color: var(--quiet); text-align: center; }
+.lines { font: var(--size) / var(--h) var(--family, ui-monospace), ui-monospace, Menlo, monospace; overflow-x: auto; }
+.lines table { border-collapse: collapse; min-width: 100%; }
+.split table { table-layout: fixed; width: 100%; }
+.split .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+td { padding: 0; vertical-align: top; }
+.text { white-space: pre; padding: 0 12px 0 6px; tab-size: 4; }
+.number { width: 5ch; min-width: 5ch; padding: 0 6px; text-align: right; color: var(--quiet); user-select: none; }
+.number::before { content: attr(data-n); }
+.add { background: color-mix(in srgb, var(--green) 14%, var(--bg)); }
+.del { background: color-mix(in srgb, var(--red) 14%, var(--bg)); }
+.add mark { color: inherit; background: color-mix(in srgb, var(--green) 38%, var(--bg)); }
+.del mark { color: inherit; background: color-mix(in srgb, var(--red) 38%, var(--bg)); }
+.none { background: var(--lift); }
+.hunk td { background: var(--lift); color: var(--quiet); }
+.images { display: flex; gap: 16px; padding: 16px; }
+.images figure { flex: 1; margin: 0; min-width: 0; text-align: center; color: var(--quiet); }
+.images img { display: block; margin: 6px auto 0; max-width: 100%; max-height: 60vh; background: repeating-conic-gradient(var(--edge) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--quiet); text-align: center; }
+.empty strong { color: var(--fg); font-size: 15px; }
+.empty button { background: var(--lift); padding: 5px 12px; }
+.bare { grid-template-columns: 0 1fr; }
+.bare #files { visibility: hidden; padding: 0; }

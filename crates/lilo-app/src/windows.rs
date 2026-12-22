@@ -12,7 +12,9 @@ use super::{
     page, pages,
     profiles::{Key, Profile, Profiles},
     shortcuts::Shortcuts,
-    surfaces, tabs, tools, words,
+    surfaces, tabs,
+    terminal::{self, Terminals},
+    tools, words,
 };
 use lilo_core::handler::{Opening, app::AppCore};
 use lilo_store::app;
@@ -51,6 +53,7 @@ pub(super) struct App {
     pub launch: Launch,
     pub imports: Imports,
     pub devtools: RefCell<Vec<tools::DevTools>>,
+    pub terminals: Terminals,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -109,9 +112,11 @@ impl App {
             launch,
             imports: Imports::new(),
             devtools: RefCell::default(),
+            terminals: Terminals::default(),
         });
         addons::listen(&app);
         tools::listen();
+        terminal::listen(&app);
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
@@ -338,6 +343,7 @@ impl App {
             folder: folder::Confirmation::default(),
             peek: Surface::new("peek"),
             extension: Surface::new("extension"),
+            changes: Cell::default(),
             addons: addons::Listed::default(),
             shell_open: Cell::default(),
             ready: Cell::default(),
@@ -384,7 +390,9 @@ impl App {
         }
         tabs.iter().copied().for_each(page::detach);
         self.place_tabs();
+        self.tell_activity();
         self.settle_devtools();
+        self.end_terminals();
         result
     }
 
@@ -433,6 +441,7 @@ impl App {
             window.record();
             window.leave();
         }
+        self.close_terminals();
         self.profiles.home.quit();
         if let Err(error) = self.profiles.close() {
             Host::alert(error);
@@ -495,6 +504,7 @@ impl Host {
                 let _ = self.window.set_child_frame(self.child, frame);
             }
             WindowEvent::Focus(focused) => {
+                self.app.terminals.away.set(!focused);
                 if focused {
                     self.app.bring_forward(self);
                     self.recheck_imports();

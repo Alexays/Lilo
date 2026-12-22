@@ -70,7 +70,8 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     answers(app, view, device, &before)?;
 
     b.command("viewPageSource", &Value::Null)?;
-    assert_ne!(b.active(), Some(tab));
+    let shown = app.run_until(WAIT, || b.active() != Some(tab));
+    assert!(shown, "no source tab");
     let source = b.view().unwrap();
     let titled = || {
         let state = source.state();
