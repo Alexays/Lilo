@@ -820,6 +820,28 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Select All | done | crates/lilo-app/tests/support/terminals.rs |
 | Clear Screen | done | crates/lilo-app/tests/support/terminals.rs |
 
+## Menus of ContextMenuBuilder.swift
+
+| Name | State | Proof |
+| --- | --- | --- |
+| Back | done | crates/lilo-app/tests/support/files.rs |
+| Forward | done | crates/lilo-app/tests/support/files.rs |
+| Reload | done | crates/lilo-app/tests/support/files.rs |
+| Copy Page URL | done | crates/lilo-app/tests/support/files.rs |
+| Bookmark This Page | done | crates/lilo-app/tests/support/files.rs |
+| Translate Page | done | crates/lilo-app/tests/support/files.rs |
+| Search with %@ | done | crates/lilo-app/tests/support/files.rs |
+| Search Image with %@ | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in New Tab | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in New Window | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in New Private Space | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in Split View | done | crates/lilo-app/tests/support/files.rs |
+| Open Link in Little Window | done | crates/lilo-app/tests/support/files.rs |
+| Download Image | done | crates/lilo-app/tests/support/files.rs |
+| Download Linked File | done | crates/lilo-app/tests/support/files.rs |
+| Inspect Element | done | crates/lilo-app/tests/support/files.rs |
+| Items of extensions | done | crates/lilo-app/src/addons/menus.rs |
+
 ## Menus of MainWindowController+ContextMenus.swift
 
 | Name | State | Proof |
@@ -836,6 +858,64 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Tab Position | done | crates/lilo-app/tests/support/menus.rs |
 | Close | done | crates/lilo-app/tests/support/shell.rs |
 
+## Extension APIs
+
+The `chrome.*` calls the engine leaves to Lilo.
+
+| Name | State | Proof |
+| --- | --- | --- |
+| search.query | done | crates/lilo-app/tests/support/addons/commands.rs |
+| browsingData.remove | missing |  |
+| browsingData.settings | missing |  |
+| downloads.download | missing |  |
+| downloads.search | missing |  |
+| downloads.pause | missing |  |
+| downloads.resume | missing |  |
+| downloads.cancel | missing |  |
+| downloads.erase | missing |  |
+| downloads.open | missing |  |
+| downloads.show | missing |  |
+| downloads.showDefaultFolder | missing |  |
+| downloads.removeFile | missing |  |
+| downloads.acceptDanger | missing |  |
+| downloads.getFileIcon | missing |  |
+| identity.getAuthToken | missing |  |
+| identity.launchWebAuthFlow | missing |  |
+| identity.removeCachedAuthToken | missing |  |
+| identity.clearAllCachedAuthTokens | missing |  |
+| identity.getProfileUserInfo | missing |  |
+| idle.queryState | missing |  |
+| idle.setDetectionInterval | missing |  |
+| notifications.create | missing |  |
+| notifications.update | missing |  |
+| notifications.clear | missing |  |
+| notifications.getAll | missing |  |
+| notifications.getPermissionLevel | missing |  |
+| power.requestKeepAwake | missing |  |
+| power.releaseKeepAwake | missing |  |
+| runtime.connectNative | missing |  |
+| runtime.sendNativeMessage | missing |  |
+| sessions.getRecentlyClosed | missing |  |
+| sessions.restore | missing |  |
+| system.cpu.getInfo | missing |  |
+| system.display.getInfo | missing |  |
+| system.memory.getInfo | missing |  |
+| system.storage.getInfo | missing |  |
+| tabGroups.get | missing |  |
+| tabGroups.query | missing |  |
+| tabGroups.update | missing |  |
+| tabGroups.move | missing |  |
+| tabs.group | missing |  |
+| tabs.ungroup | missing |  |
+| topSites.get | missing |  |
+| tts.speak | missing |  |
+| tts.stop | missing |  |
+| tts.pause | missing |  |
+| tts.resume | missing |  |
+| tts.isSpeaking | missing |  |
+| tts.getVoices | missing |  |
+| windows.remove | missing |  |
+
 ## Features
 
 | Name | State | Proof |
@@ -850,7 +930,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | done | crates/lilo-app/tests/support/store.rs |
 | Fully custom keyboard shortcuts, with the Lilo and Arc presets, and a `Ctrl+Tab` switcher in recent order | done | crates/lilo-app/tests/support/keys.rs |
 | Onboarding with browser import and password manager install | done | crates/lilo-app/tests/support/store.rs |
-| Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | done | crates/lilo-app/tests/support/store.rs |
+| Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | missing |  |
 | Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer | done | crates/lilo-app/tests/support/guard.rs |
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | done | crates/lilo-app/tests/support/captures.rs |

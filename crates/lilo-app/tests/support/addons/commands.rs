@@ -1,4 +1,5 @@
 //! The commands of the settings, the menus and the address bar, on the extension "Popup" and on one that calls back.
+use super::super::{around, fixture};
 use super::{Browser, Path, Result, Value, WAIT, WindowApp, fs, json};
 use crate::restore::probe;
 use stitch_sdk::{
@@ -16,6 +17,7 @@ chrome.contextMenus.onClicked.addListener(async () =>
   show("tabs" + (await chrome.tabs.query({ active: true, currentWindow: true })).length));
 chrome.commands.onCommand.addListener(async name => {
   show(name);
+  if (name === "find") return chrome.search.query({ text: "red rose", disposition: "NEW_TAB" });
   if (name !== "debug") return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   await chrome.debugger.attach({ tabId: tab.id }, "1.3"); });
@@ -134,7 +136,7 @@ fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     fs::create_dir(&path)?;
     fs::write(
         path.join("manifest.json"),
-        r#"{"manifest_version":3,"name":"Calls","version":"1.0","permissions":["contextMenus","tabs","debugger"],"optional_permissions":["bookmarks"],"action":{},
+        r#"{"manifest_version":3,"name":"Calls","version":"1.0","permissions":["contextMenus","tabs","debugger","search"],"optional_permissions":["bookmarks"],"action":{},
 "background":{"service_worker":"worker.js"},"omnibox":{"keyword":"docs"},"commands":{"run":{"description":"Run"}}}"#,
     )?;
     fs::write(path.join("worker.js"), WORKER)?;
@@ -152,6 +154,9 @@ fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
     assert!(app.run_until(WAIT, || count().is_some()));
     b.choose(&count().unwrap());
     badge("tabs1");
+    let button = format!(r#"{{"id":"{id}","pinned":true}}"#);
+    let button = b.context_menu("showExtensionContextMenu", &json::parse(&button)?);
+    assert_eq!(command(&button, "Count tabs"), count());
     let keys = format!(r#"{{"id":"{id}","command":"run","key":"9","modifiers":786432}}"#);
     send(b, "setExtensionCommandShortcut", &keys)?;
     let commands = field(b, &id, "commands").unwrap();
@@ -162,6 +167,22 @@ fn calls(b: &Browser, app: &WindowApp, dir: &Path) -> Result<()> {
         &format!(r#"{{"id":"{id}","command":"run"}}"#),
     )?;
     badge("run");
+    let url = fixture::serve(b"<!doctype html><title>Results</title>")?;
+    let engine = format!(r#"[{{"id":"mine","name":"Mine","urlTemplate":"{url}find?%s"}}]"#);
+    let set = |key: &str, value: &str| around::set(b, key, value);
+    set("searchEngines", &engine);
+    set("searchEngine", "mine");
+    let before = b.active();
+    send(
+        b,
+        "extensionCommand",
+        &format!(r#"{{"id":"{id}","command":"find"}}"#),
+    )?;
+    super::super::loaded(b, app, "/find?red%20rose", "Results");
+    assert_ne!(b.active(), before);
+    b.command("closeTab", &Value::Null)?;
+    set("searchEngine", "google");
+    set("searchEngines", "");
     let context = Context::new()?;
     let mut observer = probe::watch(&context)?;
     for granted in [false, true] {

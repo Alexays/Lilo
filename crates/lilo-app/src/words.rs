@@ -184,6 +184,7 @@ fn every_text_has_its_words_in_every_catalog() {
             for (before, at) in [
                 ("say(", 0),
                 ("say_count(", 0),
+                (".add(", 0),
                 ("Failure::new(", 0),
                 ("Item(", 1),
                 ("Keys(", 1),

@@ -8,7 +8,7 @@ pub fn filled(b: &Browser, menu: &str) -> Vec<(String, String, bool)> {
     listed(b.menu(menu))
 }
 
-fn listed(items: Vec<MenuItem>) -> Vec<(String, String, bool)> {
+pub fn listed(items: Vec<MenuItem>) -> Vec<(String, String, bool)> {
     let mut out = Vec::new();
     for item in items {
         match item {

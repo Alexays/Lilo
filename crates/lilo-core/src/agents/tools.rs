@@ -565,7 +565,7 @@ fn destination(target: &str) -> Result<Go, ToolError> {
 }
 
 /// Whether `url` fits a pattern of `*`s, or holds one without any.
-fn matches(pattern: &str, url: &str) -> bool {
+pub fn matches(pattern: &str, url: &str) -> bool {
     let mut parts = pattern.split('*');
     let first = parts.next().unwrap_or_default();
     let Some(last) = parts.next_back() else {

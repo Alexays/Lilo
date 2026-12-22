@@ -374,7 +374,7 @@ impl Host {
     }
 
     /// A blank tab in the private space there is, or in a new one.
-    fn new_private_space(&self) -> Result<()> {
+    pub(super) fn new_private_space(&self) -> Result<()> {
         self.window.focus();
         let known = self
             .spaces()

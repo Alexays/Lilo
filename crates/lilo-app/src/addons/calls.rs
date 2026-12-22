@@ -1,7 +1,7 @@
 //! What extensions tell and ask the app: the end of their loads, their buttons and menus, and the `chrome.*` calls the
 //! engine leaves to its host. A call nothing here serves is refused.
 use super::{Catalog, Id, Result, Shown, event, list, manifest, object, put, string};
-use crate::{Host, page, page::web_url, profiles::Profile, windows::App, words::say};
+use crate::{Host, page, page::web_url, press, profiles::Profile, windows::App, words::say};
 use lilo_core::{
     chrome,
     extensions::{self, Asked, Call, answer_reply},
@@ -407,6 +407,22 @@ impl Caller<'_> {
                 self.create_tab(&object(vec![("url", string(&url))]), reply)
             }
             "tabs.update" => self.update_tab(args, reply),
+            "search.query" => {
+                let query = first.unwrap_or(&Value::Null);
+                let text = |key| query.get(key).and_then(Value::as_str);
+                let settings = &self.app.profiles.home.settings;
+                let url = press::search(settings, text("text").unwrap_or_default());
+                if matches!(text("disposition"), Some("NEW_TAB" | "NEW_WINDOW")) {
+                    let window = self.window().ok_or("No window is open")?;
+                    self.open(&window, &url, true)?;
+                    return null;
+                }
+                let (id, space) = self.tab(query.get("tabId"))?;
+                let window = self.app.showing(space).pop();
+                let window = window.ok_or("The tab's space is not on screen")?;
+                window.navigate_tab(id, &url).map_err(failed)?;
+                null
+            }
             "tabs.remove" => {
                 let ids = first.and_then(Value::as_array);
                 let ids = ids

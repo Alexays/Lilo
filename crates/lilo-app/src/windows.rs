@@ -14,7 +14,7 @@ use super::{
     meetings::Meetings,
     menus,
     onboarding::Launch,
-    page, pages,
+    page, pages, press,
     profiles::{Key, Profile, Profiles},
     quit::Keys,
     screen_time, scripts,
@@ -176,6 +176,7 @@ impl App {
         tools::listen();
         downloads::listen();
         terminal::listen(&app);
+        press::listen();
         share::listen();
         screen_time::listen();
         app.listen(runtime)?;

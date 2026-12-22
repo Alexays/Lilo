@@ -472,7 +472,7 @@ impl Host {
                     send_event(session, id, "commands.onCommand", &args);
                 }
             }
-            "extensionMenuItem" => self.choose_extension_item(id, payload)?,
+            "extensionMenuItem" => self.choose_extension_item(id, payload, None)?,
             "showExtensionContextMenu" => self.show_context_menu(action, payload)?,
             "enableExtension" | "disableExtension" => {
                 let profile = self.addons_of(payload)?;
