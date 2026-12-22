@@ -467,6 +467,7 @@ pub(super) mod tests {
                 }
             }
         }
+        lilo_store::drain();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -490,6 +491,7 @@ pub(super) mod tests {
             .settings
             .get(SETTING, |stored| assert_eq!(stored, None));
         json::parse(std::str::from_utf8(&shortcuts.listed()).unwrap()).unwrap();
+        lilo_store::drain();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -516,6 +518,7 @@ pub(super) mod tests {
         assert_eq!(recorded("1", CONTROL | ALT), ["⌃⌥1"]);
         assert_eq!(recorded("Escape", 0), ["⌃⌥1"], "cancelled");
         assert!(recorded("Backspace", 0).is_empty());
+        lilo_store::drain();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
