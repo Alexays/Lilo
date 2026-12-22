@@ -16,6 +16,7 @@ use super::{
     onboarding::Launch,
     page, pages,
     profiles::{Key, Profile, Profiles},
+    quit::Keys,
     screen_time, scripts,
     setups::Watched,
     share,
@@ -35,7 +36,7 @@ use lilo_store::app;
 use std::{rc::Weak, sync::Arc, time::Duration};
 use stitch_sdk::{
     Size,
-    window::{HotKey, Quit, Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{HotKey, Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
@@ -75,6 +76,8 @@ pub(super) struct App {
     pub sharing: RefCell<Vec<Id>>,
     pub usage: Usage,
     pub hot_key: RefCell<Option<HotKey>>,
+    /// The quit shortcut, while it has to be held.
+    pub hold: Cell<Keys>,
     /// The file of the icon shown, empty for the package's own.
     pub icon: RefCell<String>,
     pub status: Status,
@@ -150,6 +153,7 @@ impl App {
             sharing: RefCell::default(),
             usage: Usage::default(),
             hot_key: RefCell::default(),
+            hold: Cell::default(),
             icon: RefCell::default(),
             status: Status::default(),
             devices: Watched::default(),
@@ -488,11 +492,7 @@ impl App {
                 self.enter_background(&last);
                 return Ok(());
             }
-            if self.may_quit(Quit::User)
-                && let Some(runtime) = self.runtime.upgrade()
-            {
-                runtime.stop();
-            }
+            self.quit();
             return Ok(());
         }
         let host = windows.remove(at);
@@ -536,6 +536,7 @@ impl App {
             Host::alert(error);
         }
         drop(windows);
+        self.clear_on_quit().unwrap_or_else(Host::alert);
         Launch::end(&self.profiles.home);
         lilo_store::drain();
         self.wait_for_update();
@@ -612,6 +613,8 @@ impl Host {
                         self.app.show_icon();
                     }
                     self.app.extension_keys().unwrap_or_else(Self::alert);
+                } else {
+                    self.app.end_hold();
                 }
                 self.record();
                 notify("windowFocusChanged", "focused", focused);

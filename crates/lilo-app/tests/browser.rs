@@ -109,12 +109,20 @@ fn main() -> Result<()> {
     if runs("share") {
         support::share::exercise(&b, &app)?;
     }
-    if step.is_some() {
+    if runs("settings") {
+        support::settings::exercise(&b, &app)?;
+    }
+    if let Some(step) = step {
+        drop(b);
+        if step == "quit" {
+            support::quit::check(&app, context, &root)?;
+        }
         return Ok(std::fs::remove_dir_all(root)?);
     }
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
     support::editor::check(context, &app, &dir)?;
+    support::quit::check(&app, context, &root)?;
     std::fs::remove_dir_all(root)?;
     Ok(())
 }

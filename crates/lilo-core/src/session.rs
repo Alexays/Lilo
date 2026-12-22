@@ -12,7 +12,8 @@ use stitch_sdk::{
 };
 
 /// The keys of the site policies.
-const POLICY_KEYS: [&str; 4] = [
+const POLICY_KEYS: [&str; 5] = [
+    "autoplayPolicy",
     "httpsOnly",
     "defaultZoom",
     "preventCrossSiteTracking",
@@ -136,7 +137,8 @@ pub(crate) fn update_site(
 pub fn changed(settings: &Settings, key: &str) {
     let policy = POLICY_KEYS.contains(&key);
     let ext_policy = EXTENSION_POLICY_KEYS.contains(&key);
-    if !policy && !ext_policy && key != "minimumFontSize" {
+    let profile_wide = ["minimumFontSize", "sendGPC"].contains(&key);
+    if !policy && !ext_policy && !profile_wide {
         return;
     }
     let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -146,7 +148,7 @@ pub fn changed(settings: &Settings, key: &str) {
     sessions.retain(|&profile, session| {
         let alive = if policy {
             apply_policies(settings, profile, session)
-        } else if key == "minimumFontSize" {
+        } else if profile_wide {
             apply_settings(settings, profile, session)
         } else {
             true
@@ -210,6 +212,7 @@ fn apply_settings(settings: &Settings, profile: u64, session: &Session) -> bool 
         external_schemes: &[],
         preload: true,
         hide_engine: false,
+        global_privacy_control: flag(settings, "sendGPC", true),
     };
     live(ProfileHandle::from_raw(profile).set_settings(&profile_settings))
 }
@@ -231,6 +234,12 @@ fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> b
             CookiePolicy::Allow
         },
         zoom_percent: default_zoom(settings),
+        // Stitch never stops a silent one, so "all" stops as much as "audio".
+        autoplay: if settings.get("autoplayPolicy", |v| v == Some("none")) {
+            PolicyToggle::On
+        } else {
+            PolicyToggle::Off
+        },
         ..SitePolicy::default()
     };
     let sites = &mut session.sites;

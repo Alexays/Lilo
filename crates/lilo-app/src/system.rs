@@ -142,6 +142,9 @@ impl App {
             let app = Rc::downgrade(self);
             let mut last = None;
             Box::new(move |event| {
+                if app.upgrade().is_some_and(|app| app.hold_to_quit(event)) {
+                    return true;
+                }
                 let modifiers = match event {
                     KeyEvent::Down(press) => press.modifiers,
                     KeyEvent::Modifiers(modifiers) => *modifiers,

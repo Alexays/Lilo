@@ -28,7 +28,7 @@ impl AppCore {
             .get(key, |id| id.and_then(|id| parse_id(id.trim_matches('"'))))
     }
 
-    pub(super) fn profiles(&self) -> Vec<Id> {
+    pub fn profiles(&self) -> Vec<Id> {
         let mut known = Vec::new();
         self.state.each(|key, _| {
             known.extend(key.strip_prefix("profile ").and_then(parse_id));

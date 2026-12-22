@@ -1148,12 +1148,20 @@ Not checked on screen: the save dialog, the Downloads screen, Quick Look, Finder
 ## Browsing data
 
 Clear Browsing Data erases the history, then asks the engine for the rest and answers its dialog once that is on the drive. Every path answers, with the first failure if there is one. Cookies also take what the network learned of the sites, site data takes everything the engine keeps, and site permissions when the range is all time. Only the regular profile of the window is cleared.
-Sizes give the history and the storage of sites. Cookies come as a count and the cache on disk names no site, so both are left out rather than shown short. The setting that clears site data on quit does nothing yet.
+Sizes give the history and the storage of sites. Cookies come as a count and the cache on disk names no site, so both are left out rather than shown short. On quit, the setting that clears site data opens every profile that was not and waits 5 seconds at most. What was not erased by then, or by a crash, goes at the profile's next open: Stitch lists its unfinished clears on disk. A crash itself clears nothing, as in the Swift app.
 allowPopups keeps the site's answer and clears the tab's mark.
 A certificate exception holds for the session and that leaf, never for a site that requires HTTPS (HSTS). The certificate sheet shows for a page that failed on its certificate, and for a loaded one while a connection to its server is open.
 A site known only by its files in the HTTP cache on disk is not in the list of website data.
 Stitch lets no one past a version 1 certificate (no extensions, as `openssl req -x509` makes on macOS): the exception is taken, then the page fails without a certificate error.
 Not checked on screen: the dialog, the certificate sheet.
+
+## Settings
+
+parity.rs lists the keys the interface writes and fails on one that nothing reads. A key it cannot name, from an expression it does not know, fails too.
+Hold to quit: the first press starts a timer of one second, which quits if the hold is still the same one. Another key, a modifier let go or a window that loses the focus ends it. Stitch tells of keys pressed and of modifiers, not of a letter let go: with the command key still down, letting go of Q alone quits. It needs a `KeyEvent::Up(Shortcut)`.
+The Swift app's autoplay setting "all" also stops silent media. Stitch only knows whether sound may start, so here it does what "audio" does.
+A default of "block" for the camera and microphone, the location or the notifications refuses a site without an answer, without a prompt.
+Not checked on screen: the hold with real keys. Its rules and its prompt have their tests.
 
 ## Folder locks
 
