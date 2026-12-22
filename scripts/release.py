@@ -12,15 +12,15 @@ def version_updates(version, released):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError(f"Invalid app version: {version}")
     updates = {}
-    config_path = Path("Xcode/Configs/Base.xcconfig")
+    config_path = Path("crates/lilo-app/app.conf")
     config = config_path.read_text()
-    marketing = re.search(r"^MARKETING_VERSION = (\S+)$", config, re.MULTILINE)
-    build = re.search(r"^CURRENT_PROJECT_VERSION = (\d+)$", config, re.MULTILINE)
+    marketing = re.search(r"^VERSION=(\S+)$", config, re.MULTILINE)
+    build = re.search(r"^BUILD=(\d+)$", config, re.MULTILINE)
     if not marketing or not build:
         raise ValueError(f"Missing app version or build number in {config_path}")
     if released or marketing[1] != version:
-        config = re.sub(r"^MARKETING_VERSION = \S+$", f"MARKETING_VERSION = {version}", config, flags=re.MULTILINE)
-        config = re.sub(r"^CURRENT_PROJECT_VERSION = \d+$", f"CURRENT_PROJECT_VERSION = {int(build[1]) + 1}", config, flags=re.MULTILINE)
+        config = re.sub(r"^VERSION=\S+$", f"VERSION={version}", config, flags=re.MULTILINE)
+        config = re.sub(r"^BUILD=\d+$", f"BUILD={int(build[1]) + 1}", config, flags=re.MULTILINE)
         updates[config_path] = config
     for directory in ["lilo-ui", "Lilo/Extensions/bridge-src"]:
         for name in ["package.json", "package-lock.json"]:

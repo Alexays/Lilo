@@ -10,10 +10,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
 CHANGIE = os.environ.get("CHANGIE", "")
-CONFIG = Path("Xcode/Configs/Base.xcconfig")
+CONFIG = Path("crates/lilo-app/app.conf")
 HIGHLIGHTS = Path("lilo-ui/src/components/whatsnew/releaseHighlights.json")
 DIRECTORIES = [Path("lilo-ui"), Path("Lilo/Extensions/bridge-src")]
-BASE = "SWIFT_VERSION = 6.0\nCURRENT_PROJECT_VERSION = 5\nMARKETING_VERSION = 0.1.4\n"
+BASE = "VERSION=0.1.4\nBUILD=5\nMACOS=26.0\n"
 HISTORY = "## [0.1.4] - 2026-10-24\n\n- Existing release.\n"
 
 
@@ -73,7 +73,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def assert_versions(self, version, build=6):
-        self.assertEqual(self.read(CONFIG), BASE.replace("= 5", f"= {build}").replace("0.1.4", version))
+        self.assertEqual(self.read(CONFIG), BASE.replace("BUILD=5", f"BUILD={build}").replace("0.1.4", version))
         for directory in DIRECTORIES:
             self.assertEqual(json.loads(self.read(directory / "package.json"))["version"], version)
             lock = json.loads(self.read(directory / "package-lock.json"))
@@ -173,7 +173,7 @@ class ReleaseTests(unittest.TestCase):
         self.write(CONFIG, BASE.replace("0.1.4", "0.1.5"))
         self.note("Fixed")
         self.run_release("version")
-        self.assertEqual(self.read(CONFIG), BASE.replace("= 5", "= 6").replace("0.1.4", "0.1.5"))
+        self.assertEqual(self.read(CONFIG), BASE.replace("BUILD=5", "BUILD=6").replace("0.1.4", "0.1.5"))
 
     def test_status_ignores_package_formatting(self):
         for directory in DIRECTORIES:

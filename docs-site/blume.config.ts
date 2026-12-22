@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "blume";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf-8");
-const version = read("../Xcode/Configs/Base.xcconfig").match(/MARKETING_VERSION = (\S+)/u)?.[1];
+const version = read("../crates/lilo-app/app.conf").match(/VERSION=(\S+)/u)?.[1];
 if (!version) {
-  throw new Error("MARKETING_VERSION not found in Xcode/Configs/Base.xcconfig");
+  throw new Error("VERSION not found in crates/lilo-app/app.conf");
 }
 
 const inter = {

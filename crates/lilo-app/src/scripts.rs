@@ -1,4 +1,4 @@
-//! What scripts (AppleScript) read and do in a window, by the keys of Lilo/Resources/Lilo.sdef.
+//! What scripts (AppleScript) read and do in a window, by the keys of resources/Lilo.sdef.
 use super::{Field, Host, Id, Result, history, links, page, parse_id};
 use lilo_core::handler::{agents::shown, tabs::format_id};
 use stitch_sdk::{
@@ -170,7 +170,7 @@ impl Host {
 
 #[test]
 fn a_window_without_tabs_answers_every_key_of_the_dictionary() {
-    let dictionary = include_str!("../../../Lilo/Resources/Lilo.sdef");
+    let dictionary = include_str!("../resources/Lilo.sdef");
     let window = dictionary.split("</class-extension>").next().unwrap();
     let mut keys = 0;
     for key in window.split("<cocoa key=\"").skip(1) {

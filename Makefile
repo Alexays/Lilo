@@ -65,8 +65,8 @@ STITCH_TARGET_DIR ?=
 # the goals that ship or zip a universal app.
 STITCH_UNIVERSAL_GOALS := release release-notarize release-archive xcode-build-release stitch-zip
 STITCH_ARCHS ?= $(if $(filter $(STITCH_UNIVERSAL_GOALS),$(MAKECMDGOALS)),aarch64 x86_64,$(shell uname -m | sed s/arm64/aarch64/))
-# The app's minimum macOS (project.yml): the library's C objects otherwise target the build machine's macOS.
-STITCH_DEPLOYMENT_TARGET := $(shell sed -n 's/^ *macOS: "\(.*\)"$$/\1/p' project.yml)
+# The app's minimum macOS (app.conf): the library's C objects otherwise target the build machine's macOS.
+STITCH_DEPLOYMENT_TARGET := $(shell sed -n "s/^MACOS=//p" crates/lilo-app/app.conf)
 # Every xcodebuild reads it from the environment as a build setting: About Lilo shows it (Info.plist).
 export STITCH_COMMIT
 STITCH_STAMP := Vendor/.stitch-commit
@@ -134,7 +134,7 @@ TEST_WORKERS = $(shell sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl
 
 .PHONY: help site-release-import validate validate-ui swiftlint project-sync ui-build ui-watch ui-dev ui-lint ui-test e2e e2e-energy \
 	swift-test swift-test-slow preload-bench terminal-bench ext-bridge-build ext-bridge-test ext-smoke ext-nightly ext-e2e-passwords ext-e2e-passwords-trust top-extensions top-manifests chrome-surface \
-	chrome-contracts chrome-smoke public-suffix-list app install install-debug nightly nightly-install xcode-build xcode-build-release \
+	chrome-contracts chrome-smoke top-level-domains app install install-debug nightly nightly-install xcode-build xcode-build-release \
 	run-ui-dev release release-notarize release-archive dmg dmg-background bridge-gen vt-build vt-build-source vt-zip webkit-fork stitch-build stitch-build-source devtools-frontend stitch-zip stitch-clean profile-open-bench tab-switch-bench space-swipe-bench bootstrap bootstrap-test ui-preview check-commits startup-bench browser-gate browser-gate-test ext-bench energy-sample energy-compare energy-browsers perf-summary perf-compare perf-summary-test check-summary-test agent-app agent-app-stop agent-app-restart agent-call agent-eval agent-eval-test \
 	logs logs-stream site-dev site-dev-stop site-preview site-native-preview site-generate site-check site-fix site-test site-e2e site-release-capture site-capture-server site-capture-deps site-lock site-audit site-add-svelte site-playground-deps site-demo-icons site-deploy site-deploy-check emoji-data password-manager-icons \
 	docs-dev docs-build docs-check docs-test docs-preview docs-deploy-check docs-deploy docs-translate docs-eval docs-lock \
@@ -488,9 +488,9 @@ chrome-contracts:
 chrome-smoke:
 	@node scripts/record-chrome-smoke.mjs $(IDS)
 
-## Refresh the bundled Public Suffix List behind chrome.publicSuffix
-public-suffix-list:
-	@node $(BRIDGE_DIR)/scripts/public-suffix-list.mjs
+## Refresh the top-level domains the command bar knows, from the Public Suffix List
+top-level-domains:
+	@node scripts/top-level-domains.mjs
 
 ## Build the debug app bundle under build/debug
 app: vt-build stitch-build $(CORE_LIB) devtools-frontend $(UI_STAMP) $(BRIDGE_STAMP) $(CHROME_UI_ASSETS) $(NATIVE_STRINGS)
@@ -772,7 +772,7 @@ $(GENERATE_APPCAST):
 app-rs-appcast: $(GENERATE_APPCAST)
 	@[ -f "$(SPARKLE_KEY_FILE)" ] || { echo "make app-rs-appcast: set SPARKLE_KEY_FILE to the file of Sparkle's private key." >&2; exit 1; }; \
 	set -e; out=build/app-rs/appcast; /bin/rm -rf $$out; mkdir -p $$out; /bin/cp -f '$(APP_RS_DMG)' $$out/Lilo.dmg; \
-	version=$$(sed -n 's/^MARKETING_VERSION = //p' Xcode/Configs/Base.xcconfig); \
+	version=$$(sed -n 's/^VERSION=//p' crates/lilo-app/app.conf); \
 	$(GENERATE_APPCAST) --ed-key-file "$(SPARKLE_KEY_FILE)" --maximum-versions 1 --maximum-deltas 0 \
 		--download-url-prefix "https://github.com/Alexays/Lilo/releases/download/v$$version/" $$out
 

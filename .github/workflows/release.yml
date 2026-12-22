@@ -47,8 +47,8 @@ jobs:
         run: |
           test -f ".changes/$GITHUB_REF_NAME.md" \
             || { echo "::error::.changes/$GITHUB_REF_NAME.md is missing: run make release-version and commit it before tagging."; exit 1; }
-          grep -qx "MARKETING_VERSION = ${GITHUB_REF_NAME#v}" Xcode/Configs/Base.xcconfig \
-            || { echo "::error::Xcode/Configs/Base.xcconfig is not at ${GITHUB_REF_NAME#v}."; exit 1; }
+          grep -qx "VERSION=${GITHUB_REF_NAME#v}" crates/lilo-app/app.conf \
+            || { echo "::error::crates/lilo-app/app.conf is not at ${GITHUB_REF_NAME#v}."; exit 1; }
           make release-status
           git fetch --no-tags -q origin main
           git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD \

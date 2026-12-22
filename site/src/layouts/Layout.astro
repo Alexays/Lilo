@@ -1,7 +1,7 @@
 ---
 import type { ComponentProps } from "astro/types";
 
-import config from "../../../Xcode/Configs/Base.xcconfig?raw";
+import config from "../../../crates/lilo-app/app.conf?raw";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import PageEnd from "../components/PageEnd.astro";
@@ -50,10 +50,10 @@ const canonical = new URL(path, Astro.site).href;
 const english = new URL(englishPath, Astro.site).href;
 const french = new URL(`/fr${englishPath}`, Astro.site).href;
 
-const version = config.match(/^MARKETING_VERSION = (?<version>\S+)$/mu)?.[1];
+const version = config.match(/^VERSION=(?<version>\S+)$/mu)?.[1];
 
 if (!version) {
-  throw new Error("MARKETING_VERSION is missing from Base.xcconfig");
+  throw new Error("VERSION is missing from app.conf");
 }
 
 const graph = schema.map((node) =>

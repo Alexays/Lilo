@@ -75,7 +75,11 @@ impl App {
         if self.icon.replace(file.clone()) == file {
             return;
         }
-        let png = std::fs::read(self.package.resource("Lilo/Resources/AppIcons").join(&file));
+        let png = std::fs::read(
+            self.package
+                .resource("crates/lilo-app/resources/AppIcons")
+                .join(&file),
+        );
         // Without its image, the program keeps its icon.
         if let (Some(runtime), true) = (self.runtime(), file.is_empty() || png.is_ok()) {
             let png = png.ok().filter(|_| !file.is_empty());
@@ -140,8 +144,7 @@ mod tests {
 
     #[test]
     fn app_icons_loaded_and_shown_come_from_files_that_exist() {
-        let images =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Lilo/Resources/AppIcons");
+        let images = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/AppIcons");
         assert_eq!(file("classic", None), "");
         for variant in VARIANTS {
             for season in [None, Some("halloween"), Some("lunar"), Some("easter")] {

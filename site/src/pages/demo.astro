@@ -1,12 +1,12 @@
 ---
-import config from "../../../Xcode/Configs/Base.xcconfig?raw";
+import config from "../../../crates/lilo-app/app.conf?raw";
 import { getDemoAssets } from "../lib/demo-assets";
 import { nativeDemoData } from "../lib/native-demo-data";
 
-const version = config.match(/^MARKETING_VERSION = (?<version>\S+)$/mu)?.[1];
+const version = config.match(/^VERSION=(?<version>\S+)$/mu)?.[1];
 
 if (!version) {
-  throw new Error("MARKETING_VERSION is missing from Base.xcconfig");
+  throw new Error("VERSION is missing from app.conf");
 }
 
 const assets = await getDemoAssets();

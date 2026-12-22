@@ -21,9 +21,9 @@ pub(super) struct Launch {
 
 /// The app's version, from the file its builds take it from.
 pub(super) fn version() -> &'static str {
-    include_str!("../../../Xcode/Configs/Base.xcconfig")
+    include_str!("../app.conf")
         .lines()
-        .find_map(|line| line.strip_prefix("MARKETING_VERSION = "))
+        .find_map(|line| line.strip_prefix("VERSION="))
         .expect("the app has a version")
 }
 

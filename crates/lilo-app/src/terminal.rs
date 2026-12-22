@@ -475,7 +475,9 @@ impl App {
             .filter(|_| !self.private(core, id));
         let launch = Launch {
             user: self.terminals.user.borrow().clone(),
-            integration: self.package.resource("Lilo/Resources/shell-integration"),
+            integration: self
+                .package
+                .resource("crates/lilo-app/resources/shell-integration"),
             folder: tab.get(Field::Cwd).unwrap_or_default().into(),
             command: self.terminals.commands.borrow_mut().remove(&id),
             typed: tab.get(Field::ResumeCommand).map(str::to_owned),

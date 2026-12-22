@@ -33,7 +33,7 @@ const RETRY: Duration = Duration::from_mins(10);
 const SETTLED: Duration = Duration::from_secs(30);
 const LARGEST: usize = 32 << 20;
 
-const BUILT_IN: &str = include_str!("../../../Lilo/ContentBlocker/bundled-filters.txt");
+const BUILT_IN: &str = include_str!("filters/built-in.txt");
 /// The only lists trusted with the scriptlets that rewrite what pages get.
 const TRUSTED: &str = "https://ublockorigin.github.io/uAssetsCDN/filters/";
 const THIRD_PARTY: &str = "https://ublockorigin.github.io/uAssetsCDN/thirdparties/";

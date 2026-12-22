@@ -171,8 +171,8 @@ class SiteTests(unittest.TestCase):
                     self.assertIn(markdown.strip(), full)
 
     def test_app_version_and_faq_metadata_match_the_page(self):
-        config = (DIST.parents[1] / "Xcode/Configs/Base.xcconfig").read_text()
-        version = re.search(r"^MARKETING_VERSION = (\S+)$", config, re.M)[1]
+        config = (DIST.parents[1] / "crates/lilo-app/app.conf").read_text()
+        version = re.search(r"^VERSION=(\S+)$", config, re.M)[1]
         for page in [path for path in PAGES if "changelog" not in path]:
             source = (DIST / page).read_text()
             graph = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', source, re.S)[1])["@graph"]

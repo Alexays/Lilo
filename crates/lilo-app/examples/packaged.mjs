@@ -76,7 +76,7 @@ try {
   execFileSync("strip", ["-S", join(copy, "Contents/MacOS/Lilo")], { stdio: "ignore" });
   const plist = join(copy, "Contents/Info.plist");
   execFileSync("plutil", ["-replace", "CFBundleIdentifier", "-string", "com.example.lilo-packaged-check", plist]);
-  execFileSync("codesign", ["--force", "--sign", "-", "--options", "runtime", "--entitlements", "Lilo/Lilo.entitlements", copy], { stdio: "ignore" });
+  execFileSync("codesign", ["--force", "--sign", "-", "--options", "runtime", "--entitlements", "crates/lilo-app/resources/Lilo.entitlements", copy], { stdio: "ignore" });
   const probe = spawn(join(copy, "Contents/MacOS/Lilo"), { env: env("first"), stdio: "inherit" });
   assert.equal(await new Promise((ended) => probe.on("exit", ended)), 0);
   assert.equal(visits, 1);

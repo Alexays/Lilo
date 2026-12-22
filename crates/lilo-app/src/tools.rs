@@ -56,12 +56,8 @@ const webkit = { messageHandlers: { liloReaderPrefs: { postMessage(picked) {
     globalThis.liloReaderTell?.();
 } } } };
 const liloReaderPrefs = ",
-    concat!(
-        ";\n",
-        include_str!("../../../Lilo/Reader/Readability.js"),
-        "\n;\n"
-    ),
-    include_str!("../../../Lilo/Reader/ReaderView.js"),
+    concat!(";\n", include_str!("tools/readability.js"), "\n;\n"),
+    include_str!("tools/reader.js"),
     "
 return document.documentElement.classList.contains('lilo-reader-active') ? 'shown' : null;
 })()",

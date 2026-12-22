@@ -15,7 +15,7 @@ use stitch_sdk::json::Value;
 
 pub const ANSWER: Duration = Duration::from_secs(30);
 const GONE: &str = "The tab's page went away";
-const SCRIPT: &str = include_str!("../../../../Lilo/Agent/AgentPage.js");
+const SCRIPT: &str = include_str!("page.js");
 /// Requests, events and console lines kept, the oldest dropped first.
 const KEPT: usize = 1000;
 /// How long the DOM, then the network, hold still for a page to count as settled.
