@@ -18,6 +18,7 @@ pub mod share;
 pub mod sleep;
 pub mod split;
 pub mod system;
+pub mod talk;
 pub mod terminal;
 pub mod terminals;
 pub mod tools;

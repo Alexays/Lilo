@@ -101,6 +101,9 @@ fn main() -> Result<()> {
     if runs("agents") {
         support::agents::exercise(&b, &app, &url, &root)?;
     }
+    if runs("talk") {
+        support::talk::exercise(&b, &app, &root)?;
+    }
     if runs("share") {
         support::share::exercise(&b, &app)?;
     }
