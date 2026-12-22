@@ -18,6 +18,7 @@ mod imports;
 mod links;
 mod little;
 mod locks;
+mod meetings;
 mod menus;
 mod onboarding;
 mod overlays;
@@ -26,12 +27,16 @@ mod pages;
 mod processes;
 mod profiles;
 mod saved;
+mod screen_time;
+mod scripts;
 mod served;
+mod setups;
 mod share;
 mod shortcuts;
 mod sleep;
 mod spaces;
 mod spelling;
+mod spotlight;
 mod status;
 mod surfaces;
 mod system;
@@ -58,7 +63,11 @@ use page::web_url;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-use stitch_sdk::window::{ChildId, ItemState, MenuAction, MenuItem, Shell, Window, WindowApp};
+use std::time::SystemTime;
+use stitch_sdk::window::{
+    CalendarEvent, ChildId, ItemState, MenuAction, MenuItem, ScriptCall, ScriptValue, Shell,
+    Window, WindowApp,
+};
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
     ViewHandle,
@@ -195,6 +204,14 @@ impl Browser {
     pub fn choose(&self, command: &str) {
         self.app.choose(command);
     }
+    /// Shows the card of `events` as if the calendars had them.
+    pub fn meet(&self, events: &[CalendarEvent]) {
+        self.app.show_events(events, SystemTime::now());
+    }
+    /// Answers a script about the front window.
+    pub fn script(&self, call: &ScriptCall<'_>) -> std::result::Result<ScriptValue, String> {
+        self.front().script(call)
+    }
     /// Opens a link another app hands over.
     pub fn open_link(&self, url: &str) -> Result<()> {
         self.app.open_link(url)
@@ -278,6 +295,8 @@ impl Host {
             let talks = setting && key == Some("agentsEnabled");
             let hot_key = setting && key == Some("littleWindowHotKey");
             let icon = setting && matches!(key, Some("appIcon" | "seasonalAppIcon"));
+            let devices = setting && key == Some(setups::ENABLED);
+            let meetings = setting && key == Some(meetings::ENABLED);
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
@@ -313,6 +332,12 @@ impl Host {
             }
             if icon {
                 self.app.show_icon();
+            }
+            if devices {
+                self.app.follow_devices();
+            }
+            if meetings {
+                self.app.follow_meetings(true);
             }
             self.app.settle().unwrap_or_else(Self::alert);
         } else {
@@ -356,9 +381,13 @@ impl Host {
                     self.app.look_for_update(false)?;
                     for profile in self.app.profiles.opened() {
                         self.app.profiles.sync_addons(&profile, true);
+                        self.app.index_bookmarks(profile.core.profile_id());
                     }
                     self.app.show_icon();
+                    self.app.follow_devices();
+                    self.app.follow_meetings(false);
                 }
+                self.tell_meeting();
                 self.list_addons();
             }
             "pageShellChanged" => {
@@ -670,6 +699,10 @@ impl Host {
             | "openConversationChanges"
             | "openConversationFile"
             | "askAgent" => self.conversation_action(action, payload)?,
+            "getDeviceSetup" | "forgetDeviceSetup" => self.device_setup(action),
+            "joinMeeting" | "dismissMeeting" => {
+                self.answer_meeting(action, text("id").unwrap_or_default())?;
+            }
             "openPasswordsApp" => {
                 Shell::open_external("file:///System/Applications/Passwords.app")?;
             }

@@ -63,7 +63,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | disableExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | dismissDefaultBrowserInvite | done | crates/lilo-app/src/onboarding.rs |
 | dismissFind | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
-| dismissMeeting | missing | waits for `Calendar::authorize(done)`, `Calendar::events(from, to)` and `Calendar::on_change(run)`: the card comes from the calendar, not from a page |
+| dismissMeeting | done | crates/lilo-app/tests/support/services.rs |
 | dismissUpdate | done | crates/lilo-app/examples/update.rs |
 | dismissWhatsNew | untested | |
 | duplicateActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
@@ -79,7 +79,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | focusPeek | done | crates/lilo-app/tests/support/peek.rs |
 | focusProcessTab | done | crates/lilo-app/tests/support/system.rs |
 | forceLifecycleTrim | done | crates/lilo-app/tests/support/events.rs |
-| forgetDeviceSetup | missing | waits for the screens, cameras, microphones and outputs of the system in Stitch |
+| forgetDeviceSetup | done | crates/lilo-app/tests/support/services.rs |
 | getAgentActionLog | untested | |
 | getAgentActivity | untested | |
 | getAgentClients | untested | |
@@ -88,7 +88,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getBrowsingDataSizes | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getContentBlockerStatus | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getDefaultBrowserStatus | untested | |
-| getDeviceSetup | missing | waits for the screens, cameras, microphones and outputs of the system in Stitch |
+| getDeviceSetup | done | crates/lilo-app/tests/support/services.rs |
 | getExtensionDebuggers | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getExtensionDiagnostics | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getKeepAwakeState | done | crates/lilo-app/tests/support/terminal.rs |
@@ -115,7 +115,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | initialStateApplied | untested | |
 | installExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | installUpdate | done | crates/lilo-app/examples/update.rs |
-| joinMeeting | missing | waits for `Calendar::authorize(done)`, `Calendar::events(from, to)` and `Calendar::on_change(run)`: the card comes from the calendar, not from a page |
+| joinMeeting | done | crates/lilo-app/tests/support/services.rs |
 | littleClose | untested | |
 | littleCopyLink | untested | |
 | littleOpenInSpace | untested | |
@@ -333,7 +333,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | conversationUpdate | untested | |
 | crashRecoveryDetected | done | crates/lilo-app/src/onboarding.rs |
 | defaultBrowserStatusLoaded | done | crates/lilo-app/src/system.rs |
-| deviceSetupLoaded | missing | waits for the screens, cameras, microphones and outputs of the system in Stitch |
+| deviceSetupLoaded | done | crates/lilo-app/tests/support/services.rs |
 | downloadErased | untested | |
 | downloadMenuAction | done | crates/lilo-app/src/downloads.rs |
 | downloadsSnapshot | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
@@ -364,7 +364,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | keepAwakeChanged | done | crates/lilo-app/src/terminal/awake.rs |
 | littleState | done | crates/lilo-app/src/little.rs |
 | mediaActivity | done | crates/lilo-core/src/handler/media.rs |
-| meetingChanged | missing | waits for `Calendar::authorize(done)`, `Calendar::events(from, to)` and `Calendar::on_change(run)`: the card comes from the calendar, not from a page |
+| meetingChanged | done | crates/lilo-app/tests/support/services.rs |
 | omniboxSuggestions | done | crates/lilo-app/src/addons/omnibox.rs |
 | onboardingState | done | crates/lilo-app/src/onboarding.rs |
 | openAddSpaceEditor | done | crates/lilo-app/tests/support/events.rs |
@@ -772,6 +772,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast | missing | |
 | Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese | done | crates/lilo-app/src/words.rs |
 | Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | untested | release.yml has not run: it needs a tag, the Apple secrets and STITCH_TOKEN |
-| AppleScript dictionary, Shortcuts actions and a Focus filter, bookmarks in Spotlight, Screen Time | missing | designed in NOTES.md |
+| AppleScript dictionary | done | crates/lilo-app/tests/support/services.rs |
+| Bookmarks in Spotlight | untested | |
+| Screen Time | untested | |
+| Shortcuts actions and a Focus filter | missing | waits for a way in Stitch to answer the system's intents, designed in NOTES.md |
 | Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | missing | the tools, their consent and the Agents space are written; the cursor in pages waits for Stitch |
 | Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees | done | crates/lilo-core/src/conversations/tests.rs |

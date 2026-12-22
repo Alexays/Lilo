@@ -42,7 +42,7 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     b.command("findNext", &Value::Null)?;
     expect(2, 1);
     let ctx = stitch_sdk::Context::new()?;
-    let mut page = probe::attach(&ctx)?;
+    let mut page = probe::watch(&ctx)?;
     b.command(
         "findInPage",
         &json::parse(r#"{"query":"rose","caseSensitive":true}"#)?,
@@ -61,7 +61,6 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     })?;
     assert_eq!(results, [(Some(1), Some(1))]);
     b.command("dismissFind", &Value::Null)?;
-    lilo_core::chrome::detach(1);
     expect(0, 0);
     Ok(())
 }

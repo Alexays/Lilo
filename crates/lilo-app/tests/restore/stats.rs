@@ -4,7 +4,7 @@ use stitch_sdk::Context;
 
 pub fn check(browser: Browser, expected: i64) -> Result<()> {
     let context = Context::new()?;
-    let mut page = probe::attach(&context)?;
+    let mut page = probe::watch(&context)?;
     browser.command("getProfileStats", &Value::Null)?;
     let mut events = Vec::new();
     probe::drain(&mut page, |msg| {

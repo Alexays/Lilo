@@ -3,7 +3,7 @@ use crate::{
     restore::probe,
     support::{fixture, loaded},
 };
-use lilo_core::{chrome, handler::tabs::format_id, page};
+use lilo_core::{handler::tabs::format_id, page};
 use stitch_sdk::{
     Context,
     json::{self, Value},
@@ -27,7 +27,7 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let first = create("first")?;
     let second = create("second")?;
     let context = Context::new()?;
-    let mut probe = probe::attach(&context)?;
+    let mut probe = probe::watch(&context)?;
     let selection = format!(
         r#"{{"ids":["{}","invalid","{}","{}"]}}"#,
         format_id(second),
@@ -90,6 +90,5 @@ pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
         }
     })?;
     assert!(empty);
-    chrome::detach(1);
     Ok(())
 }

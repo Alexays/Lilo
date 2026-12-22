@@ -1,7 +1,6 @@
 use super::{Browser, Path, Result};
 use crate::{payload, restore::probe};
 use lilo_core::{
-    chrome,
     handler::tabs::{format_id, parse_id},
     page,
 };
@@ -30,7 +29,7 @@ pub fn prepare(dir: &Path, path: &Path) -> Result<()> {
 
 pub fn check(b: &Browser) -> Result<()> {
     let ctx = Context::new()?;
-    let mut observer = probe::attach(&ctx)?;
+    let mut observer = probe::watch(&ctx)?;
     let tab = b.active().unwrap();
     let view = b.view().unwrap();
     let dir = std::path::PathBuf::from(std::env::var_os("LILO_TEST_CHECKPOINT").unwrap());
@@ -93,6 +92,5 @@ pub fn check(b: &Browser) -> Result<()> {
     lilo_store::drain();
     assert!(!stack.exists());
     assert!(Tabs::open(&dir, 0)?.node(tab).is_none());
-    chrome::detach(1);
     Ok(())
 }

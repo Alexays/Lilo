@@ -1,6 +1,6 @@
 use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
-    WindowApp, addons, chrome, filters, parse_id, served,
+    WindowApp, addons, chrome, filters, parse_id, served, spotlight,
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
 use std::sync::Arc;
@@ -71,7 +71,12 @@ impl Profiles {
 
     fn open_one(&self, id: Id) -> Result<Profile> {
         let home = &self.home;
-        let core = Arc::new(Core::open_profile(home, id, tell_saved)?);
+        let core = Arc::new(Core::open_profile(home, id, move |change| {
+            tell_saved(change);
+            if change.starts_with(br#"{"bookmarks":"#) {
+                spotlight::look(id);
+            }
+        })?);
         let session = core.dir().join("Stitch");
         // Stitch replaces this file whole and synced, even when all is cleared: until it is there, nothing was kept.
         let unused = matches!(session.join("cookies").try_exists(), Ok(false));
@@ -109,6 +114,7 @@ impl Profiles {
         let profile = Rc::new(self.open_one(id)?);
         if resume {
             self.sync_addons(&profile, true);
+            spotlight::look(id);
         }
         self.open.borrow_mut().push(Rc::clone(&profile));
         Ok(profile)

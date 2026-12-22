@@ -37,6 +37,12 @@ impl Panes {
         self.waiting.get().is_some_and(|(tab, _)| tab == id)
     }
 
+    /// The surfaces with a page, and its tab.
+    pub(crate) fn shown(&self) -> impl Iterator<Item = (&'static str, Id)> {
+        let slots = self.slots.iter().zip(self.members.get());
+        slots.filter_map(|(slot, tab)| slot.view().and(tab).map(|tab| (slot.name, tab)))
+    }
+
     /// The panes the window selects, and which of them has the focus.
     fn layout(host: &Host) -> (Members, usize) {
         let mut next = [None; MAX_PANES];
@@ -117,6 +123,7 @@ impl Panes {
             host.app.rest_soon()?;
         }
         chrome::display(host.id, next.into_iter().flatten());
+        host.tell_screen_time();
         host.app.terminals_shown();
         host.app.run_shared()?;
         if visible && let Some(id) = next[selected] {

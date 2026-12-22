@@ -129,7 +129,7 @@ pub fn check_events(b: &Browser, app: &WindowApp) -> Result<()> {
     let context = Context::new()?;
     let mut observer = probe::watch(&context)?;
     let mut hears = |name: &str, holds: &dyn Fn(&Value<'_>) -> bool| {
-        probe::wait(app, &mut observer.page, name, holds);
+        probe::wait(app, &mut observer, name, holds);
     };
     let tab = format_id(b.active().unwrap());
     let run = |action: &str, payload: &str| b.command(action, &json::parse(payload)?);

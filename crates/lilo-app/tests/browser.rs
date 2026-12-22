@@ -59,6 +59,7 @@ fn main() -> Result<()> {
     support::tools::exercise(&b, &app)?;
     support::onboarding::exercise(&b, &app, &root)?;
     support::system::exercise(&b, &app, &url)?;
+    support::services::exercise(&b, &app)?;
     support::addons::exercise(&b, &app, &dir)?;
     support::peek::exercise(&b, &app, &url)?;
     support::peek::links(&b, &app)?;
