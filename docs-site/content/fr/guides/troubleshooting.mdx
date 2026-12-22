@@ -11,13 +11,13 @@ Trouvez votre symptôme ci-dessous et suivez sa solution. Si aucune ne vous aide
 
 ## Un site ne fonctionne pas comme dans un autre navigateur [#a-site-does-not-work-as-in-another-browser]
 
-Lilo fonctionne avec WebKit, le moteur de Safari, et les sites le voient comme Safari. Un site qui ne fonctionne pas dans Lilo ne fonctionne souvent pas non plus dans Safari. Essayez ces solutions dans l'ordre :
+Lilo fonctionne avec [son propre moteur](/about/why-webkit), un site peut donc se comporter différemment que dans Chrome ou Safari. Essayez ces solutions dans l'ordre :
 
 1. **Rechargez sans le bloqueur de contenu.** Placez le pointeur sur la barre d'adresse et cliquez sur le bouclier à côté de l'adresse (son info-bulle indique **Désactiver le blocage sur ce site**, ou le nombre de traqueurs qu'il a bloqués sur la page), puis rechargez la page (<kbd>⌘R</kbd>). Le site figure alors dans **Réglages > Confidentialité > Sites sans blocage**. Pour réactiver le blocage, cliquez de nouveau sur le bouclier (**Réactiver le blocage sur ce site**).
 2. **Rechargez sans le cache** : <kbd>⇧⌘R</kbd>.
 3. **Vérifiez les autorisations du site.** **Réglages > Confidentialité > Réglages par site** affiche les autorisations, le zoom et les données stockées de chaque site.
 4. **Connexions et widgets intégrés.** Si un site intégré que vous utilisez cesse de fonctionner (une connexion dans un cadre, un widget de commentaires), désactivez **Empêcher le suivi entre sites** dans **Réglages > Confidentialité**, puis réactivez-le lorsque vous avez terminé.
-5. **Vérifiez les limites connues.** Certaines fonctionnalités ne peuvent fonctionner dans aucun navigateur WebKit autre que Safari : Web Push, Apple Pay sur le web et l'extension Mots de passe iCloud, entre autres. [Compatibilité web](/reference/web-compatibility) les répertorie toutes avec leur cause.
+5. **Vérifiez les limites connues.** Certaines fonctionnalités sont absentes : les clés d'identification, Web Push et Apple Pay sur le web, entre autres. [Compatibilité web](/reference/web-compatibility) les répertorie toutes.
 
 Pour en savoir plus sur ces commandes, consultez [Contrôles de confidentialité](/guides/privacy-controls).
 
@@ -25,7 +25,7 @@ Pour en savoir plus sur ces commandes, consultez [Contrôles de confidentialité
 
 Lorsqu'une page se fige, Lilo affiche « example.com ne répond plus » par-dessus. Vos autres onglets continuent de fonctionner. Choisissez **Attendre**, **Recharger** ou **Fermer l'onglet**.
 
-Si le même site se fige de nouveau, la carte propose **Recharger sans le bloqueur** : sur certains sites, le bloqueur de contenu provoque le blocage. **Signaler le problème** ouvre un rapport de bug sur la page figée, prérempli avec un titre nommant l'hôte de la page, l'origine de la page (son schéma et son hôte, sans chemin), les noms de vos extensions activées et les versions de Lilo, de WebKit et de macOS. L'adresse du formulaire les contient, donc `github.com` les reçoit à l'ouverture de l'onglet ; vous relisez le formulaire avant de l'envoyer.
+Si le même site se fige de nouveau, la carte propose **Recharger sans le bloqueur** : sur certains sites, le bloqueur de contenu provoque le blocage. **Signaler le problème** ouvre un rapport de bug sur la page figée, prérempli avec un titre nommant l'hôte de la page, l'origine de la page (son schéma et son hôte, sans chemin), les noms de vos extensions activées et les versions de Lilo et de macOS. L'adresse du formulaire les contient, donc `github.com` les reçoit à l'ouverture de l'onglet ; vous relisez le formulaire avant de l'envoyer.
 
 ## Une page ne peut pas être chargée [#a-page-cannot-be-loaded]
 
@@ -35,7 +35,7 @@ La page d'erreur nomme le problème, par exemple **Serveur introuvable**, **Dél
 
 ## Une extension ne fonctionne pas [#an-extension-does-not-work]
 
-1. Consultez [Compatibilité des extensions](/reference/extension-compatibility) : cette page répertorie ce qui diffère de Chrome et les extensions testées, avec leurs résultats. Les extensions Manifest V2 ne s'exécutent pas.
+1. Consultez [Compatibilité des extensions](/reference/extension-compatibility) : cette page répertorie ce qui diffère de Chrome. Les extensions Manifest V2 ne s'exécutent pas.
 2. Ouvrez l'extension dans **Réglages > Extensions** et vérifiez qu'elle est **Activée** et que **Accès aux sites** inclut le site. Dans un espace privé, elle a besoin de **Autoriser dans les espaces privés**.
 3. Si ses détails indiquent « Impossible de charger cette extension. », cliquez sur **Réessayer**. S'ils indiquent « Arrière-plan arrêté : certaines fonctionnalités peuvent ne pas fonctionner. », désactivez-la puis réactivez-la avec **Activée**, ou quittez Lilo et rouvrez-le.
 4. Ouvrez **Aide > Diagnostics** et choisissez **Journal**, puis **Extensions**, pour voir les erreurs de l'extension. **Copier** les copie pour un signalement.
@@ -59,7 +59,7 @@ Les mots de passe ne sont jamais importés, depuis aucun navigateur ; [Sources
 
 ## Lilo ne se met pas à jour [#lilo-does-not-update]
 
-Lorsque **Installer les mises à jour automatiquement** est activé (**Réglages > Général**), ce qui est le cas par défaut, Lilo recherche des mises à jour toutes les heures et les télécharge en arrière-plan. Lorsque ce réglage est désactivé, Lilo ne recherche ni ne télécharge rien de lui-même : seuls **Rechercher des mises à jour…** et **Rechercher** recherchent une nouvelle version. Lorsqu'une mise à jour est prête, la barre latérale affiche **Prête à installer** : cliquez sur **Relancer** pour l'installer maintenant, ou sur **Plus tard**.
+Lorsque **Installer les mises à jour automatiquement** est activé (**Réglages > Général**), ce qui est le cas par défaut, Lilo recherche des mises à jour au lancement, puis une fois par heure au maximum, et les télécharge en arrière-plan. Lorsque ce réglage est désactivé, Lilo ne recherche ni ne télécharge rien de lui-même : seuls **Rechercher des mises à jour…** et **Rechercher** recherchent une nouvelle version. Lorsqu'une mise à jour est prête, la barre latérale affiche **Prête à installer** : cliquez sur **Relancer** pour l'installer maintenant, ou sur **Plus tard**.
 
 - Pour vérifier maintenant, choisissez **Lilo > Rechercher des mises à jour…**, ou cliquez sur **Rechercher** dans **Réglages > Général**, à côté de votre version de Lilo.
 - Si Lilo s'exécute depuis l'image disque, il ne peut pas se mettre à jour. Lilo propose de se déplacer dans Applications (« Déplacer Lilo dans Applications ? ») : choisissez **Déplacer dans Applications**. Si le déplacement échoue, faites glisser Lilo dans le dossier Applications dans le Finder, puis ouvrez-le depuis cet emplacement.
@@ -79,7 +79,7 @@ La configuration complète se trouve dans [Agents IA](/guides/ai-agents).
 
 - **Aide > Diagnostics** affiche **Démarrage**, la durée du lancement avec l'étape la plus lente mise en évidence, et **Mémoire**, le nombre de pages chargées et en veille. Le bouton **Lancer** applique immédiatement la politique de mise en veille automatique.
 - **Gestionnaire de processus**, dans **Réglages > Avancé** sous **Outils de développement**, affiche la mémoire et le processeur utilisés par chaque onglet et chaque processus.
-- **Aide > Enregistrer une session de performance** enregistre ce que fait Lilo, pendant 10 minutes au maximum, jusqu'à ce que vous le choisissiez de nouveau. L'enregistrement est sauvegardé dans votre dossier Téléchargements, prêt à être joint à un signalement. Rien n'est enregistré en dehors d'une session.
+- **Aide > Enregistrer une session de performance** enregistre l'utilisation du processeur et de la mémoire par Lilo et ses processus, pendant 10 minutes au maximum, jusqu'à ce que vous le choisissiez de nouveau. L'enregistrement est sauvegardé dans votre dossier Téléchargements, prêt à être joint à un signalement. Rien n'est enregistré en dehors d'une session.
 
 ## Signaler un bug [#report-a-bug]
 
@@ -88,10 +88,10 @@ La configuration complète se trouve dans [Agents IA](/guides/ai-agents).
     Parcourez [GitHub Issues](https://github.com/Alexays/Lilo/issues) à la recherche du même problème. Pour une question plutôt qu'un bug, posez-la dans [GitHub Discussions](https://github.com/Alexays/Lilo/discussions).
   </Step>
   <Step title="Copiez les diagnostics">
-    Ouvrez **Aide > Diagnostics** et choisissez **Copier le rapport**. Cette commande copie les mesures de démarrage et les compteurs du cycle de vie des onglets. Pour une extension, copiez aussi son journal depuis **Journal**.
+    Ouvrez **Aide > Diagnostics** et choisissez **Copier le rapport**. Cette commande copie les mesures du lancement et les erreurs de l'interface. Pour une extension, copiez aussi son journal depuis **Journal**.
   </Step>
   <Step title="Ouvrez le formulaire">
-    Choisissez **Aide > Signaler un problème…**. Lilo ouvre le formulaire de rapport de bug avec vos versions de Lilo, de WebKit et de macOS préremplies.
+    Choisissez **Aide > Signaler un problème…**. Lilo ouvre le formulaire de rapport de bug avec vos versions de Lilo et de macOS préremplies.
   </Step>
   <Step title="Décrivez-le">
     Indiquez les étapes qui reproduisent le problème, collez le rapport et envoyez-le. Remplacez les adresses et les noms réels par des adresses et des noms inventés, comme `example.com`.

@@ -1,6 +1,8 @@
 ---
 title: Onglets terminal
-description: "Ouvrez un onglet terminal à côté de vos pages, examinez les modifications d'un dépôt, réglez thème et police, et gardez le Mac éveillé pendant les commandes."
+description: >-
+  Ouvrez un onglet terminal à côté de vos pages, examinez les modifications d'un
+  dépôt, réglez thème et police, et gardez le Mac éveillé pendant les commandes.
 sidebar:
   order: 10
 ---
@@ -67,26 +69,10 @@ Ouvrez **Réglages** (<kbd>⌘,</kbd>) et choisissez **Terminal**, sous **Outils
 | **Historique par terminal** | La quantité d'historique de défilement que conserve chaque terminal : 2, 10, 50 ou 200 Mo. 10 Mo représentent environ 100 000 lignes. | 10 Mo |
 | **Prévenir quand une longue commande se termine** | Après 10 secondes, lorsque vous êtes ailleurs. | Activé |
 | **Touche Option** | **Tape des caractères**, ou fait de la touche Option gauche, droite ou des deux la touche Meta, de sorte qu'Option-B et Option-F se déplacent mot par mot dans le shell. | Tape des caractères |
-| **Garder le Mac éveillé pendant les commandes** | **Non**, **Oui** ou **Même capot fermé**. Voir ci-dessous. | Oui |
+| **Garder le Mac éveillé pendant les commandes** | **Non** ou **Oui**. Voir ci-dessous. | Oui |
 
 ## Maintenir votre Mac en éveil pendant l'exécution des commandes [#keep-your-mac-awake-while-commands-run]
 
 Lorsque **Garder le Mac éveillé pendant les commandes** est réglé sur **Oui**, votre Mac ne se met pas en veille tant qu'une commande travaille dans un terminal, ni tant qu'un agent travaille par l'intermédiaire de Lilo. Une commande qui vous attend, ou silencieuse depuis 5 minutes, ne compte pas. **Arrêter après** fixe la durée maximale : 2, 4, 8, 12 ou 24 heures, 8 par défaut.
 
 Tant que Lilo maintient le Mac en éveil, un élément de la barre des menus l'indique (« Reste éveillé »). Son menu répertorie ce qui retient le Mac, et **Laisser dormir** rend la veille possible jusqu'au démarrage de la commande suivante.
-
-**Même capot fermé** maintient également le Mac en éveil avec le capot fermé. Il nécessite un assistant système, que macOS vous demande d'autoriser une seule fois :
-
-<Steps>
-  <Step title="Choisissez Même capot fermé">
-    Sous **Capot fermé**, la ligne **Assistant système** affiche son état.
-  </Step>
-  <Step title="Autorisez l'assistant">
-    Si elle indique **À autoriser**, cliquez sur **Ouvrir Réglages Système** et autorisez Lilo dans **Général > Ouverture**.
-  </Step>
-</Steps>
-
-Avec le capot fermé, Lilo règle la luminosité de l'écran sur zéro et coupe le son, puis rétablit les deux lorsque vous l'ouvrez. Deux autres réglages s'appliquent :
-
-- **Arrêter sous ce niveau de batterie** : 10, 15, 20, 30 ou 40 %, 20 % par défaut.
-- **Mettre en pause les autres apps** : les apps du Dock dont un agent n'a pas besoin, autres que celles d'Apple, sont mises en pause tant que le capot est fermé, et reprennent là où elles en étaient lorsqu'il s'ouvre. Ce réglage est activé par défaut ; ajoutez les apps qui doivent continuer à fonctionner sous **Laisser tourner**.

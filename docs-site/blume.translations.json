@@ -1,19 +1,19 @@
 {
   "files": {
     "content/about/agent-safety.mdx": {
-      "fr": "29dbacd6971cc39f"
+      "fr": "69137a2238bc3647"
     },
     "content/about/energy.mdx": {
-      "fr": "f4f7ee10088f0de0"
+      "fr": "4aefa83091b5bede"
     },
     "content/about/meta.ts": {
       "fr": "ee4ea94a90dc40d6"
     },
     "content/about/privacy.mdx": {
-      "fr": "fc6637db02dd346b"
+      "fr": "77e1f2377a03bdaa"
     },
     "content/about/why-webkit.mdx": {
-      "fr": "71af53030b95238f"
+      "fr": "4be9405d7bd44b90"
     },
     "content/guides/ai-agents.mdx": {
       "fr": "77f70ed468471f6b"
@@ -25,13 +25,13 @@
       "fr": "9687b8db3a79858f"
     },
     "content/guides/customize.mdx": {
-      "fr": "cb2164b6e74103fc"
+      "fr": "a871ccbd222d58ea"
     },
     "content/guides/downloads-history-bookmarks.mdx": {
       "fr": "82f97a56b0b872bd"
     },
     "content/guides/extensions.mdx": {
-      "fr": "2fdbbb6949409a93"
+      "fr": "571340537f8970e0"
     },
     "content/guides/meta.ts": {
       "fr": "688e6f164d73f4c7"
@@ -40,7 +40,7 @@
       "fr": "0333a739ffda0390"
     },
     "content/guides/privacy-controls.mdx": {
-      "fr": "c4456e893684ce17"
+      "fr": "0257d20ef82ece89"
     },
     "content/guides/reading-and-media.mdx": {
       "fr": "b5c668078daafb96"
@@ -52,31 +52,31 @@
       "fr": "a10efb36571014f8"
     },
     "content/guides/tabs-and-folders.mdx": {
-      "fr": "cbf282ccef671bdf"
+      "fr": "2a7701f504099bec"
     },
     "content/guides/terminal.mdx": {
-      "fr": "1b3f896aaa693398"
+      "fr": "b4c3b6e92fecabbb"
     },
     "content/guides/troubleshooting.mdx": {
-      "fr": "f9e7fe010161d6eb"
+      "fr": "1a200b6e8baf024e"
     },
     "content/index.mdx": {
-      "fr": "e07f775c43b293b8"
+      "fr": "2c6c4d12f02605bd"
     },
     "content/reference/_generated/extension-compatibility.md": {
-      "fr": "c60bf8f251f82308"
+      "fr": "fbc7f632594b6015"
     },
     "content/reference/_generated/mcp-tools.md": {
-      "fr": "d99d3e40ca0ad98e"
+      "fr": "7c2c152e0c430aa3"
     },
     "content/reference/_generated/web-compatibility.md": {
-      "fr": "32c323b6de558fe6"
+      "fr": "3953395ffced1ff5"
     },
     "content/reference/connect-snippets.mdx": {
       "fr": "ef556088852afd90"
     },
     "content/reference/extension-compatibility.mdx": {
-      "fr": "9de1777bd8c95ed8"
+      "fr": "0525739bdc0995d6"
     },
     "content/reference/import-sources.mdx": {
       "fr": "d0c3ad7b33f09b87"
@@ -85,7 +85,7 @@
       "fr": "58a8ac5973815c04"
     },
     "content/reference/mcp-tools.mdx": {
-      "fr": "862648aa7526ac70"
+      "fr": "3cdb852d449d0dc4"
     },
     "content/reference/meta.ts": {
       "fr": "d2e909390ad3975f"
@@ -94,7 +94,7 @@
       "fr": "c3c3e898f9b9861b"
     },
     "content/reference/web-compatibility.mdx": {
-      "fr": "2dff91aeef55cfdc"
+      "fr": "92bd0238d65f49a9"
     },
     "content/start/first-five-minutes.mdx": {
       "fr": "e13442aeb5d2e4cc"
@@ -103,7 +103,7 @@
       "fr": "0f4edd5084fafa5b"
     },
     "content/start/install.mdx": {
-      "fr": "804086b13d314096"
+      "fr": "6aa5b387914e5bc8"
     },
     "content/start/meta.ts": {
       "fr": "41a017b4f6b000f5"

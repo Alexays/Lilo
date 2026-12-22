@@ -1,6 +1,8 @@
 ---
 title: Installer Lilo
-description: "Téléchargez Lilo ou installez-le avec Homebrew, vérifiez la version de macOS requise et voyez comment les mises à jour arrivent toutes seules."
+description: >-
+  Téléchargez Lilo ou installez-le avec Homebrew, vérifiez la version de macOS
+  requise et voyez comment les mises à jour arrivent toutes seules.
 sidebar:
   order: 1
 ---
@@ -8,7 +10,7 @@ sidebar:
 
 ## Vérifier votre Mac [#check-your-mac]
 
-Lilo {{version}} nécessite **macOS {{macos}} ou une version ultérieure**. Il s'exécute nativement sur les Mac avec puce Apple et sur les Mac Intel. Il n'y a rien d'autre à installer : Lilo utilise le moteur WebKit fourni avec macOS.
+Lilo {{version}} nécessite **macOS {{macos}} ou une version ultérieure**. Il s'exécute nativement sur les Mac avec puce Apple et sur les Mac Intel. Il n'y a rien d'autre à installer.
 
 ## Installer [#install]
 
@@ -46,7 +48,7 @@ Choisissez l'une des deux méthodes. Les deux vous donnent la même app signée 
   </Tab>
 </Tabs>
 
-:::tip[Vous avez ouvert Lilo directement depuis l'image disque ?]
+:::tip[Vous avez ouvert Lilo directement depuis l'image disque ?]
 Lilo demande **Déplacer Lilo dans Applications ?** Choisissez **Déplacer dans Applications**. Lilo ne peut se mettre à jour, et les apps d'agents IA ne peuvent le trouver, que lorsqu'il s'exécute depuis le dossier Applications. Si le déplacement échoue, quittez Lilo, faites-le glisser dans Applications dans le Finder, puis ouvrez-le depuis cet emplacement.
 :::
 
@@ -78,11 +80,11 @@ Appuyez sur <kbd>Esc</kbd> sur l'écran d'accueil, ou fermez la configuration av
 
 Vous n'avez rien à faire pour rester à jour.
 
-- Lilo recherche une nouvelle version toutes les heures et la télécharge en arrière-plan.
+- Lilo recherche une nouvelle version au lancement, puis une fois par heure au maximum, et la télécharge en arrière-plan.
 - Lorsqu'une mise à jour est prête, une carte dans la barre latérale indique **Prête à installer**. Cliquez sur **Relancer** pour l'installer maintenant, ou continuez à travailler : elle s'installera au prochain redémarrage de Lilo.
 - Chaque mise à jour est signée, et Lilo vérifie la signature avant d'installer quoi que ce soit.
 
-Pour vérifier immédiatement, choisissez **Lilo** > **Rechercher des mises à jour…** dans la barre des menus, ou ouvrez **Réglages** (<kbd>⌘,</kbd>) > **Général** et cliquez sur **Rechercher**. Désactiver **Installer les mises à jour automatiquement** au même endroit arrête à la fois la vérification horaire et le téléchargement : Lilo ne recherche alors une nouvelle version que lorsque vous choisissez **Rechercher des mises à jour…** ou cliquez sur **Rechercher**.
+Pour vérifier immédiatement, choisissez **Lilo** > **Rechercher des mises à jour…** dans la barre des menus, ou ouvrez **Réglages** (<kbd>⌘,</kbd>) > **Général** et cliquez sur **Rechercher**. Désactiver **Installer les mises à jour automatiquement** au même endroit arrête à la fois les vérifications et le téléchargement : Lilo ne recherche alors une nouvelle version que lorsque vous choisissez **Rechercher des mises à jour…** ou cliquez sur **Rechercher**.
 
 ## Où Lilo conserve vos données [#where-lilo-keeps-your-data]
 
@@ -90,9 +92,8 @@ Tout reste sur votre Mac :
 
 | Quoi | Où |
 |---|---|
-| Espaces, onglets, historique, favoris et extensions | `~/Library/Application Support/Lilo` |
-| Préférences | `~/Library/Preferences/fr.arouillard.lilo.plist` |
-| Données de sites web (cookies, stockage des sites, caches) | `~/Library/WebKit/fr.arouillard.lilo` |
+| Espaces, onglets, historique, favoris, réglages, extensions et données de sites web (cookies, stockage des sites, caches) | `~/Library/Application Support/Lilo` |
+| Les clés qui protègent les cookies et les dossiers verrouillés | votre trousseau macOS |
 
 [Confidentialité](/about/privacy) répertorie toutes les requêtes que Lilo effectue de lui-même.
 
