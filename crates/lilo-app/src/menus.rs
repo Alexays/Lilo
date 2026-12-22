@@ -585,6 +585,9 @@ fn push(
         enabled: true,
         checked: false,
         hidden: true,
+        icon: None,
+        tooltip: None,
+        alternate: false,
     }));
 }
 
@@ -625,6 +628,7 @@ pub(super) fn items(
             Menu(title, role, entries) => out.push(MenuItem::Submenu {
                 title: say(title),
                 role: *role,
+                icon: None,
                 items: items(entries, keys, unlisted),
             }),
             Developer(entries) => {
@@ -654,6 +658,9 @@ pub(super) fn items(
                                 enabled: true,
                                 checked: false,
                                 hidden: true,
+                                icon: None,
+                                tooltip: None,
+                                alternate: false,
                             });
                         }
                     }
@@ -661,6 +668,7 @@ pub(super) fn items(
                 out.push(MenuItem::Filled {
                     title: say(title),
                     id: (*id).to_owned(),
+                    icon: None,
                 });
             }
         }

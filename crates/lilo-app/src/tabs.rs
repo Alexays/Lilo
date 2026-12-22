@@ -114,6 +114,9 @@ fn placeholder(title: &str) -> MenuItem {
         enabled: false,
         checked: false,
         hidden: false,
+        icon: None,
+        tooltip: None,
+        alternate: false,
     }
 }
 
