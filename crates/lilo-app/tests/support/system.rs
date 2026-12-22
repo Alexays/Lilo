@@ -165,13 +165,9 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     };
     b.command("getProcessSnapshot", &Value::Null)?;
     b.command("requestTabPreview", &tab(adopted)?)?;
-    for command in ["getAppIcons", "getRunningApps", "startWindowDrag"] {
+    for command in ["getAppIcons", "startWindowDrag"] {
         b.command(command, &Value::Null)?;
     }
-    b.command(
-        "getAppNames",
-        &json::parse(r#"{"ids":["com.example.none"]}"#)?,
-    )?;
     b.command("getPageMetrics", &Value::Null)?;
     b.command("requestBrowserStateSync", &Value::Null)?;
     b.command("focusProcessTab", &tab(adopted)?)?;

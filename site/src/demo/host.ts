@@ -1349,7 +1349,6 @@ export const createDemoHost = (
           ])
         ),
       }),
-    getRunningApps: () => emit("runningApps", { apps: [] }),
     getUpdaterStatus: () =>
       emit("updaterStatus", {
         automatic: settings.automaticUpdates !== "false",

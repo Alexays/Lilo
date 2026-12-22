@@ -79,29 +79,6 @@ fn settings(b: &Browser, heard: &Heard<'_>, around: &Around) -> Result<()> {
             .iter()
             .all(|icon| text(icon, "dataURL").contains(text(icon, "id")))
     });
-    run(
-        b,
-        "getAppNames",
-        r#"{"ids":["com.apple.finder","com.example.none"]}"#,
-    )?;
-    heard.hears("appNames", |event| {
-        let names = event.get("names").unwrap();
-        let finder = text(names, "com.apple.finder");
-        assert!(
-            !finder.is_empty() && finder != "com.apple.finder",
-            "{finder}"
-        );
-        text(names, "com.example.none") == "com.example.none"
-    });
-    run(b, "getRunningApps", "{}")?;
-    heard.hears("runningApps", |event| {
-        let apps = event.get("apps").and_then(Value::as_array).unwrap();
-        let known = |app: &Value<'_>| {
-            !text(app, "name").is_empty() && !text(app, "bundleId").starts_with("com.apple.")
-        };
-        apps.iter().all(known)
-    });
-
     let status = |is: bool, invites: bool| {
         heard.hears("defaultBrowserStatusLoaded", |event| {
             on(event, "isDefault") == is && on(event, "shouldInvite") == invites

@@ -12,13 +12,18 @@ Manifest V3 only. Stitch runs the extension itself (content scripts, worker, pag
 
 ### API differences
 
-- **Missing namespaces:** Lilo does not answer yet, so these calls fail with "is not available": `browsingData`, `downloads`, `identity`, `idle`, `notifications`, `power`, `readingList`, `search`, `sessions`, `system.*`, `tabGroups`, `topSites` and `tts`.
+- **Missing namespaces:** `readingList` fails with "is not available".
 - **bookmarks and history** work from regular Spaces only: from a private Space they fail.
-- **Native messaging:** `runtime.connectNative` and `sendNativeMessage` reach no host, so an extension that needs its desktop app (a password manager's unlock, for example) works without it or not at all. See [iCloud Passwords extension](#icloud-passwords-extension).
-- **Spaces as windows:** each Space is a window to extensions, and a switch between Spaces a window focus change. `windows.create` opens a tab in the Space on screen and returns that Space, `windows.remove` fails, and `windows.update` only brings a window forward. A Space no window shows reports the `minimized` state.
+- **Native messaging:** an extension reaches a desktop app registered for Chrome or another browser of its family. Apps that only accept Chrome itself refuse Lilo. See [iCloud Passwords extension](#icloud-passwords-extension).
+- **downloads:** `filenameRegex` and `urlRegex` are ignored in `search`. No download is ever marked dangerous.
+- **identity:** Lilo has no Google account of its own: `getAuthToken` shows Google's sign-in page, and asks again after Lilo restarts.
+- **notifications:** the items of a list and a progress bar are not shown, and the permission level always reads as granted.
+- **tabGroups:** a group is a folder of the sidebar. It stays in one Space, and `move` changes nothing.
+- **Zoom** is kept per site: `setZoomSettings` accepts no other scope.
+- **system.storage:** `ejectDevice` is refused.
+- **Spaces as windows:** each Space is a window to extensions, and a switch between Spaces a window focus change. `windows.create` opens a tab in the Space on screen and returns that Space, `windows.remove` closes the window that shows it, and `windows.update` only brings a window forward. A Space no window shows reports the `minimized` state.
 - **Tabs:** `tabs.remove` fails for a tab whose Space is not on screen. `tabs.move` keeps a tab in its section (favorites, pinned or open), and `tabs.highlight` activates the first tab it names. `tabs.duplicate` opens the tab's address again, without its history. `tabs.onMoved` fires for each tab whose index changed.
 - **Action:** an icon given as pixels (`imageData`) is not drawn; one given as a path is.
-- **Context menus:** items an extension adds show in Lilo's Extensions menu, not in the page's own menu.
 - **Commands:** keys work while Lilo is the active app. Lilo's own shortcuts win over an extension's.
 - **omnibox, side panel, permissions prompts and `debugger`** work through Lilo's own interface: suggestions show in the command bar, a panel docks beside the page, and a bar names the extensions that debug a tab and stops them.
 - **devtools:** the panels of `devtools_page` extensions show in a bar above DevTools. Their sidebar panes, status bar buttons and recorder views do not, and `onShown` gives no window.
@@ -40,7 +45,7 @@ The engine's own list goes further, down to single members: `docs/EXTENSIONS.md`
 
 ### Password managers
 
-Lilo ships **no built-in password manager** by design: credential storage and autofill are left to extensions. A manager that unlocks through its desktop app cannot reach it (see native messaging above): sign in inside the extension instead.
+Lilo ships **no built-in password manager** by design: credential storage and autofill are left to extensions. A manager that unlocks through its desktop app does so only if that app accepts Lilo (see native messaging above): otherwise sign in inside the extension.
 
 ## Web APIs
 
@@ -101,7 +106,7 @@ Stitch implements about two thirds of the interfaces Chrome 156 gives a window. 
 ### iCloud Passwords extension
 
 - **Symptom:** the "iCloud Passwords" extension cannot connect to its helper in Lilo.
-- **Root cause:** the helper is a native messaging host, which Lilo does not start. Apple's also accepts only the browsers of a fixed list, or an app holding the `com.apple.developer.web-browser.public-key-credential` entitlement.
+- **Root cause:** the helper is a native messaging host of Apple's, which accepts only the browsers of a fixed list, or an app holding the `com.apple.developer.web-browser.public-key-credential` entitlement.
 - **Lilo's handling:** none.
 
 ### No list of dangerous sites

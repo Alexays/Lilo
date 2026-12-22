@@ -890,7 +890,6 @@ export interface BridgeCommandPayloadMap {
 	/** `alwaysAllowSite`: the site whose consequential actions the user always allows from now on. */
 	agentControlResponse: { requestId: string; granted: boolean; alwaysAllowSite?: string };
 	openLoginItemsSettings: EmptyPayload;
-	getRunningApps: EmptyPayload;
 	showNextWaitingTerminal: EmptyPayload;
 	showChanges: { tabId?: string };
 	importTerminalTheme: EmptyPayload;
@@ -951,7 +950,6 @@ export interface BridgeCommandPayloadMap {
 	openAgentActionLog: EmptyPayload;
 	revokeAgentClient: { name: string };
 	setAgentClientPermission: { key: string } & BridgeAgentPermission;
-	getAppNames: { ids: string[] };
 	getUpdaterStatus: EmptyPayload;
 	checkForUpdates: EmptyPayload;
 	installUpdate: EmptyPayload;
@@ -1288,7 +1286,6 @@ export interface BridgeEventPayloadMap {
 	agentClientsLoaded: BridgeAgentClientsSnapshot;
 	agentClientPreview: BridgeAgentClientPreview;
 	agentActionLog: BridgeAgentActionLog;
-	appNames: { names: Record<string, string> };
 	updaterStatus: BridgeUpdaterStatus;
 	/** The downloaded update waiting for a relaunch; null once dismissed. */
 	updateReady: { version: string | null };
@@ -1308,7 +1305,6 @@ export interface BridgeEventPayloadMap {
 		profileName: string;
 		action: BridgeAgentAction | null;
 	};
-	runningApps: { apps: BridgeRunningApp[] };
 	zoomLevelsLoaded: { levels: BridgeZoomLevelSnapshot[] };
 	deviceSetupLoaded: BridgeDeviceSetupSnapshot;
 	contentBlockerStatus: BridgeContentBlockerStatus;
@@ -1445,13 +1441,6 @@ export interface BridgeAgentActionLog {
 
 export interface BridgeKeepAwakeState {
 	helperStatus: "unsigned" | "notRegistered" | "requiresApproval" | "enabled" | "notFound";
-	/** Whether the helper can also stop the other apps while the lid is closed. */
-	freezesApps?: boolean;
-}
-
-export interface BridgeRunningApp {
-	bundleId: string;
-	name: string;
 }
 
 /** What Connect or Remove writes to an agent app's configuration, before it does. Native sends only the lines that

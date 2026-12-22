@@ -5,13 +5,12 @@
   import { getSetting, getTerminalOptions, setSetting } from "../../stores/settings.svelte";
   import UiBadge from "../ui/UiBadge.svelte";
   import UiButton from "../ui/UiButton.svelte";
-  import UiChip from "../ui/UiChip.svelte";
   import UiInsetList from "../ui/UiInsetList.svelte";
   import UiListRow from "../ui/UiListRow.svelte";
   import UiSegmented from "../ui/UiSegmented.svelte";
   import UiSelect from "../ui/UiSelect.svelte";
   import UiToggle from "../ui/UiToggle.svelte";
-  import { getAppNames, getKeepAwakeState, getRunningApps, neverFreezeList, withApp, withoutApp } from "../../stores/keepAwake.svelte";
+  import { getKeepAwakeState } from "../../stores/keepAwake.svelte";
 
   const enabled = $derived(getSetting("terminalEnabled", "true") !== "false");
   const options = $derived(getTerminalOptions());
@@ -36,8 +35,6 @@
   const preventSleep = $derived(getSetting("terminalPreventSleep", "true") !== "false");
   const lidClosed = $derived(getSetting("terminalLidClosed", "false") === "true");
   const keepAwake = $derived(getKeepAwakeState());
-  const freezeApps = $derived(keepAwake.freezesApps && getSetting("terminalLidFreezeApps", "true") !== "false");
-  const neverFreeze = $derived(neverFreezeList(getSetting("terminalLidNeverFreeze", "")));
   // Off keeps the lid choice for next time, as the two switches did; a build that can never run the helper has no lid mode.
   const sleepMode = $derived(!preventSleep ? "off" : lidClosed && keepAwake.helperStatus !== "unsigned" ? "lid" : "command");
   const sleepModes = $derived(keepAwake.helperStatus === "unsigned" ? ["off", "command"] : ["off", "command", "lid"]);
@@ -47,19 +44,8 @@
   }
   const batteryOptions = $derived([10, 15, 20, 30, 40].map((percent) => ({ value: String(percent), label: percentFormat.format(percent / 100) })));
   const durationOptions = [2, 4, 8, 12, 24].map((hours) => ({ value: String(hours), label: `${hours} h` }));
-  const addableApps = $derived(
-    getRunningApps().filter((app) => !neverFreeze.includes(app.bundleId)).map((app) => ({ value: app.bundleId, label: app.name })),
-  );
-  const saveNeverFreeze = (list: string[]) => setSetting("terminalLidNeverFreeze", JSON.stringify(list));
   // Reading the themes and fonts blocks the main thread: only this page asks, each time it mounts.
   onMount(() => settingsActions.loadTerminalOptions());
-  $effect(() => {
-    if (sleepMode === "lid" && freezeApps) keepAwakeActions.loadRunningApps();
-  });
-  $effect(() => {
-    const unnamed = neverFreeze.filter((bundleId) => !getAppNames()[bundleId]);
-    if (sleepMode === "lid" && freezeApps && unnamed.length > 0) keepAwakeActions.loadAppNames(unnamed);
-  });
 </script>
 
 <UiInsetList>
@@ -216,52 +202,11 @@
           />
         {/snippet}
       </UiListRow>
-      {#if keepAwake.freezesApps}
-        <UiListRow title={t("settings.terminalLidFreezeApps")} description={t("settings.terminalLidFreezeAppsDescription")}>
-          {#snippet action()}
-            <UiToggle
-              checked={freezeApps}
-              ariaLabel={t("settings.terminalLidFreezeApps")}
-              onchange={(value) => setSetting("terminalLidFreezeApps", value ? "true" : "false")}
-            />
-          {/snippet}
-        </UiListRow>
-      {/if}
-      {#if freezeApps}
-        <UiListRow title={t("settings.terminalLidNeverFreeze")}>
-          {#if neverFreeze.length > 0}
-            <span class="chips">
-              {#each neverFreeze as bundleId (bundleId)}
-                <UiChip
-                  label={getAppNames()[bundleId] ?? bundleId}
-                  removeLabel={t("settings.terminalLidRemoveApp", { app: getAppNames()[bundleId] ?? bundleId })}
-                  onremove={() => saveNeverFreeze(withoutApp(neverFreeze, bundleId))}
-                />
-              {/each}
-            </span>
-          {/if}
-          {#snippet action()}
-            <UiSelect
-              value=""
-              options={[{ value: "", label: t("settings.terminalLidAddApp") }, ...addableApps]}
-              ariaLabel={t("settings.terminalLidAddApp")}
-              onchange={(value) => value && saveNeverFreeze(withApp(neverFreeze, value))}
-            />
-          {/snippet}
-        </UiListRow>
-      {/if}
     </UiInsetList>
   {/if}
 {/if}
 
 <style>
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-6);
-    margin-top: var(--space-6);
-  }
-
   .themes {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));

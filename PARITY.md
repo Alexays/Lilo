@@ -84,7 +84,6 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getAgentActivity | done | crates/lilo-app/tests/support/control.rs |
 | getAgentClients | done | crates/lilo-app/tests/support/control.rs |
 | getAppIcons | done | crates/lilo-app/tests/support/shell.rs |
-| getAppNames | done | crates/lilo-app/tests/support/shell.rs |
 | getBrowsingDataSizes | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getContentBlockerStatus | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getDefaultBrowserStatus | done | crates/lilo-app/tests/support/shell.rs |
@@ -99,7 +98,6 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getProfileExtensions | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getProfileStats | done | crates/lilo-app/tests/restore/stats.rs |
 | getRecentHistory | done | crates/lilo-core/src/handler.rs |
-| getRunningApps | done | crates/lilo-app/tests/support/shell.rs |
 | getSettings | done | crates/lilo-core/src/handler/tabs.rs |
 | getShortcuts | done | crates/lilo-app/tests/support/menus.rs |
 | getSitePermissions | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
@@ -309,7 +307,6 @@ States: `done` names the test that covers it, `untested` is written without one,
 | agentControlRequested | done | crates/lilo-app/tests/support/control.rs |
 | agentReadiness | done | crates/lilo-app/tests/support/talk.rs |
 | appIconsLoaded | done | crates/lilo-app/src/icons.rs |
-| appNames | done | crates/lilo-app/src/system.rs |
 | archivedTabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | beginFolderLockSetup | done | crates/lilo-app/tests/restore/checkpoint/snapshot/folder.rs |
 | beginFolderUnlock | done | crates/lilo-app/tests/support/locks.rs |
@@ -400,7 +397,6 @@ States: `done` names the test that covers it, `untested` is written without one,
 | quitHeld | done | crates/lilo-app/src/quit.rs |
 | reduceTransparencyChanged | done | crates/lilo-app/src/system.rs |
 | responsiveModeChanged | done | crates/lilo-app/tests/support/tools.rs |
-| runningApps | done | crates/lilo-app/src/system.rs |
 | screenColorSampled | done | crates/lilo-app/tests/support/captures.rs |
 | screenshotCaptured | done | crates/lilo-app/tests/support/captures.rs |
 | screenshotCapturing | dropped | agreed on 2026-12-22: nothing sends or needs it |

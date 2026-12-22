@@ -453,7 +453,6 @@ impl Host {
                 self.sidebar_changed(action, payload);
             }
             "getAppIcons" => self.list_icons(),
-            "getAppNames" | "getRunningApps" => self.name_apps(action, payload),
             "togglePerfRecording" => self.app.toggle_recording()?,
             "chooseDownloadsFolder" => self.core().choose_downloads_folder()?,
             "requestDownloadsSnapshot" | "pauseDownload" | "cancelDownload" | "eraseDownload" => {
