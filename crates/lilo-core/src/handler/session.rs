@@ -40,9 +40,12 @@ impl Core {
             let mut drowsy = page::hidden();
             drowsy.retain(|&(_, id)| {
                 let regular = |space| tabs.space(space).is_some_and(|s| !s.props.private);
-                let kept = |node: &Node| node.tab()?.get(Field::NeverSleep);
+                let kept = |node: &Node| {
+                    let tab = node.tab();
+                    tab.is_some_and(|tab| tab.get(Field::NeverSleep).is_some())
+                };
                 tabs.node(id)
-                    .is_some_and(|node| regular(node.space) && kept(node).is_none())
+                    .is_some_and(|node| regular(node.space) && !kept(node))
                     && runtime
                         .get(id)
                         .is_none_or(|r| !r.is_protected(false, None, now, &grace, false))
