@@ -114,7 +114,9 @@ pub(super) fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     raise(&first);
     b.command("restoreClosedTab", &Value::Null)?;
     assert_eq!((b.windows(), b.active(), b.view()), (3, Some(right), view));
-    for left in [2, 1] {
+    b.choose("moveToNewWindow");
+    assert_eq!((b.windows(), b.active(), b.view()), (4, Some(right), view));
+    for left in [3, 2, 1] {
         b.command("closeWindow", &Value::Null)?;
         assert!(app.run_until(WAIT, || b.windows() == left));
     }

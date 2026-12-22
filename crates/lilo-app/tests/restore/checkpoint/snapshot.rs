@@ -30,6 +30,7 @@ pub(super) fn restore(b: &Browser, app: &WindowApp) -> Result<()> {
     if case == "old-history" {
         find::check(b, app)?;
         crate::support::tools::check_events(b, app)?;
+        crate::support::events::check(b, app)?;
         return downloads::check(b, app);
     }
     private::check(b, app)?;

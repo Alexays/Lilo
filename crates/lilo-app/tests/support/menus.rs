@@ -47,6 +47,8 @@ fn contexts(b: &Browser) -> Result<()> {
     b.choose("bookmarkPage");
     assert!(b.menu_state("bookmarkPage").unwrap().checked);
     let marked = tab_menu()?;
+    let edit = command(&marked, "Edit...");
+    assert!(edit.contains(r#""event":"beginTabEdit""#) && edit.contains("/menus"));
     assert!(marked.iter().all(|item| item.0 != "Create Folder from Tab"));
     b.choose(&command(&marked, "Unbookmark Tab"));
     b.choose(&command(&tab_menu()?, "Never Sleep"));
@@ -64,6 +66,7 @@ fn contexts(b: &Browser) -> Result<()> {
     let folder_menu = || context(b, "showFolderContextMenu", &on_folder);
     b.choose(&command(&folder_menu()?, "Close Folder"));
     let closed = folder_menu()?;
+    assert!(command(&closed, "Edit Folder").contains(r#""event":"editTabFolder""#));
     b.choose(&command(&closed, "Open Folder"));
     b.choose(&command(&tab_menu()?, "Remove from Folder"));
     // The interface confirms first, with the number of the question.
@@ -79,9 +82,19 @@ fn contexts(b: &Browser) -> Result<()> {
         format_id(tab)
     );
     let stack = context(b, "showTabStackContextMenu", &ids)?;
-    assert!(command(&stack, "Don't Stack a.example").contains("neverStack"));
+    let never = command(&stack, "Don't Stack a.example");
+    assert!(never.contains(r#""event":"tabListMenuAction","action":"neverStack""#));
+    let hosts = |hosts| {
+        let set = r#"{"action":"setSetting","payload":{"key":"sidebarNeverStack","value":""#;
+        b.post("core", &format!(r#"{set}{hosts}"}}}}"#));
+    };
+    hosts("a.example");
+    let list = context(b, "showTabListMenu", "{}")?;
+    assert!(command(&list, "a.example").contains("stackAgain"));
+    hosts("");
 
     let list = context(b, "showTabListMenu", "{}")?;
+    assert!(list.iter().all(|item| item.0 != "a.example"));
     assert!(
         list.iter()
             .any(|item| item.0 == "Stack Tabs by Site" && item.2)
@@ -96,7 +109,15 @@ fn contexts(b: &Browser) -> Result<()> {
 
     let row = r#"{"key":"k","url":"https://a.example/","host":"a.example"}"#;
     let row = context(b, "showHistoryRowMenu", row)?;
-    assert!(command(&row, "Delete All from a.example…").contains("deleteSite"));
+    for (title, action) in [
+        ("Open", "open"),
+        ("Open in New Tab", "openInNewTab"),
+        ("Delete", "delete"),
+        ("Delete All from a.example\u{2026}", "deleteSite"),
+    ] {
+        let event = r#"{"event":"historyRowMenuAction","key":"k","action":""#;
+        assert_eq!(command(&row, title), format!(r#"{event}{action}"}}"#));
+    }
     Ok(())
 }
 
@@ -124,6 +145,12 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
         state("togglePinActiveTab").title.as_deref(),
         Some("Unpin Tab")
     );
+    b.command("unpinTab", &crate::payload("id", second))?;
+    assert_eq!(
+        state("togglePinActiveTab").title.as_deref(),
+        Some("Pin Tab")
+    );
+    b.command("pinTab", &crate::payload("id", second))?;
     b.choose("togglePinActiveTab");
     assert_eq!(
         state("togglePinActiveTab").title.as_deref(),
@@ -213,10 +240,40 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     );
     let moves = filled(b, "moveToSpace");
     let into = moves.iter().find(|item| item.0 == other.0).unwrap();
+    let ids = format!(r#"["{}","{}"]"#, format_id(second), format_id(first));
+    let both = format!(r#"{{"id":"{}","selectedIds":{ids}}}"#, format_id(second));
+    let stack = format!(r#"{{"ids":{ids},"host":"a.example","name":"A"}}"#);
+    for (action, on) in [
+        ("showTabContextMenu", both),
+        ("showTabStackContextMenu", stack),
+    ] {
+        let moves = command(&context(b, action, &on)?, &other.0);
+        assert_eq!(moves.matches("moveTabToSpace").count(), 2, "{moves}");
+    }
     b.choose(&into.1);
     assert_ne!(b.active(), Some(second));
     b.choose(&other.1);
     assert_eq!(b.active(), Some(second));
+    // A folder takes its tab along to the other space, and back.
+    let id = |command: &str| {
+        let id = command.split('"').find(|part| part.len() == 36);
+        id.unwrap().to_owned()
+    };
+    let box_up = format!(r#"{{"name":"Box","ids":["{}"]}}"#, format_id(second));
+    b.command("createFolder", &json::parse(&box_up)?)?;
+    let folder = command(&filled(b, "moveToFolder"), "Box");
+    let folder = folder.split(r#""parentFolderId":"#).nth(1).unwrap();
+    for to in [&space, &other] {
+        let (folder, to) = (id(folder), id(&to.1));
+        let send = format!(r#"{{"folderId":"{folder}","spaceId":"{to}"}}"#);
+        b.command("moveFolderToSpace", &json::parse(&send)?)?;
+        assert_ne!(b.active(), Some(second));
+        b.command("switchToRecentTab", &json::parse(&recent)?)?;
+        assert_eq!(b.active(), Some(second));
+        let shown = filled(b, "spaces").into_iter().find(|item| item.2);
+        assert_eq!(id(&shown.unwrap().1), to);
+    }
+    b.choose(&command(&filled(b, "moveToFolder"), "Remove from Folder"));
     b.choose("nextSpace");
     assert_ne!(b.active(), Some(second));
     b.choose("previousSpace");

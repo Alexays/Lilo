@@ -13,6 +13,13 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
         let peek = b.peek().unwrap();
         let loaded = || peek.state().is_ok_and(|s| s.title() == "Loaded");
         assert!(app.run_until(WAIT, loaded));
+        if !covered {
+            b.command("focusPage", &Value::Null)?;
+        }
+        b.command("focusPeek", &Value::Null)?;
+        b.window().dispatch_ui_key_text(b.child(), 0, "a")?;
+        let typed = || peek.state().is_ok_and(|s| s.title() == "a");
+        assert!(app.run_until(WAIT, typed), "the Peek has no focus");
         let before = super::click_and_type(b, app, peek, 0.6)?;
         cmd("openPeek")?;
         let promoted = b.active().unwrap();

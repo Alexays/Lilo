@@ -7,8 +7,9 @@ use std::{
 };
 use stitch_embed::{
     STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_BLOCKED, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND,
-    STITCH_CHANGED_HISTORY, STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
-    STITCH_DISPOSITION_BACKGROUND_TAB, STITCH_DISPOSITION_SAVE_TO_DISK, STITCH_EVENT_NEW_VIEW,
+    STITCH_CHANGED_HISTORY, STITCH_CHANGED_HOVERED_LINK, STITCH_CHANGED_LOADING,
+    STITCH_CHANGED_TITLE, STITCH_CHANGED_URL, STITCH_DISPOSITION_BACKGROUND_TAB,
+    STITCH_DISPOSITION_SAVE_TO_DISK, STITCH_EVENT_NEW_VIEW,
 };
 use stitch_sdk::{HostEvent, OwnedView, PageState, ReplyHandle, ViewConfig, ViewHandle, json};
 
@@ -17,9 +18,11 @@ const METADATA: u32 = STITCH_CHANGED_ERROR
     | STITCH_CHANGED_LOADING
     | STITCH_CHANGED_TITLE
     | STITCH_CHANGED_URL;
-
-const HEARD: u32 =
-    METADATA | STITCH_CHANGED_ACTIVITY | STITCH_CHANGED_BLOCKED | STITCH_CHANGED_FIND;
+/// What the interface follows beside them.
+const OTHERS: u32 = STITCH_CHANGED_ACTIVITY
+    | STITCH_CHANGED_BLOCKED
+    | STITCH_CHANGED_FIND
+    | STITCH_CHANGED_HOVERED_LINK;
 
 /// The interface names the site by its host: no list of public suffixes is at hand.
 fn responsiveness(tab: Id, responsive: bool, url: &str) -> Vec<u8> {
@@ -148,7 +151,7 @@ impl Hosted {
                     OPEN.get()(asked);
                 }
             }
-            if (event.changed & HEARD != 0 || !event.events.is_empty())
+            if (event.changed & (METADATA | OTHERS) != 0 || !event.events.is_empty())
                 && let Some(&id) = target.get()
                 && let Some(page) = super::live(id).filter(|p| p.view.raw() == event.view)
                 && let Some(core) = core.upgrade()
@@ -165,6 +168,14 @@ impl Hosted {
                 }
                 if event.changed & STITCH_CHANGED_BLOCKED != 0 {
                     core.tell_blocked(id, state.blocked_requests());
+                }
+                if event.changed & STITCH_CHANGED_HOVERED_LINK != 0
+                    && let Some(window) = crate::chrome::displaying(id)
+                {
+                    let mut link = br#"{"event":"hoveredLinkChanged","href":"#.to_vec();
+                    json::string(&mut link, state.hovered_link());
+                    link.push(b'}');
+                    crate::chrome::send(window, &link);
                 }
                 if event.changed & METADATA == 0 {
                     return;

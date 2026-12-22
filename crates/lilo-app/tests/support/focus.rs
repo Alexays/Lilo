@@ -21,6 +21,12 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<Id> {
     settle(150);
     key(0, "a")?;
     assert!(app.run_until(WAIT, edited), "Escape lost page focus");
+    b.command("address", &Value::Null)?;
+    settle(350);
+    b.command("focusPage", &Value::Null)?;
+    key(0, "a")?;
+    let edited = || frame() >= 3_000_000;
+    assert!(app.run_until(WAIT, edited), "the address kept the keys");
     b.command("createTab", &json::parse(&format!(r#"{{"url":"{url}"}}"#))?)?;
     let (second, next) = (b.active().unwrap(), b.view().unwrap());
     assert_ne!(next, view);

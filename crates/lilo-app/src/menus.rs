@@ -292,6 +292,12 @@ pub(super) static BAR: &[Entry] = &[
             Line,
             Item("page.reader", "Show Reader", &[], Run("toggleReader")),
             Item(
+                "page.translate",
+                "Translate Page",
+                &[],
+                Run("translatePage"),
+            ),
+            Item(
                 "terminal.showChanges",
                 "Show Changes",
                 &["⌃⌘g"],
