@@ -9,6 +9,9 @@ use stitch_sdk::{
     window::{Clipboard, Dialog, FileDialogOptions},
 };
 
+/// The pixels of a hover card's width on a Retina display.
+const PREVIEW: u32 = 560;
+
 struct Capture {
     id: String,
     filename: String,
@@ -302,9 +305,9 @@ impl Host {
             chrome::send(window, format!("{head}}}").as_bytes());
             return Ok(());
         };
-        view.snapshot_png(SnapshotArea::Viewport, move |png| {
-            let event = match png {
-                Ok(png) => with_image(&head, "image", "png", &png),
+        view.snapshot_jpeg(PREVIEW, 80, move |jpeg| {
+            let event = match jpeg {
+                Ok(jpeg) => with_image(&head, "image", "jpeg", &jpeg),
                 Err(_) => format!("{head}}}").into_bytes(),
             };
             super::back(window, move |window| {

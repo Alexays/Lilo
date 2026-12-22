@@ -137,7 +137,7 @@ pub fn check_events(b: &Browser, app: &WindowApp) -> Result<()> {
     hears("tabPreviewReady", &|msg| {
         let text = |key| msg.get(key).and_then(Value::as_str);
         let image = text("image").unwrap_or_default();
-        text("tabId") == Some(&*tab) && image.starts_with("data:image/png;base64,iVBOR")
+        text("tabId") == Some(&*tab) && image.starts_with("data:image/jpeg;base64,/9j/")
     });
     run("setWallpaperColorWatch", r#"{"enabled":true}"#)?;
     hears("wallpaperColorChanged", &|msg| msg.get("color").is_some());
