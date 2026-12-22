@@ -254,9 +254,6 @@
     untrack(closeDetails);
   });
 
-  // On Stitch, the Site drawer's load card reads the page's memory and CPU once instead.
-  const showsEngine = $derived(activeKind === "web" && (getActiveTab()?.isOnStitch ?? false));
-
   const activeTabLoading = $derived(getActiveTab()?.isLoading ?? false);
   const activeTabProgress = $derived(getActiveTab()?.progress ?? 0);
   const permissionOrigin = $derived(permissionOriginFromURL(activeTabURL));
@@ -543,8 +540,9 @@
         });
       }
     }
+    // The Site drawer's load card reads a page's memory and CPU itself.
     // The memory is an estimate when several tabs share a process, hence the "≈".
-    const usage = showsEngine ? null : tabUsage(activeTabId);
+    const usage = activeKind === "web" ? null : tabUsage(activeTabId);
     if (usage) {
       rows.push({
         label: t("urlBar.details.usage"),

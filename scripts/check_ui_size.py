@@ -11,7 +11,7 @@ catalogs = os.listdir(os.path.join(root, "lilo-ui", "src", "lib", "i18n", "local
 others = max(0, sum(name.endswith(".json") for name in catalogs) - 6)
 max_total = 2_043_832 + others * 280_000
 # What loads before the first frame, which every launch parses: grow it only for what that frame shows.
-max_first_frame = 584_400 + others * 128
+max_first_frame = 584_200 + others * 128
 
 sizes = {}
 for folder, _, names in os.walk(dist):

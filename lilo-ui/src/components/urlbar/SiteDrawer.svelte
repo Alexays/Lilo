@@ -1,5 +1,5 @@
 <!-- The Site drawer: the page and its address, what the bar has no room for (connection, blocking,
-     usage), the engine and its load times while Stitch runs web tabs, then the site's permissions in use or decided
+     usage), its load times, then the site's permissions in use or decided
      and its zoom when it is not 100%. -->
 <script lang="ts">
   import { faviconOf } from "../../stores/sidebar.svelte";
@@ -54,16 +54,13 @@
   const zoomed = $derived(Math.abs(zoom - 1) > 0.001);
   const percent = $derived(new Intl.NumberFormat(getFormatLocale(), { style: "percent" }));
 
-  // The load card of a Stitch page: how fast it loaded.
-  const showsEngine = $derived(tab?.isOnStitch ?? false);
-
   // Read when the drawer opens and once more when the page finishes loading: nothing polls.
   const tabId = $derived(tab?.id ?? "");
   const loading = $derived(tab?.isLoading ?? false);
   let metrics = $state.raw<BridgePageMetrics | null>(null);
   $effect(() => on("pageMetricsLoaded", (data) => (metrics = data)));
   $effect(() => {
-    if (!showsEngine || !tabId) return;
+    if (!tabId) return;
     void loading;
     postMessage("getPageMetrics");
   });
@@ -151,34 +148,32 @@
   </dl>
 {/if}
 
-{#if showsEngine}
-  <div class="box">
-    <div class="metrics">
-      <div class="timeline" aria-hidden="true">
-        {#if span > 0}
-          {#if bar > 0}
-            <span class="timeline-bar" style:--at={bar}>
-              <span class="timeline-fill" style:--from={0} style:--at={waited / bar}></span>
-              <span class="timeline-network" style:--from={waited / bar} style:--at={network / bar}></span>
-              <span class="timeline-fill" style:--from={network / bar} style:--at={1}></span>
-            </span>
-          {/if}
-          {#each times as time, index (index)}
-            {#if time !== undefined}<span class="timeline-tick" style:--at={time / span}></span>{/if}
-          {/each}
+<div class="box">
+  <div class="metrics">
+    <div class="timeline" aria-hidden="true">
+      {#if span > 0}
+        {#if bar > 0}
+          <span class="timeline-bar" style:--at={bar}>
+            <span class="timeline-fill" style:--from={0} style:--at={waited / bar}></span>
+            <span class="timeline-network" style:--from={waited / bar} style:--at={network / bar}></span>
+            <span class="timeline-fill" style:--from={network / bar} style:--at={1}></span>
+          </span>
         {/if}
-      </div>
-      <dl class="metric-grid">
-        {#each metricRows as row (row.key)}
-          <div class="metric">
-            <dt>{t(`siteDrawer.${row.key}`)}</dt>
-            <dd>{row.value}</dd>
-          </div>
+        {#each times as time, index (index)}
+          {#if time !== undefined}<span class="timeline-tick" style:--at={time / span}></span>{/if}
         {/each}
-      </dl>
+      {/if}
     </div>
+    <dl class="metric-grid">
+      {#each metricRows as row (row.key)}
+        <div class="metric">
+          <dt>{t(`siteDrawer.${row.key}`)}</dt>
+          <dd>{row.value}</dd>
+        </div>
+      {/each}
+    </dl>
   </div>
-{/if}
+</div>
 
 {#if permissionRows.length > 0 || zoomed || hiddenCount > 0}
   <div class="section-title">{t("sitePermissions.manage")}</div>

@@ -87,7 +87,6 @@ pub struct TabRuntime {
     pub is_screen_sharing: bool,
     pub has_popup: bool,
     pub has_blocked_popup: bool,
-    pub is_on_stitch: bool,
     pub is_not_secure: bool,
     pub has_unread_output: bool,
     pub has_unread_notification: bool,
@@ -174,7 +173,6 @@ impl TabRuntime {
         apply_bool!("isScreenSharing", is_screen_sharing);
         apply_bool!("hasPopup", has_popup);
         apply_bool!("hasBlockedPopup", has_blocked_popup);
-        apply_bool!("isOnStitch", is_on_stitch);
         apply_bool!("isNotSecure", is_not_secure);
         apply_bool!("hasUnreadOutput", has_unread_output);
         apply_bool!("hasUnreadNotification", has_unread_notification);
@@ -265,7 +263,6 @@ impl TabRuntime {
         diff_bool!("isScreenSharing", is_screen_sharing);
         diff_bool!("hasPopup", has_popup);
         diff_bool!("hasBlockedPopup", has_blocked_popup);
-        diff_bool!("isOnStitch", is_on_stitch);
         diff_bool!("isNotSecure", is_not_secure);
         diff_bool!("hasUnreadOutput", has_unread_output);
         diff_bool!("hasUnreadNotification", has_unread_notification);

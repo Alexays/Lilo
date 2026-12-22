@@ -39,7 +39,6 @@ export interface BridgeTabSnapshot {
 	navigationErrorNoCertificate?: boolean;
 	navigationErrorRedirectedFrom?: string;
 	hasBlockedPopup?: boolean;
-	isOnStitch?: boolean;
 	isNotSecure?: boolean;
 	kind?: string;
 	cwd?: string;
@@ -96,7 +95,6 @@ export function coerceTabSnapshot(data: TabLike): BridgeTabSnapshot {
 		navigationErrorNoCertificate: data.navigationErrorNoCertificate ?? false,
 		navigationErrorRedirectedFrom: data.navigationErrorRedirectedFrom ?? "",
 		hasBlockedPopup: data.hasBlockedPopup ?? false,
-		isOnStitch: data.isOnStitch ?? false,
 		isNotSecure: data.isNotSecure ?? false,
 		kind: data.kind ?? "web",
 		cwd: data.cwd ?? "",
@@ -153,7 +151,6 @@ export function coerceTabPatch(data: TabLike): Partial<BridgeTabSnapshot> {
 	if (data.navigationErrorNoCertificate !== undefined) out.navigationErrorNoCertificate = data.navigationErrorNoCertificate;
 	if (data.navigationErrorRedirectedFrom !== undefined) out.navigationErrorRedirectedFrom = data.navigationErrorRedirectedFrom;
 	if (data.hasBlockedPopup !== undefined) out.hasBlockedPopup = data.hasBlockedPopup;
-	if (data.isOnStitch !== undefined) out.isOnStitch = data.isOnStitch;
 	if (data.isNotSecure !== undefined) out.isNotSecure = data.isNotSecure;
 	if (data.kind !== undefined) out.kind = data.kind;
 	if (data.cwd !== undefined) out.cwd = data.cwd;
@@ -195,7 +192,6 @@ export const RUNTIME_TAB_KEYS: ReadonlySet<keyof BridgeTabSnapshot> = new Set([
 	"navigationErrorNoCertificate",
 	"navigationErrorRedirectedFrom",
 	"hasBlockedPopup",
-	"isOnStitch",
 	"isNotSecure",
 	"gitBranch",
 	"project",

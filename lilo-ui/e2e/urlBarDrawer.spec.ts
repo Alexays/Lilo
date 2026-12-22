@@ -132,10 +132,8 @@ test("no refused pop-up means no pop-up button", async ({ page }) => {
 	await expect(page.locator(".popup-blocked-btn")).toHaveCount(0);
 });
 
-test("on Stitch, the Site drawer's load card reads the page's load times once", async ({ page }) => {
-	const world = worldWithActiveCamera();
-	world.tabsBySpace[SPACE_1].find((tab) => tab.id === "tab-alpha")!.isOnStitch = true;
-	await bootChrome(page, world);
+test("the Site drawer's load card reads the page's load times once", async ({ page }) => {
+	await bootChrome(page, worldWithActiveCamera());
 	await page.locator(".permissions-btn").click();
 
 	const drawer = page.locator(".url-drawer.open");
