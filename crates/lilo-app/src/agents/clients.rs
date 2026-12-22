@@ -9,9 +9,10 @@ use lilo_core::{
         value::{self, Json},
     },
     chrome, object,
+    outside::outside,
 };
 use lilo_store::import::base64;
-use stitch_sdk::window::{Clipboard, Shell};
+use stitch_sdk::window::Shell;
 
 /// The icon of an agent's application, or of the terminal its command-line tool runs in.
 fn icon(known: &Known) -> Option<String> {
@@ -125,7 +126,7 @@ impl Host {
                 return Ok(());
             }
             ("connectAgentClient", None) => {
-                Clipboard::write(&plain(&registry.generic()))?;
+                outside().copy(&plain(&registry.generic()))?;
                 self.agent_said(action, say("Copied the MCP configuration"), "info");
             }
             ("previewAgentClient", Some(harness)) => {
@@ -143,13 +144,13 @@ impl Host {
                 return Ok(());
             }
             ("copyAgentClientEntry", Some(harness)) => {
-                Clipboard::write(&plain(&registry.snippet(harness)))?;
+                outside().copy(&plain(&registry.snippet(harness)))?;
                 self.agent_said(action, say("Copied Lilo's entry"), "info");
                 return Ok(());
             }
             ("revealAgentClientConfig", Some(harness)) => {
                 let file = registry.home.join(harness.path());
-                Shell::reveal(if file.exists() {
+                outside().reveal(if file.exists() {
                     &file
                 } else {
                     file.parent().unwrap_or(&file)
@@ -170,7 +171,7 @@ impl Host {
             ("openAgentActionLog", _) => {
                 let folder = self.app.profiles.home.folder().join("Agents/Actions");
                 private_folder(&folder)?;
-                Shell::open_path(&folder)?;
+                outside().open_path(&folder)?;
                 return Ok(());
             }
             ("getAgentClients" | "removeAgentClient", _) => {}

@@ -200,3 +200,23 @@ test("the bar in place on a new tab leaves once the tab's page gives it a URL", 
 	assert.equal(bar.isCommandBarOpen(), false, "the tab is no longer blank: the bar leaves");
 	assert.equal(bar.isCommandBarDocked(), false);
 });
+
+test("the bar asked for on a blank tab stays in place and leaves with the tab", async () => {
+	const ctx = await withStore();
+	const bar = ctx.commandBarModule;
+	ctx.seed([tab("page", spaceId, { url: "https://shop.example/cart" })]);
+	const activate = (id: string, upsertTabs: unknown[] = []) => {
+		ctx.receive({
+			event: "browserStatePatch", changedSpaceId: spaceId,
+			operations: [{ kind: "sidebarChanged", spaceId, activeTabId: id, upsertTabs }],
+		});
+		flushSync();
+	};
+
+	activate("blank", [tab("blank", spaceId, { url: "" })]);
+	ctx.receive({ event: "openCommandBar", selectAll: true });
+	assert.equal(bar.isCommandBarDocked(), true);
+
+	activate("page");
+	assert.equal(bar.isCommandBarOpen(), false);
+});

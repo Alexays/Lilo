@@ -92,7 +92,7 @@ pub(super) fn combo(press: &Shortcut) -> Option<String> {
 }
 
 /// The combo as menus show it: "⇧⌘T", "⌥⌘←".
-fn display(combo: &str) -> String {
+pub(super) fn display(combo: &str) -> String {
     let key = split(combo).1;
     let named = NAMED.iter().find(|(name, ..)| *name == key);
     let shown = named.map_or_else(|| key.to_uppercase(), |(.., glyph)| (*glyph).to_owned());
@@ -367,6 +367,7 @@ impl App {
             };
             let (modifiers, press) = match event {
                 KeyEvent::Down(press) => (press.modifiers, Some(press)),
+                KeyEvent::Up(key) => (key.modifiers, None),
                 KeyEvent::Modifiers(modifiers) => (*modifiers, None),
             };
             if !held.iter().any(|held| modifiers & held == *held) {
@@ -388,7 +389,7 @@ impl App {
             }
             true
         };
-        self.hear_keys(Some(Box::new(handler)));
+        self.hear_keys(Some(Rc::new(handler)));
     }
 }
 
@@ -438,7 +439,7 @@ impl Host {
             return self.app.hear_keys(None);
         };
         let (app, window) = (Rc::downgrade(&self.app), self.id);
-        self.app.hear_keys(Some(Box::new(move |event| {
+        self.app.hear_keys(Some(Rc::new(move |event| {
             let KeyEvent::Down(press) = event else {
                 return false;
             };

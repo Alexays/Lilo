@@ -28,7 +28,7 @@ GHOSTTY_DIR := build/ghostty
 # Marks a libghostty-vt whose archive exports only ghostty_* (VT_LOCALIZE).
 VT_STAMP := Vendor/.ghostty-vt-sha
 # Stitch, the engine: the commit Cargo.toml pins, which cargo builds with Lilo.
-STITCH_COMMIT := 2f72efa8d2e3a9dbc41ad5d9e58e6094a8367daa
+STITCH_COMMIT := a5d95e7d297f4aa2bf799ea28083267533bae684
 # Chromium's DevTools front end, which web tabs open: the devtools-frontend.zip of a Chromium snapshot.
 DEVTOOLS_FRONTEND_REVISION := 1751934
 DEVTOOLS_FRONTEND_SHA256 := 8a788d2a61323e58b974b751071d781d358c64e4c6e7f1e54519c51de8cd073a
@@ -319,7 +319,7 @@ CORE_STITCH = command -v cargo >/dev/null || { echo "make: Lilo's Rust needs rus
 
 RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"; export LILO_HELPERS="$$helpers/debug"; arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
 # First goes every target directory of a Stitch commit no worktree pins any more: each holds about 14 GB.
-app-deps: vt-build $(UI_BUNDLE)
+app-deps: vt-build devtools-frontend $(UI_BUNDLE)
 	@pinned=" $$(git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; do \
 		pin=$$(sed -n 's/^STITCH_COMMIT := \(.\{9\}\).*/\1/p' "$$tree/Makefile" 2>/dev/null); \
 		[ -z "$$pin" ] || echo "$$pin $$pin-$$(printf %s "$$tree" | shasum | cut -c1-8)"; done | tr '\n' ' ')"; \

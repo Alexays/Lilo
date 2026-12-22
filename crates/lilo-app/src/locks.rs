@@ -1,8 +1,15 @@
 //! Folder passwords, kept as a salt then its PBKDF2 hash, by folder, in the system's store.
-use super::{Host, Result, Value, addons, chrome, parse_id, words::say};
-use lilo_core::handler::tabs::format_id;
+use super::{App, Host, Result, Value, addons, addons::app, chrome, parse_id, words::say};
+use lilo_core::{
+    handler::tabs::format_id,
+    outside::{Store, outside},
+};
 use lilo_store::tabs::Id;
-use std::{io, path::Path};
+use std::{
+    io,
+    path::Path,
+    time::{Duration, Instant},
+};
 use stitch_sdk::window::{Secrets, WindowApp};
 
 const ROUNDS: u32 = 600_000;
@@ -35,6 +42,44 @@ fn opens(password: &str, sealed: &[u8]) -> bool {
     hash.iter().zip(kept).fold(0, |all, (a, b)| all | (a ^ b)) == 0
 }
 
+impl App {
+    pub fn lock_folders(&self) -> Result<()> {
+        let mut hidden = Vec::new();
+        for profile in self.profiles.opened() {
+            hidden.extend(profile.core.lock_folders()?);
+        }
+        self.release(&hidden)
+    }
+
+    /// Locks the folders once the user has been idle for as long as the settings say. Waits only while one is open.
+    pub fn guard_folders(&self) -> Result<()> {
+        self.guard.set(None);
+        let opened = self.profiles.opened();
+        if !opened.iter().any(|it| it.core.has_unlocked_folder()) {
+            return Ok(());
+        }
+        let minutes = |minutes: Option<&str>| minutes?.parse().ok();
+        let minutes = self
+            .profiles
+            .home
+            .settings
+            .get("folderAutoLockMinutes", minutes);
+        let limit = Duration::from_mins(minutes.unwrap_or(15));
+        let left = limit.saturating_sub(outside().idle_time());
+        if left.is_zero() {
+            return self.lock_folders();
+        }
+        let at = Instant::now() + left;
+        self.guard.set(Some(at));
+        WindowApp::after(left, move || {
+            if let Some(app) = app().filter(|app| app.guard.get() == Some(at)) {
+                app.guard_folders().unwrap_or_else(Host::alert);
+            }
+        })?;
+        Ok(())
+    }
+}
+
 impl Host {
     fn tell_folder(&self, event: &str, id: Id) {
         let msg = format!(r#"{{"event":"{event}","id":"{}"}}"#, format_id(id));
@@ -50,7 +95,7 @@ impl Host {
     ) -> Result<()> {
         let window = self.id;
         let done = move |granted| addons::with_window(window, |host| then(host, granted));
-        Secrets::authenticate(&say(reason).replace("%@", folder), done)?;
+        outside().authenticate(&say(reason).replace("%@", folder), Box::new(done))?;
         Ok(())
     }
 
@@ -58,13 +103,14 @@ impl Host {
     fn with_secret<T: Send + 'static>(
         &self,
         id: Id,
-        work: impl FnOnce(&str, &str) -> T + Send + 'static,
+        work: impl FnOnce(Store, &str, &str) -> T + Send + 'static,
         then: impl FnOnce(&Self, T) -> Result<()> + Send + 'static,
     ) -> Result<()> {
         let window = self.id;
         let service = service(&self.app.profiles.home.dir().canonicalize()?);
+        let store = outside().secrets();
         std::thread::spawn(move || {
-            let done = work(service, &format_id(id));
+            let done = work(store, service, &format_id(id));
             WindowApp::post(move || addons::with_window(window, |host| then(host, done)));
         });
         Ok(())
@@ -77,8 +123,8 @@ impl Host {
         then: impl FnOnce(&Self, bool) -> Result<()> + Send + 'static,
     ) -> Result<()> {
         let password = password.to_owned();
-        let check = move |service: &str, key: &str| {
-            let sealed = Secrets::read(service, key)?;
+        let check = move |store: Store, service: &str, key: &str| {
+            let sealed = (store.read)(service, key)?;
             Ok(sealed.is_some_and(|sealed| opens(&password, &sealed)))
         };
         self.with_secret(id, check, |host, right: io::Result<bool>| {
@@ -91,6 +137,7 @@ impl Host {
     fn unlocked(&self, id: Id, granted: bool) -> Result<()> {
         if granted {
             self.core().unlock_folder(self.id, id)?;
+            self.app.guard_folders()?;
         } else {
             self.tell_folder("folderUnlockFailed", id);
         }
@@ -124,21 +171,26 @@ impl Host {
                 self.authenticate(reason, &folder.name, move |host, granted| {
                     if granted {
                         host.core().relock(host.id, id, None)?;
-                        host.with_secret(id, Secrets::remove, |_, removed| {
-                            removed?;
-                            Ok(())
-                        })?;
+                        host.with_secret(
+                            id,
+                            |store, service, key| (store.remove)(service, key),
+                            |_, removed| {
+                                removed?;
+                                Ok(())
+                            },
+                        )?;
                     }
                     Ok(())
                 })?;
             }
             "setTabFolderLock" if open && !password.is_empty() => {
                 let password = password.to_owned();
-                let keep =
-                    move |service: &str, key: &str| Secrets::write(service, key, &seal(&password)?);
+                let keep = move |store: Store, service: &str, key: &str| {
+                    (store.write)(service, key, &seal(&password)?)
+                };
                 self.with_secret(id, keep, move |host, kept: io::Result<()>| {
                     kept?;
-                    let biometrics = biometrics && Secrets::biometrics_available();
+                    let biometrics = biometrics && outside().has_biometrics();
                     let hidden = host.core().protect_folder(host.id, id, biometrics)?;
                     host.app.release(&hidden)
                 })?;
@@ -149,7 +201,7 @@ impl Host {
             // Touch ID opens the folder to every enrolled finger: turning it on takes the password.
             "setTabFolderBiometrics" if folder.unlocked => {
                 self.check_password(id, password, move |host, right| {
-                    if right && Secrets::biometrics_available() {
+                    if right && outside().has_biometrics() {
                         host.core().relock(host.id, id, Some(true))?;
                     } else {
                         host.tell_folder("folderPasswordRejected", id);

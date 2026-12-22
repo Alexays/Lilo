@@ -89,3 +89,16 @@ test("each Agents space has the mood of the agents working in it", async () => {
 	assert.equal(store.getAgentMood("agents-pro"), "loading");
 	assert.equal(store.getAgentMood("agents"), undefined);
 });
+
+test("a tab names the agent that drives it until the agent leaves it", async () => {
+	stubBridgeWindow();
+	const store = await loadAgentsStore();
+	const drive = (drivers?: Record<string, string>) =>
+		receive({ event: "agentActivity", clients: [], agentsSpaceIds: [], hiddenAgentsSpaceIds: [], moods: {}, drivers });
+
+	drive({ driven: "Claude Code" });
+	assert.equal(store.getTabDriver("driven"), "Claude Code");
+	assert.equal(store.getTabDriver("mine"), undefined);
+	drive();
+	assert.equal(store.getTabDriver("driven"), undefined);
+});

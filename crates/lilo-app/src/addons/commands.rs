@@ -1,7 +1,10 @@
 //! What the interface and the menus ask of extensions.
 use super::{
-    Addon, Catalog, Host, Path, Result, Value, calls::acknowledge, manifest::Command, object, put,
-    string,
+    Addon, Catalog, Host, Path, Result, Value,
+    calls::acknowledge,
+    manifest::{Command, confirm_install},
+    object, put, string,
+    updates::is_store_id,
 };
 use crate::{
     history::host_of,
@@ -16,11 +19,12 @@ use lilo_core::{
     chrome,
     extensions::{answer_reply, send_event, side_panel_info_json, stitch_id},
     handler::{Core, tabs::parse_id},
+    outside::outside,
 };
 use std::rc::Rc;
 use stitch_sdk::{
     ProfileHandle, ViewHandle, ViewKind, json,
-    window::{Clipboard, Dialog, MenuAction, MenuItem},
+    window::{MenuAction, MenuItem},
 };
 
 /// The engine's id of an extension that runs.
@@ -64,6 +68,7 @@ impl App {
         self.follow_debuggers();
         for window in self.windows() {
             if Rc::ptr_eq(&window.profile(), profile) {
+                window.close_stopped().unwrap_or_else(Host::alert);
                 window.list_addons();
             } else if window.addons.other.get() == Some(profile.core.profile_id()) {
                 window.list_other(&profile.addons.borrow(), Some(raw));
@@ -71,13 +76,18 @@ impl App {
         }
         for (id, action, error) in ended {
             let runs = error.is_empty();
-            if action == "update" {
+            if matches!(action, "update" | "reinstall") {
                 profile.addons.borrow_mut().settle_update(&id, runs);
                 if !runs {
                     self.follow_addons(profile);
                 }
             }
-            acknowledge(&id, action, Some(&*error).filter(|_| !runs));
+            let owner = profile.core.profile_id();
+            let error = Some(&*error).filter(|_| !runs);
+            let told = action == "install" && self.end_install(owner, &id, error);
+            if action != "reinstall" && !told {
+                acknowledge(&id, action, error);
+            }
         }
     }
 
@@ -293,14 +303,33 @@ impl Host {
 
     /// Shows a page of an extension over the window or beside its page.
     pub(super) fn show_extension(&self, id: &str, url: &str, kind: ViewKind) -> Result<()> {
-        self.extension.open(self, url, kind, 0)?;
-        self.focus(&self.extension)?;
+        // The interface gives it the keys as it draws its place: Stitch drops them before.
+        if !self.extension.open(self, url, kind, 0)? {
+            self.focus(&self.extension)?;
+        }
         let mut fields = vec![("id", string(id))];
         if kind == ViewKind::SidePanel {
             fields.push(("panel", Value::Bool(true)));
         }
         chrome::send(self.id, &super::event("extensionSurfaceChanged", fields));
         Ok(())
+    }
+
+    /// Closes the page of an extension that no longer runs.
+    fn close_stopped(&self) -> Result<()> {
+        let Some(view) = self.extension.view() else {
+            return Ok(());
+        };
+        let raw = self.session(self.private_space())?.raw();
+        let state = view.state()?;
+        let profile = self.profile();
+        let runs = profile.addons.borrow().items.iter().any(|addon| {
+            running(raw, &addon.id).is_some_and(|origin| state.url().contains(&origin))
+        });
+        if runs {
+            return Ok(());
+        }
+        self.dismiss(&self.extension, Self::EXTENSION_CLOSED, Some(self.page()))
     }
 
     /// Closes the page of the extension the engine calls `origin`; false when it shows none.
@@ -371,21 +400,23 @@ impl Host {
         Ok(())
     }
 
-    /// Installs the extension of a folder, once the user read what it can do.
+    /// Installs the extension of a folder or of a page of the store, once the user read what it can do.
     fn install(&self, path: &str) -> Result<()> {
         if path.starts_with("https://") {
-            // The store sends a package, which the engine's SDK cannot fetch or open.
-            let id = path.rsplit('/').find(|part| part.len() == 32);
-            let id = id.unwrap_or(path);
-            let error = say("Failed to download extension: %@").replace("%@", id);
-            acknowledge(id, "install", Some(&error));
+            let Some(id) = path.rsplit('/').find(|part| is_store_id(part)) else {
+                let error = say("Failed to download extension: %@").replace("%@", path);
+                acknowledge(path, "install", Some(&error));
+                return Ok(());
+            };
+            let own = id.to_owned();
+            let done = move |error: Option<&str>| acknowledge(&own, "install", error);
+            let profile = self.profile();
+            (self.app).install_from_store(&profile, id, true, Box::new(done));
             return Ok(());
         }
         let dir = Path::new(path);
         let manifest = super::Manifest::read(dir)?;
-        let title = say("Install %@?").replace("%@", &manifest.name);
-        let (install, cancel) = (say("Install"), say("Cancel"));
-        if !Dialog::confirm(&title, &manifest.review(), &install, &cancel)? {
+        if !confirm_install(&manifest.name, &manifest.permissions, &manifest.hosts)? {
             acknowledge(path, "install", Some(""));
             return Ok(());
         }
@@ -509,8 +540,9 @@ impl Host {
                 self.completed(action, "Extension diagnostics cleared", true);
             }
             "copyExtensionDiagnostics" => {
-                let copied =
-                    Clipboard::write(&plain(&log(&self.profile().addons.borrow()))).is_ok();
+                let copied = outside()
+                    .copy(&plain(&log(&self.profile().addons.borrow())))
+                    .is_ok();
                 let told = if copied {
                     "Extension diagnostics copied"
                 } else {

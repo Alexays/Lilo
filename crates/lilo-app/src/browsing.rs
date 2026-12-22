@@ -1,6 +1,6 @@
 //! What the user clears of the profile's browsing, and what a page's certificate allows.
 use super::{Host, Result, Value, addons, chrome, history::host_of, json, tabs, words::say};
-use lilo_core::session;
+use lilo_core::{outside::outside, session};
 use stitch_sdk::{DataKinds, Navigate, SiteData};
 
 /// How far back a range reaches, in milliseconds; none for all time.
@@ -46,6 +46,10 @@ fn listed(sites: &[SiteData]) -> Vec<u8> {
     }
     out.extend_from_slice(b"]}");
     out
+}
+
+fn ders(chain: &[impl AsRef<[u8]>]) -> Vec<&[u8]> {
+    chain.iter().map(AsRef::as_ref).collect()
 }
 
 impl Host {
@@ -149,7 +153,7 @@ impl Host {
                     addons::with_window(window, |host| {
                         // None is kept once the connection closed: there is nothing to show.
                         if let Ok(chain) = chain {
-                            let _ = host.window.show_certificate(&chain, &site);
+                            let _ = outside().show_certificate(&host.window, &ders(&chain), &site);
                         }
                         Ok(())
                     });
@@ -159,7 +163,7 @@ impl Host {
         };
         if action == "showTabSecurityInfo" {
             // Refused while a sheet is open, which is no error to tell.
-            let _ = self.window.show_certificate(shown.chain, shown.host);
+            let _ = outside().show_certificate(&self.window, &ders(shown.chain), shown.host);
             return Ok(());
         }
         let host = payload.get("host").and_then(Value::as_str);

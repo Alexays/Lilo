@@ -41,7 +41,7 @@ async function surfaceRatio(page: Page, foreground: string, background: string):
 async function rowStrength(page: Page, selector: string): Promise<number> {
 	const [row, sidebar] = await page.locator(selector).first().evaluate((el) => {
 		const canvas = document.createElement("canvas").getContext("2d")!;
-		const sidebarBg = getComputedStyle(document.querySelector(".sidebar")!).backgroundColor;
+		const sidebarBg = getComputedStyle(document.querySelector("#chrome-root")!).backgroundColor;
 		canvas.fillStyle = sidebarBg;
 		canvas.fillRect(0, 0, 1, 1);
 		canvas.fillStyle = getComputedStyle(el).backgroundColor;
@@ -101,6 +101,16 @@ test("an open folder's icon reads on its background", async ({ page }) => {
 	expect(await ratio(page, icon, background)).toBeGreaterThanOrEqual(ICON_CONTRAST);
 });
 
+/** Boots with these tabs on a site of their own each, which has the icon given. */
+async function bootWithIcons(page: Page, world: ReturnType<typeof initialWorld>, icons: Record<string, string>): Promise<void> {
+	world.tabsBySpace[SPACE_1] = world.tabsBySpace[SPACE_1].map((tab) =>
+		tab.id in icons ? { ...tab, url: `https://${tab.id}.example.com/` } : tab,
+	);
+	await bootChrome(page, world);
+	const favicons = Object.fromEntries(Object.entries(icons).map(([id, icon]) => [`${id}.example.com`, icon]));
+	await page.evaluate((favicons) => window.__lilo!.receive({ event: "browserStatePatch", operations: [], favicons }), favicons);
+}
+
 async function cssColor(page: Page, selector: string, property: "color" | "backgroundColor"): Promise<string> {
 	return page.locator(selector).first().evaluate((el, prop) => getComputedStyle(el)[prop as "color"], property);
 }
@@ -134,7 +144,7 @@ test("a closed tab's title dims, still reads and says it sleeps without color or
 
 	expect(await page.locator(closed).first().evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
 	expect(await page.locator(`${closed} .tab-title`).first().evaluate((el) => getComputedStyle(el).fontStyle)).toBe("normal");
-	const sidebar = await cssColor(page, ".sidebar", "backgroundColor");
+	const sidebar = await cssColor(page, "#chrome-root", "backgroundColor");
 	expect(await ratio(page, await cssColor(page, `${closed} .tab-title`, "color"), sidebar)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 	await page.locator(closed).first().hover();
 	expect(await ratio(page, await cssColor(page, `${closed} .tab-title`, "color"), sidebar)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
@@ -541,13 +551,11 @@ test("a black glyph takes the text color on a dark Space, a saturated one set ap
 	const purple = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJ0lEQVR42mNgGAWM6AJxih/+49Ow6L4Aih4mSl0wasBgMGAUMDAAANfxBBBBVUnEAAAAAElFTkSuQmCC";
 	const world = initialWorld();
 	world.spaces[0].color = "#363a75";
-	world.tabsBySpace[SPACE_1] = world.tabsBySpace[SPACE_1].map((tab, index) =>
-		index === 0 ? { ...tab, faviconDataURL: black } : index === 1 ? { ...tab, faviconDataURL: purple } : tab,
-	);
-	await page.emulateMedia({ colorScheme: "dark" });
-	await bootChrome(page, world);
-
 	const [first, second] = world.tabsBySpace[SPACE_1];
+	const icons = { [first.id]: black, [second.id]: purple };
+	await page.emulateMedia({ colorScheme: "dark" });
+	await bootWithIcons(page, world, icons);
+
 	await expect(page.locator(`.tab-list [data-tab-id="${first.id}"] .site-favicon`)).toHaveClass(/is-masked/);
 	const saturated = page.locator(`.tab-list [data-tab-id="${second.id}"] .site-favicon`);
 	await expect(saturated.locator("img")).toHaveJSProperty("complete", true);
@@ -559,9 +567,9 @@ test("a sleeping glyph shows as a silhouette, a sleeping opaque icon greys out",
 	const opaque = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGNQU/H4TwlmGDVg1IBRA4aLAQBkM5EQwEVXkAAAAABJRU5ErkJggg==";
 	const world = initialWorld();
 	world.tabsBySpace[SPACE_1] = world.tabsBySpace[SPACE_1].map((tab) =>
-		tab.id === "tab-home" ? { ...tab, isClosed: true, faviconDataURL: purple } : tab.id === "tab-wiki" ? { ...tab, isClosed: true, faviconDataURL: opaque } : tab,
+		tab.id === "tab-home" || tab.id === "tab-wiki" ? { ...tab, isClosed: true } : tab,
 	);
-	await bootChrome(page, world);
+	await bootWithIcons(page, world, { "tab-home": purple, "tab-wiki": opaque });
 
 	await expect(page.locator('[data-tab-id="tab-home"] .site-favicon')).toHaveClass(/is-masked/);
 	const greyed = page.locator(".bookmark-tile .site-favicon").first();
@@ -574,13 +582,11 @@ test("a dark colored glyph on transparency sits on a chip on a dark Space, an op
 	const opaque = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGNQU/H4TwlmGDVg1IBRA4aLAQBkM5EQwEVXkAAAAABJRU5ErkJggg==";
 	const world = initialWorld();
 	world.spaces[0].color = "#363a75";
-	world.tabsBySpace[SPACE_1] = world.tabsBySpace[SPACE_1].map((tab, index) =>
-		index === 0 ? { ...tab, faviconDataURL: glyph } : index === 1 ? { ...tab, faviconDataURL: opaque } : tab,
-	);
-	await page.emulateMedia({ colorScheme: "dark" });
-	await bootChrome(page, world);
-
 	const [first, second] = world.tabsBySpace[SPACE_1];
+	const icons = { [first.id]: glyph, [second.id]: opaque };
+	await page.emulateMedia({ colorScheme: "dark" });
+	await bootWithIcons(page, world, icons);
+
 	await expect(page.locator(`.tab-list [data-tab-id="${first.id}"] .site-favicon`)).toHaveClass(/has-chip/);
 	await expect(page.locator(`.tab-list [data-tab-id="${second.id}"] .site-favicon`)).not.toHaveClass(/has-chip/);
 });
@@ -589,11 +595,11 @@ test("a colored glyph on a light Space keeps no chip, even under the contrast fl
 	const orange = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAANElEQVR4nGNgGLTg61KV/8iYbI0kGURIM0FDKDKAWM04DRkGBgx8LBBrCF7N+AwiWiPdAQAzuTLAHZyC9gAAAABJRU5ErkJggg==";
 	const world = initialWorld();
 	world.spaces[0].color = "#e2daf1";
-	world.tabsBySpace[SPACE_1] = world.tabsBySpace[SPACE_1].map((tab, index) => (index === 0 ? { ...tab, faviconDataURL: orange } : tab));
+	const [{ id }] = world.tabsBySpace[SPACE_1];
 	await page.emulateMedia({ colorScheme: "light" });
-	await bootChrome(page, world);
+	await bootWithIcons(page, world, { [id]: orange });
 
-	const favicon = page.locator(`.tab-list [data-tab-id="${world.tabsBySpace[SPACE_1][0].id}"] .site-favicon`);
+	const favicon = page.locator(`.tab-list [data-tab-id="${id}"] .site-favicon`);
 	await expect(favicon.locator("img")).toHaveJSProperty("complete", true);
 	await expect(favicon).not.toHaveClass(/has-chip/);
 });

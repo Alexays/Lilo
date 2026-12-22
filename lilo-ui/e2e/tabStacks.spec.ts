@@ -79,6 +79,26 @@ test("grouped by type, terminals sit in a tray above the web that folds away", a
 	await expect(tray).toHaveAttribute("aria-expanded", "false");
 	await expect(row(page, "tab-term-one")).toHaveCount(0);
 	await expect(tray).toContainText("2");
+
+	// Folded, it stays so in its space at the next launch.
+	const kept = (await sentCommands(page)).filter((c) => c.action === "setSetting").at(-1)!.payload;
+	expect(kept.key).toBe(`sidebarFoldedTrays.${SPACE_1}`);
+	await bootChrome(page, stackWorld({ sidebarGroupByType: "true", [kept.key as string]: kept.value as string }));
+	await expect(tray).toHaveAttribute("aria-expanded", "false");
+	await expect(row(page, "tab-term-one")).toHaveCount(0);
+});
+
+test("grouped by project, the terminals of a project sit in its tray", async ({ page }) => {
+	const world = stackWorld({ sidebarGroupByProject: "true" });
+	for (const entry of world.tabsBySpace[SPACE_1]) if (entry.kind === "terminal") entry.project = "orchard";
+	await bootChrome(page, world);
+
+	const tray = page.getByRole("treeitem", { name: "orchard" });
+	await expect(row(page, "tab-term-two")).toBeVisible();
+	await tray.click();
+	await expect(row(page, "tab-term-one")).toHaveCount(0);
+	await expect(row(page, "tab-term-two")).toHaveCount(0);
+	await expect(row(page, "tab-alpha")).toBeVisible();
 });
 
 test("a closed stack holding every open tab still shows", async ({ page }) => {

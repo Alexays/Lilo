@@ -168,7 +168,8 @@ make release          # the universal DMG, signed, notarized and stapled, and it
 
 One `cargo build` in the `embed` profile makes `lilo-app`, `lilo-mcp` and Stitch's four programs, for this Mac's
 architecture except in `make release`. `scripts/package-app.sh` then assembles and signs the app from them, the
-interface, the DevTools front end and `crates/lilo-app/resources/`. `Contents/Resources/package.json` tells the app its
+interface, the DevTools front end and `crates/lilo-app/resources/`. The Shortcuts actions come from
+`crates/lilo-app/intents.json`, compiled by Xcode's tools. `Contents/Resources/package.json` tells the app its
 build, its data folder and its update feed; without that file, `lilo-app` runs from the source tree on `~/.lilo`.
 
 | | Lilo | Nightly |

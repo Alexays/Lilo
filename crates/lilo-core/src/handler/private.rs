@@ -46,6 +46,7 @@ impl Core {
     }
 
     /// As Chrome's incognito, a private space keeps the regular profile's refusals but asks again for what it allows.
+    /// A site without an answer is refused what the settings block.
     pub(crate) fn permission_in(
         &self,
         private: Option<Id>,
@@ -53,13 +54,23 @@ impl Core {
         kind: &str,
     ) -> Option<bool> {
         let regular = self.permission(origin, kind);
-        let Some(space) = private else {
-            return regular;
+        let known = match private {
+            None => regular,
+            Some(space) => self
+                .privates()
+                .get(&space)
+                .and_then(|p| permissions::decision(&p.permissions, origin, kind))
+                .or_else(|| regular.filter(|allow| !allow)),
         };
-        let own = self
-            .privates()
-            .get(&space)
-            .and_then(|p| permissions::decision(&p.permissions, origin, kind));
-        own.or_else(|| regular.filter(|allow| !allow))
+        known.or_else(|| {
+            let default = match kind {
+                "camera" | "microphone" => "permissionDefault.media",
+                "location" => "permissionDefault.location",
+                "notifications" => "permissionDefault.notifications",
+                _ => return None,
+            };
+            let blocked = |answer: Option<&str>| answer == Some("block");
+            self.settings.get(default, blocked).then_some(false)
+        })
     }
 }

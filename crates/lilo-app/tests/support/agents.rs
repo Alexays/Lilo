@@ -3,11 +3,13 @@ use super::{Browser, Result, WAIT, WindowApp, json};
 use lilo_core::handler::tabs::format_id;
 use std::{fs, os::unix::fs::PermissionsExt as _, path::Path};
 
-/// Speaks the protocol's first version. A prompt asks for a permission, and `sign in` for a terminal.
-const AGENT: &str = r#"#!/bin/sh
+/// Speaks the protocol's first version. A prompt asks for a permission, one of a survey for a form, one of a visit for a
+/// page, and one to prune writes in the project. `login` is its sign-in on a terminal.
+pub const AGENT: &str = r#"#!/bin/sh
 say() { printf '%s\n' "$1"; }
 answer() { say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$1}"; }
 chunk() { say "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$1\"}}}}"; }
+model() { printf '%s' "{\"id\":\"model\",\"name\":\"Model\",\"category\":\"model\",\"type\":\"select\",\"currentValue\":\"$1\",\"options\":[{\"value\":\"small\",\"name\":\"Small\"},{\"value\":\"large\",\"name\":\"Large\"}]}"; }
 if [ "$1" = login ]; then echo 'Paste the code'; read code; exit 0; fi
 while IFS= read -r line; do
 printf '%s\n' "$line" >> "$(dirname "$0")/heard"
@@ -15,20 +17,28 @@ id=$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\).*/\1/p')
 case "$line" in
 *'"protocolVersion":2'*) say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32602,\"message\":\"unknown\"}}";;
 *'"method":"initialize"'*) answer '{"protocolVersion":1,"agentCapabilities":{"loadSession":true},"authMethods":[{"id":"code","name":"Code","type":"terminal","args":["login"]}]}';;
-*'"method":"session/new"'*|*'"method":"session/load"'*) answer '{"sessionId":"s","modes":{"currentModeId":"ask","availableModes":[{"id":"ask","name":"Ask"},{"id":"code","name":"Code"}]}}';;
+*'"method":"session/new"'*|*'"method":"session/load"'*) answer '{"sessionId":"s","modes":{"currentModeId":"ask","availableModes":[{"id":"ask","name":"Ask"},{"id":"code","name":"Code"}]},"configOptions":['"$(model small)"'],"availableCommands":[{"name":"plant","description":"Plants a tree"}]}';;
+*'"method":"session/set_config_option"'*) answer "{\"configOptions\":[$(model "$(printf '%s' "$line" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')")]}";;
+*'prune the trees'*) sleep 0.5; echo pruned > notes.md; echo cut > branches.md
+  say '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"edit","title":"Edit notes.md","kind":"edit","status":"completed"}}}'
+  answer '{"stopReason":"end_turn"}';;
+*'survey the trees'*) turn=$id
+  say '{"jsonrpc":"2.0","id":"form","method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"Which trees?","requestedSchema":{"type":"object","properties":{"kind":{"type":"string"}}}}}';;
+*'visit http'*) turn=$id; page=$(printf '%s' "$line" | sed -n 's/.*visit \(http[^" ]*\).*/\1/p')
+  say "{\"jsonrpc\":\"2.0\",\"id\":\"page\",\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"s\",\"mode\":\"url\",\"elicitationId\":\"e\",\"message\":\"See the gate\",\"url\":\"$page\"}}";;
 *'"method":"session/prompt"'*) turn=$id; chunk Working
   say '{"jsonrpc":"2.0","id":"may","method":"session/request_permission","params":{"toolCall":{"title":"Run make"},"options":[{"optionId":"yes","kind":"allow_once"}]}}';;
-*'"id":"may"'*) id=$turn; chunk Done; answer '{"stopReason":"end_turn"}';;
+*'"id":"may"'*|*'"id":"form"'*|*'"id":"page"'*) id=$turn; chunk Done; answer '{"stopReason":"end_turn"}';;
 *'"id":'*) answer '{}';;
 esac
 done
 "#;
 
-fn send(b: &Browser, action: &str, payload: &str) -> Result<()> {
+pub fn send(b: &Browser, action: &str, payload: &str) -> Result<()> {
     b.command(action, &json::parse(payload)?)
 }
 
-fn set(b: &Browser, key: &str, value: &str) {
+pub fn set(b: &Browser, key: &str, value: &str) {
     let mut message = br#"{"action":"setSetting","payload":{"key":"#.to_vec();
     json::string(&mut message, key);
     message.extend_from_slice(br#","value":"#);
@@ -38,7 +48,7 @@ fn set(b: &Browser, key: &str, value: &str) {
 }
 
 /// What the front conversation shows of `key`, as text.
-fn told(b: &Browser, key: &str) -> Option<String> {
+pub fn told(b: &Browser, key: &str) -> Option<String> {
     let rows = b.conversations();
     let row = json::parse(rows.first()?).ok()?;
     let value = row.get(key)?;
@@ -49,7 +59,7 @@ fn told(b: &Browser, key: &str) -> Option<String> {
     )
 }
 
-fn reaches(b: &Browser, app: &WindowApp, state: &str, asks: bool) {
+pub fn reaches(b: &Browser, app: &WindowApp, state: &str, asks: bool) {
     let there =
         || told(b, "state").as_deref() == Some(state) && told(b, "permission").is_some() == asks;
     let done = app.run_until(WAIT, there);

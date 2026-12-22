@@ -12,6 +12,7 @@ pub mod firefox;
 pub mod safari;
 pub mod scan;
 pub mod session;
+pub mod webkit;
 
 use std::collections::HashSet;
 use std::io;
@@ -84,6 +85,8 @@ pub struct Cookie {
     pub secure: bool,
     pub http_only: bool,
     pub same_site: Option<&'static str>,
+    /// The site a cookie of an embedded page is kept apart under.
+    pub partition: Option<String>,
 }
 
 /// Chromium's and Firefox's `samesite` column.
@@ -270,6 +273,10 @@ impl Reply {
             if let Some(same_site) = cookie.same_site {
                 out.extend_from_slice(b",\"sameSite\":");
                 json::string(out, same_site);
+            }
+            if let Some(partition) = &cookie.partition {
+                out.extend_from_slice(b",\"partition\":");
+                json::string(out, partition);
             }
             out.push(b'}');
         }

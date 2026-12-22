@@ -1,0 +1,38 @@
+{
+  "module": "Lilo",
+  "lists": [{ "id": "space", "type": "SpaceEntity", "title": "Space" }],
+  "actions": [
+    {
+      "id": "openURLInLilo",
+      "type": "OpenURLInLiloIntent",
+      "title": "Open URL in Lilo",
+      "parameters": [{ "name": "url", "title": "URL", "type": "link" }],
+      "opens": true
+    },
+    {
+      "id": "openSpace",
+      "type": "OpenSpaceIntent",
+      "title": "Open Space",
+      "parameters": [{ "name": "space", "title": "Space", "type": "space" }],
+      "opens": true,
+      "phrases": ["Open a space in {app}"],
+      "symbol": "square.stack"
+    },
+    {
+      "id": "getCurrentTab",
+      "type": "GetCurrentTabIntent",
+      "title": "Get Current Tab",
+      "description": "The address of the tab shown in the front Lilo window.",
+      "returns": "link",
+      "optional": true,
+      "phrases": ["Get the current tab in {app}"],
+      "symbol": "link"
+    }
+  ],
+  "focus": {
+    "type": "LiloFocusFilter",
+    "title": "Set Lilo Space",
+    "description": "Shows this space in Lilo while the Focus is on.",
+    "parameters": [{ "name": "space", "title": "Space", "type": "space" }]
+  }
+}

@@ -5,8 +5,8 @@ use super::{
     Window, WindowApp, addons, chrome,
     history::reload,
     json,
-    links::opens,
-    page, parse_id,
+    page::{self, opens},
+    parse_id,
     profiles::Profile,
     scripts,
     surfaces::detached,
@@ -17,13 +17,14 @@ use super::{
 };
 use lilo_core::{
     handler::{Core, tabs::format_id},
+    outside::outside,
     page::{Asked, Owner, Place},
 };
 use lilo_store::{import::host, tabs::Tab};
 use std::{io::Write as _, sync::Arc, time::Duration};
 use stitch_sdk::{
     Navigate, PageState, ReplyHandle, ViewConfig,
-    window::{Clipboard, ItemState, Rect, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{ItemState, Rect, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 /// Little windows are numbered past every browser window, which count from 1.
@@ -301,9 +302,7 @@ impl Little {
             return Ok(());
         }
         if asked.place == Place::Disk {
-            let session = self.app.profiles.session(&self.profile, self.private)?;
-            session.download(&asked.url)?;
-            return Ok(());
+            return Ok(core.save_url(self.private, &asked.url)?);
         }
         let profile = Rc::clone(&self.profile);
         self.app
@@ -344,6 +343,7 @@ impl Little {
             WindowEvent::Focus(focused) => {
                 // The start card goes when the user clicks away.
                 if self.focused.replace(focused) && !focused {
+                    self.app.end_hold();
                     if self.view().is_none() {
                         return self.close();
                     }
@@ -382,7 +382,7 @@ impl Little {
             }
             "littleCopyLink" | "copyPageURL" => {
                 if let Some(view) = self.view() {
-                    Clipboard::write(&plain(view.state()?.url()))?;
+                    outside().copy(&plain(view.state()?.url()))?;
                 }
             }
             "littleClose" | "closeTab" | "closeWindow" => self.close()?,
@@ -401,7 +401,7 @@ impl Little {
             "permissionResponse" => {
                 chrome::permission::respond(&self.profile.core, self.id, self.view(), payload);
             }
-            "startWindowDrag" => drop(self.window.start_drag()),
+            "startWindowDrag" => drop(outside().start_drag(&self.window)),
             "focusPage" if self.view().is_some() => {
                 self.window.focus_embedded(self.child, "page")?;
             }

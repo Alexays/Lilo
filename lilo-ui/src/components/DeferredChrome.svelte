@@ -8,6 +8,7 @@
   import NoticeCapsule from "./banners/NoticeCapsule.svelte";
   import UndoToast from "./page/UndoToast.svelte";
   import FindBar from "./page/FindBar.svelte";
+  import HoldToQuit from "./page/HoldToQuit.svelte";
   import HoverLinkBar from "./page/HoverLinkBar.svelte";
   import ErrorPage from "./page/ErrorPage.svelte";
   import ContentPlaceholder from "./page/ContentPlaceholder.svelte";
@@ -117,6 +118,7 @@
   {/await}
 {/if}
 <HoverLinkBar />
+<HoldToQuit />
 <TabSharePicker />
 <ShareStatus />
 <AgentConnectModal />

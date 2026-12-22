@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use stitch_sdk::{Context, window::MousePhase};
 
 /// A link to hover, and on /sound a page that plays from a click, and says so in its title.
-const PAGE: &str = concat!(
+pub const PAGE: &str = concat!(
     "<title>Rose</title><body><p>Rose</p><a style='position:fixed;inset:0' href='/to'></a><script>",
     "if(location.pathname==='/sound'){document.querySelector('a').remove();document.title='Silent';",
     "const bytes=new Uint8Array(8044),v=new DataView(bytes.buffer);",

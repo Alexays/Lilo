@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use lilo_store::app::IndexedSpace;
 use lilo_store::favicons::Put;
@@ -15,10 +16,12 @@ use lilo_store::tabs::{
     Field, Folder, Id, Kind, Layout, MAX_FOLDER_DEPTH, MAX_PANES, NewNode, Section, Tab, Tabs,
 };
 use stitch_sdk::json::{self, Value};
-use stitch_sdk::{ImportedCookie, SameSite, window::Secrets};
+use stitch_sdk::{
+    ExtensionStorageArea, ImportedCookie, LocalStorageArea, SameSite, window::Secrets,
+};
 
 use super::app::{AppCore, new_props};
-use super::tabs::parse_id;
+use super::tabs::{format_id, parse_id};
 use super::{Core, PoisonError, now_ms, number, text};
 use crate::{agents::sha256, chrome};
 
@@ -26,6 +29,8 @@ const FOLDER_COLOR: &str = "#6d5ae6";
 const SPLIT_COLOR: &str = "#5865f2";
 /// The tag of a cookie import: nothing waits for its reply.
 const COOKIES: u64 = u64::MAX;
+/// The tag of an import into an extension's storage, which Stitch keeps beside the items.
+const STORAGE: u64 = u64::MAX - 1;
 
 fn list<'v>(value: &'v Value<'v>, key: &str) -> &'v [Value<'v>] {
     value.get(key).and_then(Value::as_array).unwrap_or_default()
@@ -196,6 +201,8 @@ fn cookies(
     if asked > 0 && answered == 0 {
         return Err("other".into());
     }
+    // A Secure cookie keeps out a plain one of its name that comes after it.
+    out.sort_by_key(|cookie| cookie.secure);
     Ok(out)
 }
 
@@ -206,12 +213,16 @@ fn cookie(row: &Value<'_>, now: f64) -> Option<ImportedCookie> {
     }
     let secure = row.get("secure").is_some_and(Value::truthy);
     let field = |key| text(row, key).unwrap_or_default().into();
-    let domain: Box<str> = field("domain");
+    let mut domain: Box<str> = field("domain");
+    // Chrome has no cookie for all of localhost, only for the host itself.
+    if let Some(host) = domain.strip_prefix('.').filter(|host| !host.contains('.')) {
+        domain = host.into();
+    }
     Some(ImportedCookie {
         name: field("name"),
         value: field("value"),
         path: field("path"),
-        partition: "".into(),
+        partition: field("partition"),
         expiry: expiry.unwrap_or(0.0),
         secure,
         http_only: row.get("httpOnly").is_some_and(Value::truthy),
@@ -463,6 +474,90 @@ impl Core {
         Ok(pages.len())
     }
 
+    /// The cookies a Lilo that ran on WebKit left for this profile in `webkit`, for a session no page used yet. Stitch
+    /// has them on its disk whole or not at all. A file missing or damaged brings none.
+    pub fn bring_webkit_cookies(&self, webkit: &Path) {
+        // WebKit names a store in lowercase.
+        let store = webkit
+            .join("WebsiteDataStore")
+            .join(format_id(self.profile).to_ascii_lowercase());
+        let file = store.join("Cookies/Cookies.binarycookies");
+        if !file.is_file() {
+            return;
+        }
+        let string = |text: &str| Value::String(text.to_owned().into());
+        let payload = Value::Object(vec![
+            ("kinds".into(), Value::Array(vec![string("cookies")])),
+            ("cookies".into(), string(&file.to_string_lossy())),
+        ]);
+        let mut reply = Vec::new();
+        if import::run("safari", &payload, &mut reply).is_ok()
+            && let Ok(reply) = json::parse(&reply)
+        {
+            let _ = self.bring_cookies(&reply, || Err("other".into()));
+        }
+    }
+
+    /// The `localStorage` a Lilo that ran on WebKit left for this profile in `webkit`, for a session no page used yet.
+    /// `unused` tells the profile's first open. The folder keeps a mark from then until Stitch has all on its disk, and
+    /// an open that finds it brings the rest: a key the profile has by then stays as it is.
+    pub fn bring_webkit_local_storage(&self, webkit: &Path, unused: bool) {
+        let store = webkit
+            .join("WebsiteDataStore")
+            .join(format_id(self.profile).to_ascii_lowercase());
+        let mark = format!("{} webkitLocalStorage", format_id(self.profile));
+        let state = &self.home.state;
+        if !store.join("Origins").is_dir() || !unused && state.get(&mark, |value| value.is_none()) {
+            return;
+        }
+        state.set(&mark, Some("true"));
+        let mut areas = Vec::new();
+        import::webkit::local_storage(&store, |area| {
+            // Stitch takes none of an extension's pages.
+            areas.extend(LocalStorageArea::new(
+                &area.origin,
+                Some(&area.top),
+                &area.items,
+            ));
+        });
+        let home = Arc::clone(&self.home);
+        if let Some(profile) = self.profile(None) {
+            let _ = profile.import_local_storage(areas, move |added| {
+                if added.is_ok() {
+                    home.state.set(&mark, None);
+                }
+            });
+        }
+    }
+
+    /// The storage a Lilo that ran on WebKit left for the extension `id` in `webkit`, for one about to load that never
+    /// kept any in Stitch. Stitch replaces an area's file whole, and applies an import before the extension reads.
+    pub fn bring_webkit_storage(&self, webkit: &Path, id: &str) {
+        let left = webkit
+            .join("WebExtensions")
+            .join(format_id(self.profile))
+            .join(id);
+        let kept = self.dir.join("Stitch/extensions").join(id);
+        for (file, name, area) in [
+            ("LocalStorage.db", "local", ExtensionStorageArea::Local),
+            ("SyncStorage.db", "sync", ExtensionStorageArea::Sync),
+        ] {
+            let file = left.join(file);
+            let files = [
+                format!("storage-{name}.v2.json"),
+                format!("storage-{name}.json"),
+            ];
+            let unused = |file: &String| matches!(kept.join(file).try_exists(), Ok(false));
+            if file.is_file()
+                && files.iter().all(unused)
+                && let Ok(items) = import::with_copy(&file, import::webkit::extension_storage)
+                && let Some(profile) = self.profile(None)
+            {
+                let _ = profile.import_extension_storage(id, area, &items, STORAGE);
+            }
+        }
+    }
+
     fn bring_cookies(
         &self,
         reply: &Value<'_>,
@@ -512,6 +607,7 @@ mod tests {
                 name: "Default".into(),
                 dir: self.home.join(dir),
                 kinds: Vec::new(),
+                extensions: Vec::new(),
             };
             let source = Source {
                 id,
@@ -775,5 +871,28 @@ mod tests {
         let space = fixture.core.space_named("Work").unwrap();
         assert_ne!(space, 1);
         assert_eq!(fixture.core.space_named(" Work ").unwrap(), space);
+    }
+
+    #[test]
+    fn a_plain_cookie_comes_before_the_secure_one_that_would_keep_it_out() {
+        let reply = json::parse(
+            r#"{"cookies":[
+                {"domain":"www.example.com","name":"id","value":"1","path":"/","secure":true},
+                {"domain":".example.com","name":"id","value":"2","path":"/","partition":"https://top.example"},
+                {"domain":".localhost","name":"id","value":"3","path":"/"}]}"#,
+        );
+        let cookies = cookies(&reply.unwrap(), 0.0, || Err("asked".into())).unwrap();
+        let found: Vec<_> = cookies
+            .iter()
+            .map(|c| (&*c.domain, c.host_only, &*c.partition))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (".example.com", false, "https://top.example"),
+                ("localhost", true, ""),
+                ("www.example.com", true, "")
+            ]
+        );
     }
 }

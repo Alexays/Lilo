@@ -8,6 +8,8 @@ pub struct Fake {
     answers: Box<Answers>,
     pub sent: Mutex<Vec<(String, Json)>>,
     pub state: Mutex<State>,
+    /// Where the agent's mouse went.
+    pub points: Mutex<Vec<(f64, f64)>>,
     page: OnceLock<Weak<Page>>,
 }
 
@@ -35,6 +37,9 @@ impl Surface for Shared {
         }
         Ok(())
     }
+    fn point(&self, at: (f64, f64)) {
+        self.0.points.lock().unwrap().push(at);
+    }
 }
 
 /// What a script's value comes back as.
@@ -58,6 +63,7 @@ pub fn fake(
             url: url.to_owned(),
             ..State::default()
         }),
+        points: Mutex::default(),
         page: OnceLock::new(),
     });
     let page = Page::open(Box::new(Shared(Arc::clone(&fake))), None);
@@ -108,6 +114,7 @@ fn a_page_that_goes_ends_the_calls_that_wait_on_it() {
         fn go(&self, _: Go) -> Result<(), ToolError> {
             Ok(())
         }
+        fn point(&self, _: (f64, f64)) {}
     }
     let page = Page::open(Box::new(Silent), None);
     let late = page.call("DOM.enable", object! {}, Duration::from_millis(5));

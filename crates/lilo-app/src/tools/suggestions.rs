@@ -1,6 +1,6 @@
 //! What the search engine suggests for the text of the command bar, fetched one query at a time.
 use crate::{Host, Result, pages::escaped};
-use lilo_core::chrome;
+use lilo_core::{chrome, outside::outside};
 use std::{
     cell::{Cell, RefCell},
     time::{Duration, Instant},
@@ -90,7 +90,7 @@ impl Host {
             if warmed.is_none_or(|(name, at)| name != engine.name || at.elapsed() >= WARM) {
                 state.warmed.set(Some((engine.name, Instant::now())));
                 self.session(self.private_space())?
-                    .preconnect(engine.origin)?;
+                    .preconnect(&outside().address(engine.origin))?;
             }
         }
         state
@@ -123,14 +123,17 @@ impl Host {
         };
         let address = format!("{head}{}{tail}", escaped(text, b'-'));
         let window = self.id;
-        self.session(self.private_space())?
-            .fetch(&address, LARGEST, move |found| {
+        self.session(self.private_space())?.fetch(
+            &outside().address(&address),
+            LARGEST,
+            move |found| {
                 super::back(window, move |window| {
                     let found = found.map(|found| parse(&found.body)).unwrap_or_default();
                     chrome::send(window.id, &answer(&query, &found));
                     window.next_suggestions()
                 });
-            })?;
+            },
+        )?;
         state.busy.set(true);
         Ok(())
     }

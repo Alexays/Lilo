@@ -6,12 +6,13 @@ use super::{
     session::Session,
 };
 use crate::words::say;
+use lilo_core::outside::outside;
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
     time::{Duration, Instant},
 };
-use stitch_sdk::window::{KeepAwake, Notifications, WindowApp};
+use stitch_sdk::window::{KeepAwake, WindowApp};
 
 /// A command that prints nothing works for this long, unless the user says it does until it is done.
 const SILENT: Duration = Duration::from_mins(5);
@@ -103,7 +104,7 @@ impl App {
             if left.is_zero() {
                 (awake.held, awake.spent) = (None, true);
                 let why = say("Commands kept the Mac awake for the maximum duration.");
-                let _ = Notifications::post("awake", &say("Sleep is back on"), &why, true, &[]);
+                let _ = outside().notify("awake", &say("Sleep is back on"), &why, true, &[]);
             } else if left < Duration::MAX {
                 next = next.into_iter().chain([left]).min();
             }

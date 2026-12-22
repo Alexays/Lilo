@@ -18,6 +18,7 @@ use lilo_core::{
     conversations::{For, Host, News, Ways},
     handler::tabs::format_id,
     object,
+    outside::outside,
 };
 use lilo_store::tabs::Node;
 use std::{
@@ -28,7 +29,7 @@ use std::{
     sync::{Arc, mpsc},
     time::Duration,
 };
-use stitch_sdk::window::{Attention, Dialog, Notifications, WindowApp};
+use stitch_sdk::window::{Attention, Dialog, NotificationButton, Notifications, WindowApp};
 
 /// Starts the identifier of a conversation's notification, which its tab ends.
 pub(super) const NOTIFICATION: &str = "lilo.conversation.";
@@ -344,9 +345,13 @@ impl App {
             title
         };
         let id = format!("{NOTIFICATION}{}", format_id(tab));
-        let buttons = buttons.iter().map(|(id, title)| (&**id, &**title));
+        let buttons = buttons.iter().map(|(id, title)| NotificationButton {
+            id,
+            title,
+            reply: None,
+        });
         let buttons: Vec<_> = buttons.collect();
-        let _ = Notifications::post(&id, &title, body, sound, &buttons);
+        let _ = outside().notify(&id, &title, body, sound, &buttons);
     }
 
     /// Sends every window the conversations, once per turn.

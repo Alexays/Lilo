@@ -14,10 +14,10 @@ function receive(page: Page, messages: Record<string, unknown>[]) {
 	}, messages);
 }
 
-async function openAskBar(page: Page) {
+async function openAskBar(page: Page, settings: Record<string, string> = {}) {
 	await bootChrome(page, initialWorld());
 	await receive(page, [
-		{ event: "settingsLoaded", settings: { agentsEnabled: "true" } },
+		{ event: "settingsLoaded", settings: { agentsEnabled: "true", ...settings } },
 		{ event: "openAskBar", selection: "" },
 		{ event: "agentCatalog", agents, projects: ["/Users/example/Code/acme"], home: "/Users/example" },
 	]);
@@ -43,6 +43,18 @@ test("a conversation starts without a folder, the agent working in one of its ow
 	const start = (await sentCommands(page)).find((command) => command.action === "startConversation");
 	expect(start?.payload).toMatchObject({ agentId: "claude-acp", cwd: "", text: "Summarize this page", background: false });
 	expect(start?.payload).not.toHaveProperty("ownCopy");
+});
+
+test("a conversation starts in the project of the last one once projects are on", async ({ page }) => {
+	const bar = await openAskBar(page, { agentsProjectFolders: "true", agentsLastProject: "/Users/example/Code/acme" });
+	const picker = bar.getByRole("button", { name: "Project", exact: true });
+	await expect(picker).toContainText("acme");
+	await bar.getByRole("combobox").fill("Fix the build");
+	await bar.getByRole("button", { name: "Start" }).click();
+
+	const sent = await sentCommands(page);
+	expect(sent.find((c) => c.action === "startConversation")?.payload).toMatchObject({ cwd: "/Users/example/Code/acme" });
+	expect(sent.find((c) => c.action === "setSetting" && c.payload.key === "agentsLastProject")?.payload.value).toBe("/Users/example/Code/acme");
 });
 
 test("a sign-in shows as the reply under the prompt, which waits for it instead of failing", async ({ page }) => {

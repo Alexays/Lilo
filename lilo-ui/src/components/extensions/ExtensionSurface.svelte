@@ -29,7 +29,8 @@
       <UiIconButton label={t("common.close")} icon="close" size={24} onclick={close} />
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Stitch routes focus to the hosted document.) -->
-    <stitch-surface role="document" name="extension" aria-label={label} tabindex="0" onfocus={() => postMessage("focusExtensionSurface")}></stitch-surface>
+    <stitch-surface role="document" name="extension" aria-label={label} tabindex="0" onfocus={() => postMessage("focusExtensionSurface")}
+      {@attach (node: HTMLElement) => node.focus({ preventScroll: true })}></stitch-surface>
   </section>
 {/if}
 

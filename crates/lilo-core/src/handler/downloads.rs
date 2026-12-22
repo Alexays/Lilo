@@ -3,8 +3,8 @@
 
 mod files;
 mod transfer;
-use std::collections::HashMap;
 use std::io::{self, Write as _};
+use std::{collections::HashMap, time::Instant};
 
 use lilo_store::{
     downloads::{Download, Downloads},
@@ -14,13 +14,24 @@ use stitch_sdk::json::Value;
 
 use super::{now_ms, tabs::format_id, text};
 
+pub use transfer::on_download_end;
+
+/// One at work, on the row `row`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Transfer {
+    pub row: i64,
+    /// When its speed was last measured, the bytes it then had, and that speed in bytes a second.
+    measured: Option<(Instant, i64)>,
+    speed: i64,
+}
+
 #[derive(Debug, Default)]
 pub struct Lists {
     pub profile: Downloads,
-    /// The row of each transfer, by its private space and its id in that space's Stitch profile.
-    pub(super) active: HashMap<(Option<Id>, u64), i64>,
-    /// The row each transfer the user asked again for starts over, until the server answers.
-    pub(super) retried: HashMap<(Option<Id>, u64), i64>,
+    /// By its private space and its id in that space's Stitch profile.
+    pub(super) active: HashMap<(Option<Id>, u64), Transfer>,
+    /// The transfers Lilo started for the user, until the server answers: the row each starts over, zero for a new one.
+    pub(super) asked: HashMap<(Option<Id>, u64), i64>,
     /// A private space's, by its partition.
     pub private: HashMap<String, Downloads>,
 }

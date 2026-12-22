@@ -198,6 +198,14 @@ enum Counting {
     Again,
 }
 
+impl Talk {
+    /// Without a project: in a folder Lilo made for it, as the interface tells it.
+    fn alone(&self) -> bool {
+        let parent = self.folder.parent();
+        parent.is_some_and(|parent| parent.ends_with("Agents/Folders"))
+    }
+}
+
 /// What an agent says it can do.
 #[derive(Debug, Default)]
 #[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
@@ -654,11 +662,15 @@ impl Host {
         self.folder.join("Conversations").join(name)
     }
 
-    /// Writes the thread to the disk.
+    /// Writes the thread to the disk, unless its conversation is gone for good.
     fn save(&self, conversation: &Conversation) {
         let one = lock(&self.writing);
+        let tab = conversation.tab;
+        if self.find(tab).is_none() && !lock(&self.closed).contains(&tab) {
+            return;
+        }
         let text = conversation.talk().thread.write();
-        let file = self.file(conversation.tab);
+        let file = self.file(tab);
         let folder = file.parent().map_or(Ok(()), fs::create_dir_all);
         let saved = folder.and_then(|()| catalog::replace(&file, &text));
         drop(one);

@@ -1,8 +1,11 @@
 //! What the user does with a download's file and its row.
 use super::{Host, Result, Value, context::Menu, tabs::message, words::say};
+use lilo_core::{
+    handler::{self, tabs::format_id},
+    outside::outside,
+};
 use lilo_store::downloads::Download;
 use std::path::Path;
-use stitch_sdk::window::{Dialog, Shell};
 
 /// Files that run when opened. Archives are left out: what they hold is quarantined as it comes out.
 const RISKY: [&str; 16] = [
@@ -27,6 +30,20 @@ const RISKY: [&str; 16] = [
 fn risky(path: &Path) -> bool {
     let extension = path.extension().and_then(|ext| ext.to_str());
     extension.is_some_and(|ext| RISKY.contains(&ext.to_lowercase().as_str()))
+}
+
+/// Tells the user of the downloads that end.
+pub(super) fn listen() {
+    handler::on_download_end(|core, row| {
+        let done = row.state == "complete";
+        let title = say(if done {
+            "Download Complete"
+        } else {
+            "Download Failed"
+        });
+        let id = format!("download-{}-{}", format_id(core.profile_id()), row.id);
+        let _ = outside().notify(&id, &title, &row.filename, done, &[]);
+    });
 }
 
 /// A row's menu, by what the row and its file are now.
@@ -61,7 +78,7 @@ impl Host {
         let core = self.core();
         if action == "showDownloadsFolder" {
             if let Some(dir) = core.downloads_folder(private) {
-                Shell::open_path(&dir)?;
+                outside().open_path(&dir)?;
             }
             return Ok(());
         }
@@ -78,11 +95,11 @@ impl Host {
             return Ok(());
         };
         match action {
-            "showDownloadInFinder" => return Ok(Shell::reveal(&path)?),
-            "quickLookDownload" => return Ok(self.window.quick_look(&[path])?),
+            "showDownloadInFinder" => return Ok(outside().reveal(&path)?),
+            "quickLookDownload" => return Ok(outside().quick_look(&self.window, path)?),
             "startDownloadDrag" => {
                 // Refused once the button is up again, which is only a click.
-                let _ = self.window.drag_files(&[path]);
+                let _ = outside().drag_file(&self.window, path);
                 return Ok(());
             }
             _ => {}
@@ -92,11 +109,11 @@ impl Host {
             let text = say("%@ was downloaded from the internet. Open it anyway?");
             let text = text.replace("%@", &name);
             let title = say("Open this download?");
-            if !Dialog::confirm(&title, &text, &say("Open"), &say("Cancel"))? {
+            if !outside().confirm(&title, &text, &say("Open"), &say("Cancel"))? {
                 return Ok(());
             }
         }
-        Shell::open_path(&path)?;
+        outside().open_path(&path)?;
         Ok(())
     }
 }

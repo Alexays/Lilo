@@ -7,16 +7,20 @@ use lilo_store::{
     downloads::Downloads,
     favicons::{self, Favicons},
     history::{History, site_host},
+    import,
     settings::Settings,
+    states::States,
     tabs::{Field, Kind, Tab, Tabs},
     zoom::Zoom,
 };
 use std::{
+    cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     fs,
     hash::{BuildHasher, DefaultHasher, Hasher, RandomState},
     path::Path,
 };
+use stitch_sdk::{ProfileHandle, ViewConfig, ViewState};
 
 pub type Fields = BTreeMap<String, String>;
 pub type Rows = BTreeMap<String, Fields>;
@@ -25,7 +29,7 @@ pub type Rows = BTreeMap<String, Fields>;
 pub struct Census(pub BTreeMap<&'static str, Rows>);
 
 /// What each kind counts, in the order of the report.
-pub const KINDS: [&str; 23] = [
+pub const KINDS: [&str; 25] = [
     "profiles",
     "spaces",
     "windows",
@@ -46,8 +50,10 @@ pub const KINDS: [&str; 23] = [
     "zoom levels",
     "extensions",
     "extension files",
+    "extension storage",
     "extension data",
     "site storage",
+    "cookies",
     "other files",
 ];
 
@@ -92,6 +98,27 @@ fn files(dir: &Path, skip: &[&str]) -> Result<BTreeMap<String, String>> {
     Ok(found)
 }
 
+/// The place in a history Stitch saved with its addresses, then its titles.
+fn stack(bytes: &[u8]) -> Option<(String, String)> {
+    let (&1, mut rest) = bytes.split_first()? else {
+        return None;
+    };
+    let number = |rest: &mut &[u8]| {
+        let value = u32::from_le_bytes(rest.split_off(..4)?.try_into().ok()?);
+        usize::try_from(value).ok()
+    };
+    let (at, count) = (number(&mut rest)?, number(&mut rest)?);
+    let (mut urls, mut titles) = (at.to_string(), String::new());
+    for _ in 0..count {
+        for (sep, all) in [(' ', &mut urls), ('\n', &mut titles)] {
+            let length = number(&mut rest)?;
+            all.push(sep);
+            all.push_str(std::str::from_utf8(rest.split_off(..length)?).ok()?);
+        }
+    }
+    rest.is_empty().then_some((urls, titles))
+}
+
 impl Census {
     /// Opening a store can tidy its files, so the ones of `root` are read from a copy in `scratch`.
     pub fn take(root: &Path, scratch: &Path) -> Result<Self> {
@@ -133,6 +160,116 @@ impl Census {
         Ok(census)
     }
 
+    /// The cookies WebKit left for the profiles, each as the engine is to keep it. A damaged file holds none.
+    pub fn webkit_cookies(&mut self, webkit: &Path) {
+        let stores = webkit.join("WebsiteDataStore");
+        for key in self.rows("profiles").clone().into_keys() {
+            let profile = key.trim_start_matches("profile ");
+            let store = stores.join(profile.to_ascii_lowercase());
+            let Ok(bytes) = fs::read(store.join("Cookies/Cookies.binarycookies")) else {
+                continue;
+            };
+            let mut cookies = import::safari::cookies(&bytes).unwrap_or_default();
+            // WebKit names one site in two ways and may hold a cookie under each: the newest counts.
+            cookies.sort_by(|a, b| a.created.partial_cmp(&b.created).unwrap_or(Ordering::Equal));
+            for cookie in cookies {
+                let partition = cookie.partition.unwrap_or_default();
+                // Chrome has no cookie for all of localhost, only for the host itself.
+                let host = cookie.domain.strip_prefix('.');
+                let host = host.filter(|host| !host.contains('.'));
+                let key = [
+                    profile,
+                    host.unwrap_or(&cookie.domain),
+                    &cookie.path,
+                    &cookie.name,
+                    &partition,
+                ]
+                .join(" ");
+                // Without Secure, None counts as nothing said.
+                let site = cookie
+                    .same_site
+                    .filter(|site| *site != "none" || cookie.secure);
+                let expires = cookie
+                    .expires
+                    .map_or_else(|| "session".into(), |at| format!("{at:.0}"));
+                let fields = row([
+                    ("value", cookie.value),
+                    ("expires", expires),
+                    ("secure", cookie.secure.to_string()),
+                    ("script", (!cookie.http_only).to_string()),
+                    ("same site", site.unwrap_or_default().to_owned()),
+                    ("partition", partition),
+                ]);
+                self.put("cookies", key, fields);
+            }
+        }
+    }
+
+    /// The storage WebKit left for the extensions that run and have none in Stitch, as the engine is to keep it.
+    pub fn webkit_extensions(&mut self, webkit: &Path) -> Result<()> {
+        for (key, row) in self.rows("extensions").clone() {
+            let [profile, "extension", id] = key.split(' ').collect::<Vec<_>>()[..] else {
+                continue;
+            };
+            let file = webkit.join(format!("WebExtensions/{profile}/{id}/LocalStorage.db"));
+            let area = format!("{profile} {id}/storage-local ");
+            let mut kept = self.rows("extension storage").keys();
+            if row["value"].contains(r#""enabled":false"#)
+                || !file.is_file()
+                || kept.any(|key| key.starts_with(&area))
+            {
+                continue;
+            }
+            let items = import::with_copy(&file, import::webkit::extension_storage)?;
+            for (key, value) in crate::json::parse(&items)?.as_object().unwrap_or_default() {
+                self.put(
+                    "extension storage",
+                    format!("{area}{key}"),
+                    one("value", value),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The cookies the session of `profile` told, an answer of the inspector.
+    pub fn told_cookies(&mut self, profile: &str, answer: &str) -> Result<()> {
+        let answer = crate::json::parse(answer)?;
+        let cookies = answer
+            .get("result")
+            .and_then(|result| result.get("cookies"));
+        for cookie in cookies.and_then(Value::as_array).ok_or("no cookies told")? {
+            let text = |key| cookie.get(key).and_then(Value::as_str).unwrap_or_default();
+            let flag = |key| cookie.get(key).is_some_and(Value::truthy);
+            let top = cookie
+                .get("partitionKey")
+                .and_then(|key| key.get("topLevelSite"));
+            let partition = top.and_then(Value::as_str).unwrap_or_default().to_owned();
+            let expires = match cookie.get("expires").and_then(Value::as_f64) {
+                Some(at) if !flag("session") => format!("{at:.0}"),
+                _ => "session".into(),
+            };
+            let fields = row([
+                ("value", text("value").to_owned()),
+                ("expires", expires),
+                ("secure", flag("secure").to_string()),
+                ("script", (!flag("httpOnly")).to_string()),
+                ("same site", text("sameSite").to_ascii_lowercase()),
+                ("partition", partition.clone()),
+            ]);
+            let key = [
+                profile,
+                text("domain"),
+                text("path"),
+                text("name"),
+                &partition,
+            ]
+            .join(" ");
+            self.put("cookies", key, fields);
+        }
+        Ok(())
+    }
+
     pub fn rows(&self, kind: &str) -> &Rows {
         &self.0[kind]
     }
@@ -166,7 +303,14 @@ impl Census {
                 [_, "extension" | "access", _] => "extensions",
                 _ => "app state",
             };
-            self.put(kind, key.into(), one("value", value));
+            // The order of a record's fields says nothing.
+            let sorted = crate::json::parse(value).ok().and_then(|value| {
+                let mut fields = value.as_object()?.to_vec();
+                fields.sort_by(|a, b| a.0.cmp(&b.0));
+                Some(Value::Object(fields).to_string())
+            });
+            let value = sorted.unwrap_or_else(|| value.to_owned());
+            self.put(kind, key.into(), one("value", &value));
         });
         Ok(())
     }
@@ -280,16 +424,51 @@ impl Census {
             self.put("archived tabs", format_id(entry.id), fields);
         }
         for entry in tabs.recently_closed() {
-            let fields = one("tabs", &format!("{:?} {:?}", entry.at, entry.tabs));
+            let mut fields = one("tabs", &format!("{:?} {:?}", entry.at, entry.tabs));
+            // The address each comes back on, with the history of its id.
+            fields.extend(entry.tabs.iter().map(|placed| {
+                let url = placed.tab.get(Field::Url).unwrap_or_default();
+                (format_id(placed.id), url.to_owned())
+            }));
             self.put("recently closed", format!("{profile} {}", entry.id), fields);
         }
     }
 
     /// What the engine and the extensions keep beside the stores.
     fn disk(&mut self, profile: &str, dir: &Path) -> Result<()> {
-        for (name, digest) in files(&dir.join("states"), &[])? {
-            let tab = name.rsplit('/').next().unwrap_or_default().to_owned();
-            self.put("tab histories", tab, one("content", &digest));
+        let mut states = States::open(dir);
+        for name in files(&dir.join("states"), &[])?.into_keys() {
+            let (space, tab) = name.split_once('/').unwrap_or_default();
+            let bytes = states.read(space, tab)?.unwrap_or_default();
+            let open = self.rows("tabs").get(tab).and_then(|tab| tab.get("url"));
+            let mut closed = self.rows("recently closed").values();
+            let url = open.or_else(|| closed.find_map(|entry| entry.get(tab)));
+            let (state, pages) = (ViewState::new(1., 1., 1.), stack(&bytes));
+            let config = ViewConfig::new(
+                ProfileHandle::from_raw(1),
+                url.map_or("", String::as_str),
+                state,
+            );
+            let restores = match &pages {
+                _ if !config
+                    .session_state_if_current(&bytes)
+                    .session_state
+                    .is_empty() =>
+                {
+                    "yes"
+                }
+                Some(_) if url.is_none() => "no tab",
+                Some(_) => "stands elsewhere",
+                None if bytes.is_empty() => "no page",
+                None => "unreadable",
+            };
+            let (urls, titles) = pages.unwrap_or_default();
+            let fields = row([
+                ("restores", restores.to_owned()),
+                ("pages", urls),
+                ("titles", titles),
+            ]);
+            self.put("tab histories", tab.to_owned(), fields);
         }
         for folder in ["Extensions", "UnpackedExtensions"] {
             for entry in fs::read_dir(dir.join(folder)).into_iter().flatten() {
@@ -305,20 +484,37 @@ impl Census {
         }
         let data = dir.join("Stitch/extensions");
         for name in files(&data, &[])?.into_keys() {
+            // The engine moves an area to a second format, which holds the items one level down, and may keep the first.
+            let (area, moved) = match name.strip_suffix(".v2.json") {
+                Some(area) => (area, true),
+                None => (name.trim_end_matches(".json"), false),
+            };
+            if !moved && data.join(format!("{area}.v2.json")).exists() {
+                continue;
+            }
+            let kind = if area.contains("/storage-") {
+                "extension storage"
+            } else {
+                "extension data"
+            };
             let bytes = fs::read(data.join(&name))?;
             let value = crate::json::parse(std::str::from_utf8(&bytes).unwrap_or_default());
-            match value.as_ref().map(Value::as_object) {
-                Ok(Some(entries)) => {
-                    for (key, value) in entries {
-                        let key = format!("{profile} {name} {key}");
-                        self.put("extension data", key, one("value", value));
-                    }
+            let value = value.as_ref().ok();
+            let items = value.and_then(|value| {
+                if moved {
+                    value.get("items")
+                } else {
+                    Some(value)
                 }
-                _ => self.put(
-                    "extension data",
-                    format!("{profile} {name}"),
-                    one("bytes", &bytes.len()),
-                ),
+            });
+            if let Some(entries) = items.and_then(Value::as_object) {
+                for (key, value) in entries {
+                    let key = format!("{profile} {area} {key}");
+                    self.put(kind, key, one("value", value));
+                }
+            } else {
+                let row = one("bytes", &bytes.len());
+                self.put(kind, format!("{profile} {area}"), row);
             }
         }
         for folder in [

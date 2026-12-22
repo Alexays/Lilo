@@ -3,6 +3,7 @@ use super::{
     Host, Result, Value, chrome, host, json, onboarding::version, system::completed, tabs::plain,
     web_url,
 };
+use lilo_core::outside::outside;
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -10,7 +11,6 @@ use std::{
     io::Write as _,
     time::{SystemTime, UNIX_EPOCH},
 };
-use stitch_sdk::window::Clipboard;
 
 const MARKS: usize = 256;
 const ERRORS: usize = 100;
@@ -185,7 +185,7 @@ impl Host {
                 chrome::send(self.id, &diagnostics.metrics(recording));
             }
             "copyDiagnosticsReport" => {
-                let copied = Clipboard::write(&plain(&diagnostics.report())).is_ok();
+                let copied = outside().copy(&plain(&diagnostics.report())).is_ok();
                 let message = if copied {
                     "Diagnostics report copied"
                 } else {

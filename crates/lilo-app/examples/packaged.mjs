@@ -67,6 +67,13 @@ async function tools(at, data) {
   }
 }
 
+// What the system reads of the actions Lilo answers.
+const actions = fs.readFileSync(join(app, "Contents/Resources/Metadata.appintents/extract.actionsdata"), "utf8");
+const intents = JSON.parse(fs.readFileSync("crates/lilo-app/intents.json", "utf8"));
+for (const { type } of [...intents.actions, ...intents.lists, intents.focus]) {
+  assert.ok(actions.includes(`"${type}"`), `the package does not describe ${type}`);
+}
+
 let lilo;
 try {
   // An app of its own identifier, so that the system never takes one for the other.

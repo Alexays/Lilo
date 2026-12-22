@@ -15,6 +15,7 @@ mod folder;
 mod history;
 mod icons;
 mod imports;
+mod intents;
 mod links;
 mod little;
 mod locks;
@@ -26,6 +27,7 @@ mod package;
 mod pages;
 mod processes;
 mod profiles;
+mod quit;
 mod saved;
 mod screen_time;
 mod scripts;
@@ -48,6 +50,7 @@ mod updates;
 mod usage;
 mod windows;
 mod words;
+use lilo_core::outside::outside;
 use lilo_core::{
     chrome,
     handler::{
@@ -65,8 +68,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::SystemTime;
 use stitch_sdk::window::{
-    CalendarEvent, ChildId, ItemState, MenuAction, MenuItem, ScriptCall, ScriptValue, Shell,
-    Window, WindowApp,
+    CalendarEvent, ChildId, Intent, IntentValue, ItemState, KeyEvent, MenuAction, MenuItem, Quit,
+    ScriptCall, ScriptValue, UsagePage, Window, WindowApp, WindowEvent,
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
@@ -141,14 +144,17 @@ impl std::fmt::Debug for Browser {
 }
 
 impl Browser {
+    /// Opens the folder `dir`. `key` answers the one a profile's session is sealed under, and `webkit` is where a Lilo on
+    /// WebKit kept what its pages and extensions stored.
     pub fn open(
         runtime: &Rc<WindowApp>,
         context: &'static Context,
         dir: &Path,
         create: windows::Create,
         key: impl Fn(&Path) -> std::io::Result<[u8; 32]> + 'static,
+        webkit: Option<std::path::PathBuf>,
     ) -> Result<Self> {
-        let app = App::open(runtime, context, dir, create, Box::new(key))?;
+        let app = App::open(runtime, context, dir, create, Box::new(key), webkit)?;
         Ok(Self { app })
     }
     /// Fetches the content blocker's lists when they are old, from now on.
@@ -201,6 +207,26 @@ impl Browser {
     pub fn choose(&self, command: &str) {
         self.app.choose(command);
     }
+    /// Whether Lilo ends when it is asked to.
+    pub fn may_quit(&self, by: Quit) -> bool {
+        self.app.may_quit(by)
+    }
+    /// Whether the app takes a key, as when the system hands it one before the menus.
+    pub fn press(&self, event: &KeyEvent) -> bool {
+        self.app.press(event)
+    }
+    /// Tells the front window what the system tells it.
+    pub fn window_event(&self, event: WindowEvent) {
+        self.front().window_event(event);
+    }
+    /// Each pane on screen, with the page Screen Time counts there.
+    pub fn usage(&self) -> Vec<(&'static str, Option<UsagePage>)> {
+        self.front().usage()
+    }
+    /// Covers the page of a pane, as a limit of the user does.
+    pub fn block(&self, pane: &str) -> Result<()> {
+        self.front().silence(pane)
+    }
     /// Shows the card of `events` as if the calendars had them.
     pub fn meet(&self, events: &[CalendarEvent]) {
         self.app.show_events(events, SystemTime::now());
@@ -208,6 +234,10 @@ impl Browser {
     /// Answers a script about the front window.
     pub fn script(&self, call: &ScriptCall<'_>) -> std::result::Result<ScriptValue, String> {
         self.front().script(call)
+    }
+    /// Answers an action of Shortcuts, or the Focus filter.
+    pub fn intent(&self, intent: &Intent) -> Result<IntentValue> {
+        self.app.intent(intent)
     }
     /// Opens a link another app hands over.
     pub fn open_link(&self, url: &str) -> Result<()> {
@@ -285,7 +315,7 @@ impl Host {
             let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
             let restyles = action == "updateSpace"
                 || setting && key.is_some_and(|key| key.starts_with("terminal"));
-            let locale = setting && key == Some("locale");
+            let menus = setting && matches!(key, Some("locale" | "showDevelopMenu"));
             let lists = setting && key.is_some_and(|key| filters::CHOICES.contains(&key));
             let rules = setting && key.is_some_and(|key| filters::RULES.contains(&key));
             let agents = setting && key == Some("agentControlEnabled");
@@ -294,6 +324,7 @@ impl Host {
             let icon = setting && matches!(key, Some("appIcon" | "seasonalAppIcon"));
             let devices = setting && key == Some(setups::ENABLED);
             let meetings = setting && key == Some(meetings::ENABLED);
+            let guards = setting && key == Some("folderAutoLockMinutes");
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
@@ -321,7 +352,7 @@ impl Host {
             if talks {
                 self.app.follow_conversations();
             }
-            if locale {
+            if menus {
                 self.app.refresh_menus().unwrap_or_else(Self::alert);
             }
             if hot_key {
@@ -335,6 +366,9 @@ impl Host {
             }
             if meetings {
                 self.app.follow_meetings(true);
+            }
+            if guards {
+                self.app.guard_folders().unwrap_or_else(Self::alert);
             }
             self.app.settle().unwrap_or_else(Self::alert);
         } else {
@@ -380,6 +414,7 @@ impl Host {
                         self.app.profiles.sync_addons(&profile, true);
                         self.app.index_bookmarks(profile.core.profile_id());
                     }
+                    self.app.recheck_extension_updates()?;
                     self.app.show_icon();
                     self.app.follow_devices();
                     self.app.follow_meetings(false);
@@ -391,8 +426,8 @@ impl Host {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
             // Refused once the button is up again.
-            "startWindowDrag" => drop(self.window.start_drag()),
-            "maximizeWindow" => self.window.zoom(),
+            "startWindowDrag" => drop(outside().start_drag(&self.window)),
+            "maximizeWindow" => outside().zoom(&self.window),
             "sidebarOverlayChanged" | "setSidebarCollapseLocked" => {
                 self.sidebar_changed(action, payload);
             }
@@ -567,7 +602,7 @@ impl Host {
             "getDefaultBrowserStatus" | "setDefaultBrowser" => self.default_browser(action),
             "getPageMetrics" => self.page_metrics()?,
             "openLoginItemsSettings" => {
-                Shell::open_external(
+                outside().open_url(
                     "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
                 )?;
             }
@@ -701,7 +736,7 @@ impl Host {
                 self.answer_meeting(action, text("id").unwrap_or_default())?;
             }
             "openPasswordsApp" => {
-                Shell::open_external("file:///System/Applications/Passwords.app")?;
+                outside().open_url("file:///System/Applications/Passwords.app")?;
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
             _ if self.terminal_action(action, payload)? => {}

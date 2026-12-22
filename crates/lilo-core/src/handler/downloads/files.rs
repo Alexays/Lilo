@@ -30,7 +30,7 @@ impl Core {
             .lists()
             .active
             .iter()
-            .any(|(key, &row)| key.0 == private && row == id);
+            .any(|(key, transfer)| key.0 == private && transfer.row == id);
         let Some(row) = row.filter(|row| !busy && row.state != "inProgress" && !row.missing) else {
             return Ok(());
         };
