@@ -221,7 +221,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     app.run_until(Duration::from_millis(600), || false);
     let (width, height) = b.window().content_size();
     // The tiles are centered beside the sidebar: past the middle, one is there and it is never the first.
-    let (x, y) = ((260.0 + width) / 2.0 + 60.0, height * 0.5);
+    let (x, y) = (f64::midpoint(260.0, width) + 60.0, height * 0.5);
     b.window().dispatch_ui_mouse_click(b.child(), x, y)?;
     assert!(
         app.run_until(WAIT, || b.active() != shown),
