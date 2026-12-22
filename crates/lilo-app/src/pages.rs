@@ -33,7 +33,7 @@ impl Early {
 }
 
 /// `text` in a URL: every byte escaped but the unreserved ones and `kept`.
-fn escaped(text: &str, kept: u8) -> String {
+pub(super) fn escaped(text: &str, kept: u8) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) || byte == kept {
@@ -46,7 +46,7 @@ fn escaped(text: &str, kept: u8) -> String {
 }
 
 /// The new issue's address. Only the page's origin goes in: a path or query can hold tokens.
-fn report(url: &str, extensions: &[&str]) -> String {
+fn report(version: &str, url: &str, extensions: &[&str]) -> String {
     let host = host(url).filter(|_| web_url(url));
     let origin = host.as_ref().map(|host| {
         let scheme = url.split("://").next().unwrap_or_default();
@@ -68,7 +68,7 @@ fn report(url: &str, extensions: &[&str]) -> String {
         String::from("https://github.com/Alexays/Lilo/issues/new?template=bug_report.yml");
     for (key, value) in [
         ("title", &*title),
-        ("lilo-version", env!("CARGO_PKG_VERSION")),
+        ("lilo-version", version),
         ("actual", &*actual),
     ] {
         let _ = write!(out, "&{key}={}", escaped(value, b'-'));
@@ -77,6 +77,18 @@ fn report(url: &str, extensions: &[&str]) -> String {
 }
 
 impl Host {
+    /// The active tab, when it waits for its first page.
+    pub(super) fn blank_tab(&self) -> Option<Id> {
+        let id = self.active()?;
+        let core = self.core();
+        let blank = core.with_tabs(|tabs| {
+            let tab = tabs.node(id)?.tab()?;
+            let web = matches!(tab.get(Field::Kind), None | Some("web"));
+            Some(web && tab.get(Field::Url).is_none_or(str::is_empty))
+        });
+        blank.filter(|blank| *blank).map(|_| id)
+    }
+
     /// Loads `url` out of sight when the window is on a blank tab, else only connects to its site. Any other call drops
     /// the page loaded before.
     pub(super) fn preload(&self, url: &str) -> Result<()> {
@@ -92,14 +104,8 @@ impl Host {
         if !url.starts_with("http") {
             return Ok(());
         }
-        let blank = self.active().filter(|&id| {
-            self.core().with_tabs(|tabs| {
-                let tab = tabs.node(id).and_then(|node| node.tab());
-                tab.is_some_and(|tab| tab.get(Field::Url).is_none_or(str::is_empty))
-            })
-        });
         let (profile, mut state) = self.view_context(self.private_space())?;
-        let Some(tab) = blank else {
+        let Some(tab) = self.blank_tab() else {
             profile.preconnect(url)?;
             return Ok(());
         };
@@ -134,7 +140,7 @@ impl Host {
             .find_map(|profile| profile.core.with_tabs(|tabs| tabs.active(self.id, space)));
         // Another window showing the tab keeps its page.
         let active = active.filter(|&id| chrome::displaying(id).is_none());
-        if let Some(view) = active.and_then(page::view) {
+        if let Some(view) = active.and_then(page::any) {
             self.set_visibility(view, ViewVisibility::Visible)?;
             self.early.awake.set(Some(view));
         }
@@ -180,6 +186,7 @@ impl Host {
         let state = self.page().view().map(ViewHandle::state).transpose()?;
         let profile = self.profile();
         let url = report(
+            &self.app.package.version,
             state.as_ref().map_or("", |state| state.url()),
             &profile.addons.borrow().names(),
         );
@@ -194,16 +201,18 @@ mod tests {
     #[test]
     fn a_report_keeps_the_page_s_path_and_query_out() {
         let url = report(
+            "1.2",
             "https://user:pw@app.example.com/a?token=secret",
             &["One", "Two & 3"],
         );
         assert!(url.contains("title=%5BBug%5D%20app.example.com%20keeps%20freezing"));
         assert!(url.contains("URL%3A%20https%3A%2F%2Fapp.example.com%0AEnabled"));
+        assert!(url.contains("lilo-version=1.2&"));
         assert!(url.ends_with("One%2C%20Two%20%26%203"), "{url}");
         for private in ["secret", "token", "user", "pw"] {
             assert!(!url.contains(private), "{url}");
         }
-        assert!(report("", &[]).contains("A%20page%20keeps%20freezing"));
+        assert!(report("1.2", "", &[]).contains("A%20page%20keeps%20freezing"));
     }
 
     #[test]

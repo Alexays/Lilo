@@ -1,11 +1,13 @@
-use lilo_app::{Browser, Result};
+use lilo_app::{Browser, Package, Result};
 use std::path::PathBuf;
 use stitch_sdk::window::{ActivationPolicy, Window, WindowApp, profile_key};
 fn main() -> Result<()> {
-    let dir = std::env::var_os("LILO_PROFILE")
-        .map(PathBuf::from)
-        .or_else(|| std::env::home_dir().map(|home| home.join(".lilo")))
-        .ok_or("Set LILO_PROFILE to a Lilo data folder")?;
+    let dir = match std::env::var_os("LILO_PROFILE") {
+        Some(dir) => PathBuf::from(dir),
+        None => std::env::home_dir()
+            .ok_or("Set LILO_PROFILE to a Lilo data folder")?
+            .join(Package::open()?.data),
+    };
     let root = dir.clone();
     let app = std::rc::Rc::new(WindowApp::new(ActivationPolicy::Regular)?);
     let context = Box::leak(Box::new(stitch_sdk::Context::new()?));

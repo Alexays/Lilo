@@ -186,7 +186,7 @@ impl Host {
             }
         }
         drop(catalog);
-        let page = self.page().view().and_then(|view| view.state().ok());
+        let page = self.selected_state().unwrap_or_default();
         info.extend(page.map(|page| ("pageUrl", string(page.url()))));
         let tab = self.extension_tab().map_or(Value::Null, Value::Int);
         let args = Value::Array(vec![super::object(info), tab]).to_string();

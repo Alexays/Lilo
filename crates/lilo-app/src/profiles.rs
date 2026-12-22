@@ -1,6 +1,6 @@
 use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
-    WindowApp, addons, chrome, parse_id,
+    WindowApp, addons, chrome, parse_id, served,
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
-use stitch_sdk::ProfileEvent;
+use stitch_sdk::{ProfileEvent, ViewState};
 
 pub(super) type Key = Box<dyn Fn(&Path) -> io::Result<[u8; 32]>>;
 
@@ -21,6 +21,17 @@ pub(super) struct Profile {
     pub addons: RefCell<addons::Catalog>,
 }
 
+/// The stores' writer tells when a write failed and when the next one worked, from its own thread.
+fn tell_saved(change: &[u8]) {
+    if let Some(rest) = change.strip_prefix(br#"{"saved":"#) {
+        let saved = rest.starts_with(b"true");
+        WindowApp::post(move || {
+            let event = format!(r#"{{"event":"storesSaved","saved":{saved}}}"#);
+            chrome::broadcast(event.as_bytes());
+        });
+    }
+}
+
 /// A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits.
 pub(super) struct Profiles {
     pub home: Arc<AppCore>,
@@ -28,6 +39,8 @@ pub(super) struct Profiles {
     engine: EngineHandle,
     /// Where the programs Lilo comes with are.
     pub helpers: PathBuf,
+    /// The pages of the app's own.
+    pub pages: served::Pages,
     open: RefCell<Vec<Rc<Profile>>>,
     private: RefCell<HashMap<Id, (Arc<Core>, OwnedProfile)>>,
 }
@@ -50,13 +63,14 @@ impl Profiles {
             key,
             engine,
             helpers,
+            pages: served::Pages::default(),
             open: RefCell::default(),
             private: RefCell::default(),
         })
     }
 
     fn open_one(home: &Arc<AppCore>, key: &Key, engine: &EngineHandle, id: Id) -> Result<Profile> {
-        let core = Arc::new(Core::open_profile(home, id, |_| {})?);
+        let core = Arc::new(Core::open_profile(home, id, tell_saved)?);
         let session = core.dir().join("Stitch");
         let cookie_key = key(&session)?;
         let addons = RefCell::new(addons::Catalog::open(home, id));
@@ -157,6 +171,20 @@ impl Profiles {
         Ok(profile)
     }
 
+    /// A session for a page of Lilo's own, in memory.
+    pub fn tool(&self) -> stitch_sdk::Result<OwnedProfile> {
+        ProfileHandle::create_with(&self.engine, &ProfileConfig::default(), |_| {})
+    }
+
+    pub fn own_page(
+        &self,
+        id: Id,
+        served: served::Served,
+        state: ViewState,
+    ) -> Result<page::Hosted> {
+        self.pages.open(&self.engine, id, served, state)
+    }
+
     /// The session of `profile`, or of its private space.
     pub fn session(
         &self,
@@ -209,6 +237,7 @@ impl Profiles {
             result = result.and(saved);
         }
         page::clear();
+        self.pages.clear();
         let spaces: Vec<Id> = self.private.borrow().keys().copied().collect();
         for space in spaces {
             self.retire(space);

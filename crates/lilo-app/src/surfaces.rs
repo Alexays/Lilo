@@ -37,7 +37,11 @@ impl Surface {
         Ok(old.is_none())
     }
 
-    fn replace(&self, host: &Host, next: Option<ViewHandle>) -> Result<Option<ViewHandle>> {
+    pub(super) fn replace(
+        &self,
+        host: &Host,
+        next: Option<ViewHandle>,
+    ) -> Result<Option<ViewHandle>> {
         match next {
             _ if next == self.view() => return Ok(None),
             Some(view) => host.window.embed_view(host.child, self.name, &view)?,
@@ -50,24 +54,32 @@ impl Surface {
         self.view() == target.view() && self.shown.take().is_some()
     }
 
+    /// Keeps `page` for as long as it is shown.
+    pub fn own(&self, page: page::Hosted) {
+        self.owned.set(Some(page));
+    }
+
     pub fn clear(&self) {
         self.shown.take();
         self.owned.take();
     }
 }
 
+/// What a page of `window` is while no surface shows it: detachment restores it without overwriting the page's zoom.
+#[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
+pub(super) fn detached(window: &stitch_sdk::window::Window) -> ViewState {
+    let (w, h) = window.content_size();
+    let mut state = ViewState::new(w as f32, h as f32, window.backing_scale() as f32);
+    state.visibility = ViewVisibility::Frozen;
+    state
+}
+
 impl Host {
-    #[expect(clippy::cast_possible_truncation, reason = "window geometry in points")]
     pub(super) fn view_context(
         &self,
         space: Option<Id>,
     ) -> stitch_sdk::Result<(stitch_sdk::ProfileHandle, ViewState)> {
-        let (w, h) = self.window.content_size();
-        let scale = self.window.backing_scale() as f32;
-        // Detachment restores this fallback without overwriting the page's zoom.
-        let mut state = ViewState::new(w as f32, h as f32, scale);
-        state.visibility = ViewVisibility::Frozen;
-        Ok((self.session(space)?, state))
+        Ok((self.session(space)?, detached(&self.window)))
     }
 
     pub(super) fn glance(&self, id: Option<Id>) -> Result<()> {
@@ -100,9 +112,12 @@ impl Host {
         Ok(())
     }
 
-    pub(super) fn view_for(&self, id: Option<Id>) -> stitch_sdk::Result<Option<ViewHandle>> {
+    pub(super) fn view_for(&self, id: Option<Id>) -> Result<Option<ViewHandle>> {
         let Some(id) = id else { return Ok(None) };
-        self.core().view_for(id, |space| self.view_context(space))
+        if let Some(view) = self.own_view(id)? {
+            return Ok(Some(view));
+        }
+        Ok(self.core().view_for(id, |space| self.view_context(space))?)
     }
 
     pub(super) fn downloads(&self, action: &str, payload: &Value<'_>) {
@@ -138,12 +153,21 @@ impl Host {
         let Some(view) = self.peek.view() else {
             return Ok(());
         };
+        if self.keep_changes()? {
+            return Ok(());
+        }
         let id = self.core().new_tab(self.id, view.state()?.url(), false)?;
+        self.adopt_peek(id)
+    }
+
+    /// The page of the Peek becomes that of the tab `id`.
+    pub(super) fn adopt_peek(&self, id: Id) -> Result<()> {
         if self.shell_open.get() {
             self.peek.replace(self, None)?;
             chrome::send(self.id, Self::PEEK_CLOSED);
         }
-        page::attach(id, self.peek.owned.take().expect("mounted Peek"));
+        let page = self.peek.owned.take().expect("mounted Peek");
+        page.adopt(&self.core(), id)?;
         self.show()
     }
 
@@ -178,6 +202,7 @@ impl Host {
         } else if previous.is_none() || previous != self.page().view() {
             self.dismiss(&self.peek, Self::PEEK_CLOSED, None)?;
         }
+        self.tell_device();
         Ok(())
     }
 

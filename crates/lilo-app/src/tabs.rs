@@ -137,6 +137,7 @@ impl Host {
             return Ok(true);
         }
         match action {
+            "newTab" if self.blank_tab().is_some() => self.ask(br#"{"event":"toggleNewTab"}"#)?,
             // The command bar makes the tab once it has something to open.
             "newTab" => self.ask(br#"{"event":"openCommandBar","createOnSubmit":true}"#)?,
             "showArchivedTabs" => self.ask(br#"{"event":"openCommandBar","prefill":"<"}"#)?,
@@ -252,6 +253,7 @@ impl Host {
 
     /// Sends the interface an event that opens something to type in.
     pub(super) fn ask(&self, event: &[u8]) -> Result<()> {
+        self.window.focus();
         self.window.focus_embedded(self.child, "")?;
         chrome::send(self.id, event);
         Ok(())
@@ -368,13 +370,14 @@ impl Host {
         spaces.map(|(id, ..)| id).collect()
     }
 
-    fn go_to_space(&self, id: Id) -> Result<()> {
+    pub(super) fn go_to_space(&self, id: Id) -> Result<()> {
         let id = Value::String(format_id(id).into());
         self.change_space("switchSpace", &Value::Object(vec![("id".into(), id)]))
     }
 
     /// A blank tab in the private space there is, or in a new one.
     fn new_private_space(&self) -> Result<()> {
+        self.window.focus();
         let known = self
             .spaces()
             .into_iter()
@@ -505,8 +508,12 @@ impl Host {
                 (state.history_index() as usize) + 1 < state.history_entries().len()
             }),
             "stopLoading" => view().is_some_and(|state| state.loading()),
-            "reload" | "reloadWithoutCache" | "zoomIn" | "zoomOut" | "zoomReset"
-            | "showFindBar" | "findNext" | "findPrevious" => self.navigation_target().is_some(),
+            "reload" | "reloadWithoutCache" => self.navigation_target().is_some(),
+            "zoomIn" | "zoomOut" | "zoomReset" | "showFindBar" | "findNext" | "findPrevious" => {
+                self.navigation_target().is_some() || self.own_page()
+            }
+            "showChanges" => self.in_repository(),
+            "showNextWaitingTerminal" => self.terminals_wait(),
             "copyPageURL" | "copyPageLink" | "duplicateActiveTab" => {
                 active.and_then(page::view).is_some()
             }
@@ -545,7 +552,9 @@ impl Host {
                 active.is_some()
             }
             "moveToNewWindow" => active.is_some() && !self.single_window(),
-            "newSplitView" => active.is_some() && panes() < MAX_PANES,
+            "newSplitView" | "newTerminalBeside" | "newTerminalBelow" => {
+                active.is_some() && panes() < MAX_PANES
+            }
             "closeSplitView" | "closeSplitPane" => panes() > 0,
             "movePaneLeft" | "movePaneRight" | "movePaneUp" | "movePaneDown" => {
                 title = Some(say(match command {
@@ -558,7 +567,7 @@ impl Host {
             }
             "reportBrokenPage" => self.reportable().is_some(),
             "editSpace" => self.private_space().is_none(),
-            _ => return None,
+            _ => return self.tool_state(command),
         };
         Some(ItemState {
             enabled,
@@ -572,6 +581,7 @@ impl Host {
         match menu {
             "spaces" => self.spaces_menu(),
             "extensions" => self.extensions_menu(),
+            "terminals" => or_placeholder(self.terminals_menu(), "No Terminals"),
             "recentlyClosed" => {
                 let entries = self.core().closed_entries(self.id);
                 let entries = entries.iter().map(|(entry, title)| {

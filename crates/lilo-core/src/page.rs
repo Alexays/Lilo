@@ -2,11 +2,11 @@
 mod navigation;
 use navigation::{Navigation, failure};
 mod hosted;
-pub use hosted::Hosted;
+pub use hosted::{Asked, Hosted, Place, Watch, on_open};
 mod registry;
 use lilo_store::tabs::Id;
-pub(crate) use registry::{Live, drain, hidden, left, live};
-pub use registry::{attach, clear, detach, load, number, view};
+pub(crate) use registry::{Live, drain, hidden, left, live, views};
+pub use registry::{any, attach, clear, detach, load, number, view};
 use std::io::Write as _;
 use stitch_sdk::{ErrorDomain, json};
 

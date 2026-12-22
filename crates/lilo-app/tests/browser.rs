@@ -57,9 +57,12 @@ fn main() -> Result<()> {
     support::menus::exercise(&b, &app, &url)?;
     support::sleep::exercise(&b, &app, &url)?;
     support::pages::exercise(&b, &app, &url)?;
+    support::tools::exercise(&b, &app)?;
     support::onboarding::exercise(&b, &app, &root)?;
+    support::system::exercise(&b, &app, &url)?;
     support::addons::exercise(&b, &app, &dir)?;
     support::peek::exercise(&b, &app, &url)?;
+    support::terminal::exercise(&b, &app, &root)?;
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
     support::editor::check(context, &app, &dir)?;

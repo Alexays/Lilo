@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/lilo-app", "crates/lilo-core", "crates/lilo-store"]
+members = [
+    "crates/lilo-app",
+    "crates/lilo-core",
+    "crates/lilo-helpers",
+    "crates/lilo-store",
+    "crates/lilo-terminal",
+]
+# lilo-helpers compiles only when named: its programs are the engine a second time.
+default-members = ["crates/lilo-app", "crates/lilo-core", "crates/lilo-store", "crates/lilo-terminal"]
 
 [workspace.package]
 version = "0.1.0"
@@ -75,19 +83,23 @@ inherits = "dev"
 opt-level = 0
 
 [workspace.dependencies]
-stitch-embed = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3", features = ["hosted"] }
-stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
+stitch-embed = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2", features = ["hosted"] }
+stitch-gpu = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+stitch-helper = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+stitch-media = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+stitch-rtc = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
 
 # Stitch's own patches of its dependencies: cargo applies only the root workspace's.
 [patch.crates-io]
-cssparser = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-harfrust = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-html5ever = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-rayon-core = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-rustls = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-ruzstd = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-url = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-web_atoms = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-wgpu = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-xml5ever = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
-zune-jpeg = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
+cssparser = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+harfrust = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+html5ever = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+rayon-core = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+rustls = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+ruzstd = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+url = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+web_atoms = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+wgpu = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+xml5ever = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }
+zune-jpeg = { git = "https://github.com/Alexays/Stitch.git", rev = "718c70038af5edd141010e6e583ae6f0649c16e2" }

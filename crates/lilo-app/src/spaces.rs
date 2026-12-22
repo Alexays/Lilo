@@ -85,6 +85,7 @@ impl Host {
         if !home.profile_spaces(id).is_empty() {
             return Ok(());
         }
+        self.app.close_littles(id);
         profiles.end(id);
         for event in home.delete_profile(id, heir)? {
             chrome::broadcast(&event);

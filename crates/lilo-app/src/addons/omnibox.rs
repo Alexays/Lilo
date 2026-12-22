@@ -109,7 +109,7 @@ impl Host {
                 };
                 drop(sessions);
                 if action == "omniboxInputChanged" {
-                    tell("onInputChanged", vec![Value::Int(request), string(rest)]);
+                    tell("onInputChanged", vec![string(rest), Value::Int(request)]);
                 }
             }
             "omniboxInputEntered" => {

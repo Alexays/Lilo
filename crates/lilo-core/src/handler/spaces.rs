@@ -4,7 +4,7 @@ mod transfer;
 use std::io;
 
 use lilo_store::app::IndexedSpace;
-use lilo_store::tabs::{Field, Id, Section, SpaceProps, Tab, Tabs};
+use lilo_store::tabs::{Field, Id, Insert, Section, SpaceProps, Tab, Tabs};
 use stitch_sdk::json::Value;
 
 use super::app::{new_props, rows, update_props};
@@ -261,7 +261,8 @@ impl Core {
         self.sync_spaces(tabs);
     }
 
-    pub(super) fn post_space(&self, window: u64, id: Id, transition: Option<&str>) {
+    /// Sends `window` the whole of a space, which is a switch to it when the window shows it.
+    pub fn post_space(&self, window: u64, id: Id, transition: Option<&str>) {
         let mut out = Vec::new();
         self.with_tabs(|tabs| {
             sidebar::state(
@@ -293,12 +294,63 @@ impl Core {
             split::create(tabs, space, url, (!background).then_some(window), now)
         })
     }
+
+    /// Adds a tab a page opened after the first of `beside` still in the list, the page's own tab last. A saved tab
+    /// keeps its neighbors: the new one goes last.
+    pub fn new_tab_beside(&self, beside: [Option<Id>; 2], url: &str) -> io::Result<Id> {
+        self.edit_tabs(|tabs, now| {
+            let place = |id: Id| {
+                let node = tabs.node(id)?;
+                Some((node.space, node.section, node.parent))
+            };
+            let own = beside[1].and_then(place);
+            let (space, ..) = own.ok_or_else(|| io::Error::other("missing tab"))?;
+            let after = beside.into_iter().flatten().find(|&id| place(id) == own);
+            let id = split::create(tabs, space, url, None, now)?;
+            if let Some((_, Section::Unpinned, parent)) = own {
+                let insert = Insert::Anchored {
+                    fallback: usize::MAX,
+                    before: None,
+                    after,
+                };
+                tabs.move_item(id, parent, Section::Unpinned, insert, now)?;
+            }
+            Ok(id)
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use stitch_sdk::json;
+
+    #[test]
+    fn the_tabs_a_page_opens_follow_it_in_order() {
+        let dir = std::env::temp_dir().join(format!("lilo-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = Core::open(&dir, |_| {}).unwrap();
+        core.open_window(7, Opening::Last).unwrap();
+        let url = "https://example.com/";
+        let opener = core.new_tab(7, url, false).unwrap();
+        let next = core.new_tab(7, url, false).unwrap();
+        let one = core.new_tab_beside([None, Some(opener)], url).unwrap();
+        let two = core.new_tab_beside([Some(one), Some(opener)], url).unwrap();
+        // The last one opened is gone.
+        let three = core.new_tab_beside([Some(99), Some(opener)], url).unwrap();
+        core.with_tabs(|tabs| {
+            let space = tabs.shown_space(7).unwrap();
+            let listed = tabs.children(space, None, Section::Unpinned);
+            let at = |id| listed.iter().position(|&tab| tab == id).unwrap();
+            let order = [opener, three, one, two].map(at);
+            assert_eq!(order, [0, 1, 2, 3].map(|n| order[0] + n), "{listed:?}");
+            assert_eq!(tabs.active(7, space), Some(next));
+        });
+        assert!(core.new_tab_beside([None, Some(99)], url).is_err());
+        drop(core);
+        lilo_store::drain();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn only_regular_spaces_share_the_window_and_its_transition_ack() {
