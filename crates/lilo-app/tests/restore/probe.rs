@@ -1,7 +1,8 @@
 use super::{Result, json};
+use crate::WAIT;
 use lilo_core::chrome;
 use std::path::Path;
-use stitch_sdk::{Context, ScriptedPage, Size};
+use stitch_sdk::{Context, ScriptedPage, Size, window::WindowApp};
 
 pub fn attach(context: &Context) -> Result<ScriptedPage<'_>> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/restore");
@@ -39,4 +40,22 @@ pub fn drain(page: &mut ScriptedPage<'_>, mut inspect: impl FnMut(&json::Value<'
     })?;
     assert!(end);
     Ok(())
+}
+
+/// Waits for the event `name` that `seen` accepts.
+pub fn wait(
+    app: &WindowApp,
+    page: &mut ScriptedPage<'_>,
+    name: &str,
+    mut seen: impl FnMut(&json::Value<'_>) -> bool,
+) {
+    let mut found = false;
+    let arrived = app.run_until(WAIT, || {
+        drain(page, |msg| {
+            found |= msg.get("event").and_then(json::Value::as_str) == Some(name) && seen(msg);
+        })
+        .unwrap();
+        found
+    });
+    assert!(arrived, "no {name}");
 }

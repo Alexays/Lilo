@@ -175,7 +175,7 @@ impl Shortcuts {
     }
 
     /// Gives `id` the keys `combos`, or its defaults, each taken from the action that has it.
-    fn set(&mut self, id: &str, combos: Option<Vec<String>>) {
+    pub fn set(&mut self, id: &str, combos: Option<Vec<String>>) {
         if !self.actions.iter().any(|action| action.id == id) {
             return;
         }

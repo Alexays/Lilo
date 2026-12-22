@@ -1,6 +1,6 @@
 use super::*;
 use crate::shortcuts::tests::open;
-use stitch_sdk::window::{CONTROL, META, SHIFT};
+use stitch_sdk::window::{ALT, CONTROL, META, SHIFT};
 
 fn walk(items: &[MenuItem], visit: &mut dyn FnMut(&MenuItem)) {
     for item in items {
@@ -85,6 +85,71 @@ fn unlocked_developer_tools_add_their_items() {
     ] {
         let action = listed.iter().find(|action| action.id == id).unwrap();
         assert_eq!(action.defaults.first().map(String::as_str), keys);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_system_s_own_actions_have_their_keys() {
+    let (dir, shortcuts) = open("stock");
+    let mut items = Vec::new();
+    walk(&bar(&shortcuts), &mut |item| {
+        if let MenuItem::Item {
+            action, shortcut, ..
+        } = item
+        {
+            let keys = shortcut.as_ref().map(|s| (s.key.clone(), s.modifiers));
+            items.push((action.clone(), keys));
+        }
+    });
+    for (action, keys) in [
+        (MenuAction::About, None),
+        (MenuAction::Hide, Some(("h", META))),
+        (MenuAction::HideOthers, Some(("h", META | ALT))),
+        (MenuAction::ShowAll, None),
+        (MenuAction::Quit, Some(("q", META))),
+        (MenuAction::Undo, Some(("z", META))),
+        (MenuAction::Redo, Some(("z", META | SHIFT))),
+        (MenuAction::Cut, Some(("x", META))),
+        (MenuAction::Copy, Some(("c", META))),
+        (MenuAction::Paste, Some(("v", META))),
+        (
+            MenuAction::PasteAsPlainText,
+            Some(("v", META | ALT | SHIFT)),
+        ),
+        (MenuAction::SelectAll, Some(("a", META))),
+        (MenuAction::ToggleFullscreen, Some(("f", META | CONTROL))),
+        (MenuAction::Minimize, Some(("m", META))),
+        (MenuAction::Zoom, None),
+        (MenuAction::BringAllToFront, None),
+    ] {
+        let item = (action, keys.map(|(key, held)| (key.to_owned(), held)));
+        assert!(items.contains(&item), "{item:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn moving_the_tabs_runs_from_the_keys_the_user_gives_it() {
+    let (dir, mut shortcuts) = open("tab-position");
+    for edge in ["Left", "Right", "Top", "Bottom"] {
+        shortcuts.set(&format!("tabs.position{edge}"), Some(vec!["⌃⌥1".into()]));
+        let edge = edge.to_lowercase();
+        let mut runs = Vec::new();
+        walk(&bar(&shortcuts), &mut |item| {
+            if let MenuItem::Item {
+                action: MenuAction::Command(command),
+                shortcut: Some(shortcut),
+                hidden: true,
+                ..
+            } = item
+                && (&*shortcut.key, shortcut.modifiers) == ("1", CONTROL | ALT)
+            {
+                runs.push(command.clone());
+            }
+        });
+        let set = r#"{"action":"setSetting","payload":{"key":"tabPosition","value":""#;
+        assert_eq!(runs, [format!(r#"{set}{edge}"}}}}"#)]);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

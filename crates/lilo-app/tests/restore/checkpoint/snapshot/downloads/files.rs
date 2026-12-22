@@ -1,27 +1,9 @@
-use super::{Browser, Path, Result, WAIT, WindowApp, fs, probe};
+use super::{Browser, Path, Result, WindowApp, fs, probe::wait};
 use stitch_sdk::{
     ScriptedPage,
     json::{self, Value},
     window::{MenuAction, MenuItem},
 };
-
-/// Waits for the event `name` that `seen` accepts.
-fn wait(
-    app: &WindowApp,
-    page: &mut ScriptedPage<'_>,
-    name: &str,
-    mut seen: impl FnMut(&Value<'_>) -> bool,
-) {
-    let mut found = false;
-    let arrived = app.run_until(WAIT, || {
-        probe::drain(page, |msg| {
-            found |= msg.get("event").and_then(Value::as_str) == Some(name) && seen(msg);
-        })
-        .unwrap();
-        found
-    });
-    assert!(arrived, "no {name}");
-}
 
 /// Files deleted behind the list and from it, then the profile's permissions and sizes.
 pub(super) fn check(

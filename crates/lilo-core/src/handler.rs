@@ -1087,6 +1087,31 @@ mod tests {
     }
 
     #[test]
+    fn the_recent_pages_lose_the_one_deleted() {
+        let dir = std::env::temp_dir().join(format!("lilo-recent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = Core::open(&dir, |_| {}).unwrap();
+        for url in ["https://a.example/", "https://b.example/"] {
+            call(&core, "visit", &format!(r#"{{"url":"{url}"}}"#));
+        }
+        let recent = call(&core, "getRecentHistory", "{}");
+        assert!(
+            recent.starts_with(r#"{"event":"historyResults""#),
+            "{recent}"
+        );
+        assert!(recent.contains("a.example") && recent.contains("b.example"));
+        let left = call(
+            &core,
+            "deleteHistoryEntry",
+            r#"{"url":"https://a.example/","query":""}"#,
+        );
+        assert!(!left.contains("a.example") && left.contains("b.example"));
+        assert_eq!(call(&core, "getRecentHistory", "{}"), left);
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_store_opened_again_at_once_reads_every_write_of_the_one_before() {
         let dir = std::env::temp_dir().join(format!("lilo-core-reopen-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

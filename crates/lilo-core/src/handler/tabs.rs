@@ -1748,7 +1748,23 @@ mod tests {
         core.handle(br#"{"action":"sidebarResized","payload":{"width":319}}"#);
         core.handle(br#"{"action":"sidebarResized","payload":{"width":0}}"#);
         core.handle(br#"{"action":"setSidebarRail","payload":{"rail":true}}"#);
-        core.handle(br#"{"action":"toggleSidebar"}"#);
+        let hidden = core.handle(br#"{"action":"toggleSidebar"}"#);
+        assert_eq!(
+            hidden,
+            br#"{"event":"sidebarVisibilityChanged","visible":false,"width":319}"#
+        );
+        let settings = core.handle(br#"{"action":"getSettings"}"#);
+        let settings = String::from_utf8(settings).unwrap();
+        assert!(settings.starts_with(r#"{"event":"settingsLoaded","settings":{"#));
+        assert!(settings.contains(r#""sidebarWidth":"319""#), "{settings}");
+        // The address above the page has a toolbar to hide.
+        core.handle(
+            br#"{"action":"setSetting","payload":{"key":"addressPlacement","value":"page"}}"#,
+        );
+        assert_eq!(
+            core.handle(br#"{"action":"toggleToolbar"}"#),
+            br#"{"event":"toolbarVisibilityChanged","visible":false}"#
+        );
         let update = |id, material| {
             core.handle(format!(r##"{{"window":7,"action":"updateSpace","payload":{{"id":"{id}","color":"#173456","material":"{material}"}}}}"##).as_bytes())
         };
@@ -1809,6 +1825,10 @@ mod tests {
             &format!(r#"{{"id":"{FOLDER_A}","collapsed":true}}"#),
         );
         assert!(core.with_tabs(|tabs| tabs.node(folder).unwrap().folder().unwrap().collapsed));
+        post(
+            "updateTabFolder",
+            &format!(r#"{{"id":"{FOLDER_A}","name":"Trips","color":"green"}}"#),
+        );
         let insert = format!(
             r#"{{"type":"insert","kind":"tab","id":"{one}","section":"unpinned","parentFolderId":"{FOLDER_B}","fallbackIndex":0,"insertAfterId":"{five}"}}"#
         );
@@ -1825,7 +1845,7 @@ mod tests {
         let folders = call(&core, "folders.list", &format!(r#"{{"space":"{SPACE}"}}"#));
         assert!(
             folders.starts_with(&format!(
-                r#"[{{"id":"{FOLDER_A}","parentFolderId":null,"section":"unpinned","sortOrder":0,"name":"F","color""#
+                r#"[{{"id":"{FOLDER_A}","parentFolderId":null,"section":"unpinned","sortOrder":0,"name":"Trips","color":"green""#
             )),
             "{folders}"
         );

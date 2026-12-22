@@ -995,8 +995,9 @@ DevTools is Chromium's front end from Vendor/devtools-frontend (make devtools-fr
 Responsive Design Mode clips a device larger than the room, it does not scale it. A split has none.
 A page's window opens as a tab beside its opener. One opened without a click is refused and offered in the toolbar, unless the site is allowed.
 The desktop picture is read again when the window takes the focus: nothing tells that it changes.
-Missing from Stitch: PageState::hovered_link() (hoveredLinkChanged), Navigate::Cached { url } (showCachedCopy), an on-device Translator::translate(texts, target, done) with language detection (translatePage).
-tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture, since that replaces the clipboard, and asks no search engine. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
+Translate Page runs translate.js in the page once asked, and never before: it hands over 64 texts at a time, then waits for those the page adds. A second choice, or a refused language download, gives the page its own text back. A page already in the user's language does nothing. The system's translator is not tested, since it can ask for a download.
+Waiting for a STITCH_COMMIT that holds 682bbf8b37: Navigate::Cached (showCachedCopy).
+tests/support/tools.rs covers the reader, the device, the source, page windows and previews. It has not run. It takes no capture and copies no address, since that replaces the clipboard, and asks no search engine. tests/support/events.rs checks what the interface hears of the menus, zoom, find, media and shortcuts. Recording a shortcut and the switcher's keys need key presses the app itself hears, which Stitch cannot simulate. Not checked on screen: captures, print, share, QR code, color picker, DevTools, save.
 Not checked on screen: the open panel, a real hang, the lock placeholder, the first frame after a slide. tests/support/pages.rs covers the preload and the slide, and has not run yet.
 
 ## Data folder

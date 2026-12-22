@@ -18,7 +18,7 @@ const PAGE: &str = concat!(
 );
 
 /// The page's answer to `script`, as JSON.
-fn ask(app: &WindowApp, view: ViewHandle, script: &str) -> Result<String> {
+pub fn ask(app: &WindowApp, view: ViewHandle, script: &str) -> Result<String> {
     let (tell, told) = mpsc::channel();
     view.evaluate(script, move |answer| {
         let _ = tell.send(answer);
@@ -60,6 +60,22 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     app.run_until(Duration::from_secs(1), left);
     loaded(b, app, "/read", "Loaded");
     answers(app, view, reading, "false")?;
+
+    // What the system's translator would give back is made up here: it could ask for a language's download.
+    let script = include_str!("../../src/tools/translate.js");
+    let own = ask(app, view, "document.body.innerHTML")?;
+    let texts = ask(app, view, script)?;
+    assert!(texts.contains(r#""texts":["Rivers","A river"#), "{texts}");
+    ask(app, view, "liloTranslation.put(0, ['Fleuves'])")?;
+    let title = "document.querySelector('h1').textContent";
+    answers(app, view, title, r#""Fleuves""#)?;
+    let added = "(document.querySelector('article').append('A late text'), liloTranslation.next())";
+    assert_eq!(ask(app, view, added)?, r#"["A late text"]"#);
+    ask(app, view, "liloTranslation.put(0, ['Un ajout'])")?;
+    b.command("translatePage", &Value::Null)?;
+    answers(app, view, title, r#""Rivers""#)?;
+    let restored = ask(app, view, "document.body.innerHTML")?;
+    assert_eq!(restored.replace("A late text", ""), own);
 
     let device = "[innerWidth, innerHeight, devicePixelRatio]";
     let before = ask(app, view, device)?;
@@ -113,15 +129,7 @@ pub fn check_events(b: &Browser, app: &WindowApp) -> Result<()> {
     let context = Context::new()?;
     let mut observer = probe::attach(&context)?;
     let mut hears = |name: &str, holds: &dyn Fn(&Value<'_>) -> bool| {
-        let mut heard = false;
-        let arrived = app.run_until(WAIT, || {
-            probe::drain(&mut observer, |msg| {
-                heard |= msg.get("event").and_then(Value::as_str) == Some(name) && holds(msg);
-            })
-            .unwrap();
-            heard
-        });
-        assert!(arrived, "no {name}");
+        probe::wait(app, &mut observer, name, holds);
     };
     let tab = format_id(b.active().unwrap());
     let run = |action: &str, payload: &str| b.command(action, &json::parse(payload)?);
