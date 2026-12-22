@@ -33,7 +33,7 @@ fn git(folder: &Path, args: &[&str]) -> Result<()> {
 }
 
 pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
-    let home = root.join("home");
+    let home = root.join("shell");
     fs::create_dir(&home)?;
     fs::write(home.join("one.txt"), "one\n")?;
     git(&home, &["init", "-q", "-b", "main"])?;

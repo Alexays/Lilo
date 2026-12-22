@@ -3,14 +3,24 @@ use super::{App, Host, Result, Value, post, say};
 use crate::tabs::plain;
 use lilo_core::{
     agents::{
-        clients::{Harness, Registry},
+        clients::{Harness, Known, Registry},
         log::private_folder,
         permissions,
         value::{self, Json},
     },
     chrome, object,
 };
+use lilo_store::import::base64;
 use stitch_sdk::window::{Clipboard, Shell};
+
+/// The icon of an agent's application, or of the terminal its command-line tool runs in.
+fn icon(known: &Known) -> Option<String> {
+    let png = known.harness.app.and_then(|app| Shell::app_icon(app, 64));
+    let png = png.or_else(|| Shell::app_icon("com.apple.Terminal", 64).filter(|_| known.tool))?;
+    let mut url = b"data:image/png;base64,".to_vec();
+    base64(&mut url, &png);
+    String::from_utf8(url).ok()
+}
 
 impl App {
     /// The user's apps, and the helper of this Lilo each one starts.
@@ -72,7 +82,7 @@ impl Host {
         let known = registry.known().into_iter().map(|known| {
             object! {
                 "id" => known.harness.id, "configured" => known.configured, "stale" => known.stale,
-                "copyOnly" => known.copy_only, "icon" => Json::Null,
+                "copyOnly" => known.copy_only, "icon" => icon(&known),
             }
         });
         let (allowed, permissions) = permissions::describe(&self.app.profiles.home.settings);

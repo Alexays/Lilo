@@ -17,3 +17,7 @@ workspace = true
 [[test]]
 name = "browser"
 harness = false
+
+[[test]]
+name = "folder_check"
+harness = false

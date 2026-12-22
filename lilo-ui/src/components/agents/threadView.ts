@@ -230,7 +230,7 @@ export function imageSource(src: string, cwd: string): { type: "image"; src: str
   else if (!/^[a-z][\w+.-]*:/i.test(src) && cwd) path = `${cwd.replace(/\/$/, "")}/${src.replace(/^\.\//, "")}`;
   else return null;
   path = path.replace(/[?#].*$/, "");
-  return IMAGE_FILE.test(path) ? { type: "image", src: `lilo-chrome://ui/conversation-file/${encodeURIComponent(path)}` } : null;
+  return IMAGE_FILE.test(path) ? { type: "image", src: `./conversation-file/${encodeURIComponent(path)}` } : null;
 }
 
 export interface DiffLine {

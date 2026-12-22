@@ -13,9 +13,10 @@ mod tint;
 use super::{
     App, Host, Id, Rc, Result, Value, ViewHandle,
     addons::{event, object, string},
+    agents::consent,
     changes,
     changes::git,
-    chrome, json, page, parse_id,
+    chrome, conversations, json, page, parse_id,
     profiles::Profile,
     served::{Served, empty, response},
     tabs,
@@ -82,7 +83,7 @@ pub(super) struct Terminals {
     guarded: Cell<bool>,
 }
 
-fn app() -> Option<Rc<App>> {
+pub(super) fn app() -> Option<Rc<App>> {
     APP.with_borrow(Weak::upgrade)
         .filter(|app| !app.closed.get())
 }
@@ -90,16 +91,9 @@ fn app() -> Option<Rc<App>> {
 pub(super) fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
     // Refused outside a bundle, where notifications are too.
-    let _ = Notifications::on_click(|id, _| {
-        if let Some(app) = self::app()
-            && let Some(tab) = ["terminal.", super::conversations::NOTIFICATION]
-                .iter()
-                .find_map(|start| id.strip_prefix(start))
-                .and_then(parse_id)
-            && let Some(host) = app.window_of(tab)
-        {
-            host.window.focus();
-            host.go_to_tab(tab).unwrap_or_else(Host::alert);
+    let _ = Notifications::on_click(|id, button| {
+        if let Some(app) = self::app() {
+            app.open_notification(id, button);
         }
     });
 }
@@ -353,6 +347,31 @@ fn notification(id: Id) -> String {
 }
 
 impl App {
+    /// A button answers from where the user is; the notification itself shows its tab.
+    fn open_notification(&self, id: &str, button: Option<&str>) {
+        if id.starts_with(consent::NOTIFICATION) {
+            return self.show_lilo();
+        }
+        let of = |start| id.strip_prefix(start).and_then(parse_id);
+        let (terminal, talk) = (of("terminal."), of(conversations::NOTIFICATION));
+        let Some(tab) = terminal.or(talk) else { return };
+        if let Some(button) = button {
+            if talk.is_some() {
+                return self.press_conversation(tab, button);
+            }
+            let session = self.terminals.get(tab);
+            // Its program may have gone on by itself.
+            if let Some(session) = session.filter(|s| s.screen().status.asked_at > 0) {
+                session.write(button.as_bytes().to_vec());
+            }
+            return;
+        }
+        if let Some(host) = self.window_of(tab) {
+            host.window.focus();
+            host.go_to_tab(tab).unwrap_or_else(Host::alert);
+        }
+    }
+
     /// The windows show other tabs: what printed out of sight has been read.
     pub fn terminals_shown(&self) {
         for session in self.terminals.sessions() {
@@ -791,15 +810,16 @@ fn attention(session: &Session) {
     } else {
         asked
     };
-    let choices = prompt.choices.iter().take(3);
-    let choices = choices.map(|(key, label)| format!("{key}. {label}"));
-    let body: Vec<String> = std::iter::once(asked).chain(choices).collect();
+    let choices = &prompt.choices[..prompt.choices.len().min(3)];
+    let lines = choices.iter().map(|(key, label)| format!("{key}. {label}"));
+    let body: Vec<String> = std::iter::once(asked).chain(lines).collect();
+    let buttons: Vec<_> = choices.iter().map(|(key, _)| (&**key, &**key)).collect();
     let _ = Notifications::post(
         &notification(session.id),
         &heading,
         &body.join("\n"),
         true,
-        &[],
+        &buttons,
     );
 }
 
@@ -817,7 +837,8 @@ impl Host {
         }
         let served = if tab.get(Field::Kind) == Some("changes") {
             let folder = tab.get(Field::Cwd).map(Path::new).and_then(git::root);
-            let folder = folder.map_or_else(theme::home, Path::to_owned);
+            let home = || self.app.terminals.user.borrow().home.clone();
+            let folder = folder.map_or_else(home, Path::to_owned);
             Served::Changes(changes::Changes::new(
                 id,
                 folder,
@@ -1039,7 +1060,7 @@ impl Host {
                     file.parent().map(Path::to_owned)
                 }
             });
-            let folder = here.unwrap_or_else(theme::home);
+            let folder = here.unwrap_or_else(|| self.app.terminals.user.borrow().home.clone());
             let title = command.map_or_else(|| label(&folder), str::to_owned);
             let mut tab = Tab::default();
             tab.set(Field::Kind, Some("terminal"));

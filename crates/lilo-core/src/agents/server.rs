@@ -26,7 +26,10 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use stitch_sdk::{json::Value, window::Secrets};
+use stitch_sdk::{
+    json::Value,
+    window::{Peer, Secrets, Shell},
+};
 
 const VERSIONS: [&str; 3] = ["2024-11-05", "2025-03-26", "2025-06-18"];
 /// Requests are small JSON: files travel as paths, never inline.
@@ -269,7 +272,8 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn start(folder: &Path, desk: Arc<dyn Desk>) -> io::Result<Self> {
+    /// `helper` is the `lilo-mcp` whose word on the agent that started it counts.
+    pub fn start(folder: &Path, helper: &Path, desk: Arc<dyn Desk>) -> io::Result<Self> {
         let path = folder.join("agent.sock");
         // A socket that still accepts belongs to a running Lilo; one left by a crash is replaced.
         if UnixStream::connect(&path).is_ok() {
@@ -290,6 +294,7 @@ impl Server {
         fs::remove_dir(&fresh)?;
         let stopped = Arc::new(AtomicBool::new(false));
         let ends = Arc::clone(&stopped);
+        let helper: Arc<Path> = Arc::from(helper);
         thread::Builder::new()
             .name("agents".to_owned())
             .spawn(move || {
@@ -299,7 +304,8 @@ impl Server {
                     }
                     if let Ok(stream) = stream {
                         let desk = Arc::clone(&desk);
-                        let serve = move || serve(stream, &desk);
+                        let helper = Arc::clone(&helper);
+                        let serve = move || serve(stream, &helper, &desk);
                         let _ = thread::Builder::new().name("agent".to_owned()).spawn(serve);
                     }
                 }
@@ -322,7 +328,67 @@ impl Drop for Server {
     }
 }
 
-fn serve(stream: UnixStream, desk: &Arc<dyn Desk>) {
+/// A handshake that waits for `lilo-mcp` to prove it sent it.
+struct Held {
+    message: Json,
+    nonce: String,
+    peer: Peer,
+}
+
+/// The message to handle now. A handshake in which `lilo-mcp` names its agent is held until the same process, running
+/// the same program, answered a challenge: the kernel looks a peer up by its number, whatever that runs by then.
+fn proven(
+    session: &Session,
+    helper: &Path,
+    held: &mut Option<Held>,
+    message: Json,
+) -> Option<Json> {
+    let peer = || Shell::peer(&lock(&session.out)).ok();
+    match string(&message, "method") {
+        Some("initialize") if named_agent(&message).is_some() => {
+            let relays = |peer: &Peer| {
+                let real = |path: &Path| fs::canonicalize(path).ok();
+                real(helper).is_some_and(|helper| real(&peer.executable) == Some(helper))
+            };
+            let Some(peer) = peer().filter(relays) else {
+                return Some(message);
+            };
+            let nonce = secret();
+            session.send(&object! {
+                "jsonrpc" => "2.0", "method" => "lilo/challenge", "params" => object! { "nonce" => &nonce },
+            });
+            *held = Some(Held {
+                message,
+                nonce,
+                peer,
+            });
+            None
+        }
+        Some("lilo/answer") => {
+            let held = held.take()?;
+            let nonce = message.get("params").and_then(|p| string(p, "nonce"));
+            if nonce == Some(&held.nonce) && peer().as_ref() == Some(&held.peer) {
+                let agent = named_agent(&held.message);
+                let text = |key| {
+                    agent
+                        .and_then(|agent| string(agent, key))
+                        .unwrap_or_default()
+                };
+                let mut info = session.info();
+                text("identity").clone_into(&mut info.identity);
+                text("executable").clone_into(&mut info.executable);
+            }
+            Some(held.message)
+        }
+        _ => Some(message),
+    }
+}
+
+fn named_agent(message: &Json) -> Option<&Json> {
+    message.get("params")?.get("_meta")?.get("lilo/agent")
+}
+
+fn serve(stream: UnixStream, helper: &Path, desk: &Arc<dyn Desk>) {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let Ok(out) = stream.try_clone() else { return };
     // A client that stops reading must not hold the calls that answer it.
@@ -340,6 +406,7 @@ fn serve(stream: UnixStream, desk: &Arc<dyn Desk>) {
     });
     let mut stream = BufReader::new(stream);
     let mut line = Vec::new();
+    let mut held = None;
     loop {
         line.clear();
         let read = (&mut stream).take(MAX_MESSAGE).read_until(b'\n', &mut line);
@@ -349,7 +416,13 @@ fn serve(stream: UnixStream, desk: &Arc<dyn Desk>) {
         if line.trim_ascii().is_empty() {
             continue;
         }
-        if let Some(reply) = handle(&session, desk, value::read(&line)) {
+        let message = value::read(&line).filter(|message| message.as_object().is_some());
+        let reply = match message {
+            None => Some(error(Json::Null, -32700, "Parse error")),
+            Some(message) => proven(&session, helper, &mut held, message)
+                .and_then(|message| handle(&session, desk, &message)),
+        };
+        if let Some(reply) = reply {
             session.send(&reply);
         }
     }
@@ -375,13 +448,10 @@ fn error(id: Json, code: i32, message: &str) -> Json {
     object! { "jsonrpc" => "2.0", "id" => id, "error" => error }
 }
 
-fn handle(session: &Arc<Session>, desk: &Arc<dyn Desk>, message: Option<Json>) -> Option<Json> {
-    let Some(message) = message.filter(|message| message.as_object().is_some()) else {
-        return Some(error(Json::Null, -32700, "Parse error"));
-    };
-    let Some(method) = string(&message, "method") else {
+fn handle(session: &Arc<Session>, desk: &Arc<dyn Desk>, message: &Json) -> Option<Json> {
+    let Some(method) = string(message, "method") else {
         // The one request Lilo makes is for the project folders.
-        if string(&message, "id") == Some("lilo-roots") {
+        if string(message, "id") == Some("lilo-roots") {
             name_project(session, desk, message.get("result")?);
         }
         return None;

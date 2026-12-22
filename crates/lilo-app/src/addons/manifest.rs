@@ -12,7 +12,7 @@ const FLAGS: [(u8, u32); 4] = [
     (ALT, 1 << 19),
     (META, 1 << 20),
 ];
-const EVERY_SITE: [&str; 5] = [
+pub(super) const EVERY_SITE: [&str; 5] = [
     "<all_urls>",
     "*://*/*",
     "https://*/*",
@@ -103,6 +103,8 @@ pub(super) struct Manifest {
     pub options: Option<String>,
     pub background: bool,
     pub content_scripts: bool,
+    /// Whether the store's own service has its updates.
+    pub from_store: bool,
     /// Whether it may run in private spaces at all.
     pub private: bool,
     pub permissions: Vec<String>,
@@ -149,7 +151,7 @@ pub(super) fn icon(dir: &Path, icons: &Value<'_>) -> Option<String> {
     String::from_utf8(url).ok()
 }
 
-fn strings(value: Option<&Value<'_>>) -> Vec<String> {
+pub(super) fn strings(value: Option<&Value<'_>>) -> Vec<String> {
     let values = value.and_then(Value::as_array).unwrap_or_default().iter();
     let texts = values.filter_map(Value::as_str);
     texts.map(str::to_owned).collect()
@@ -239,6 +241,7 @@ impl Manifest {
         });
         let icons = entry("action", "default_icon").or_else(|| manifest.get("icons"));
         let options = manifest.get("options_page");
+        let service = manifest.get("update_url").and_then(Value::as_str);
         Ok(Self {
             name: plain.collect(),
             version: text(manifest.get("version")).ok_or("version is missing")?,
@@ -249,6 +252,9 @@ impl Manifest {
             options: text(options.or_else(|| entry("options_ui", "page"))),
             background: manifest.get("background").is_some(),
             content_scripts: scripts.is_some_and(|scripts| !scripts.is_empty()),
+            from_store: service.is_none_or(|url| {
+                url.is_empty() || url.starts_with("https://clients2.google.com/service/update2/")
+            }),
             private: manifest.get("incognito").and_then(Value::as_str) != Some("not_allowed"),
             permissions: strings(manifest.get("permissions")),
             hosts,
@@ -324,7 +330,7 @@ impl Manifest {
     }
 }
 
-fn warnings(permissions: &[String], hosts: &[String]) -> Vec<String> {
+pub(super) fn warnings(permissions: &[String], hosts: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     if hosts.iter().any(|host| EVERY_SITE.contains(&host.as_str())) {
         lines.push(say(

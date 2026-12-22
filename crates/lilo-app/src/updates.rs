@@ -70,7 +70,7 @@ fn body(answer: Result<Fetched, impl Sized>) -> Option<Vec<u8>> {
 }
 
 /// Runs `work` on the app, on its thread, unless it is quitting.
-fn back(work: impl FnOnce(&App) + Send + 'static) {
+pub(super) fn back(work: impl FnOnce(&App) + Send + 'static) {
     WindowApp::post(move || {
         if let Some(app) = addons::app().filter(|app| !app.closed.get()) {
             work(&app);
@@ -122,7 +122,7 @@ impl App {
             _ => return Ok(()),
         }
         settings.set(LOOKED, Some(&now().to_string()));
-        let session = self.profiles.tool()?;
+        let session = self.profiles.tool(true)?;
         let feed = installed.feed.clone();
         session.handle().fetch(&feed, FEED, move |answer| {
             let feed = body(answer);

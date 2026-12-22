@@ -22,10 +22,10 @@ States: `done` names the test that covers it, `untested` is written without one,
 | bookmarkTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | cancelConversation | done | crates/lilo-app/tests/support/agents.rs |
 | cancelDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
-| cancelExtensionDebugging | missing | |
+| cancelExtensionDebugging | done | crates/lilo-app/tests/support/addons/commands.rs |
 | changeTabFolderPassword | untested | |
 | checkAgent | done | crates/lilo-app/tests/support/agents.rs |
-| checkExtensionUpdates | missing | waits for `unpack_extension(crx)`, which Stitch has and the pinned commit lacks |
+| checkExtensionUpdates | done | crates/lilo-app/src/addons/updates.rs |
 | checkForUpdates | done | crates/lilo-app/examples/update.rs |
 | chooseConversationProject | untested | |
 | chooseDownloadsFolder | untested | |
@@ -89,7 +89,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getContentBlockerStatus | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getDefaultBrowserStatus | untested | |
 | getDeviceSetup | missing | waits for the screens, cameras, microphones and outputs of the system in Stitch |
-| getExtensionDebuggers | missing | |
+| getExtensionDebuggers | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getExtensionDiagnostics | done | crates/lilo-app/tests/support/addons/commands.rs |
 | getKeepAwakeState | done | crates/lilo-app/tests/support/terminal.rs |
 | getMediaActivity | done | crates/lilo-app/tests/support/events.rs |
@@ -286,7 +286,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | unmuteTab | done | crates/lilo-app/tests/support/menus.rs |
 | unpinTab | done | crates/lilo-app/tests/support/menus.rs |
 | unsplitTab | done | crates/lilo-core/tests/split.rs |
-| updateExtension | missing | waits for `unpack_extension(crx)`, which Stitch has and the pinned commit lacks |
+| updateExtension | done | crates/lilo-app/src/addons/updates.rs |
 | updateFilterLists | untested | |
 | updateProfile | done | crates/lilo-app/tests/support/events.rs |
 | updateSpace | done | crates/lilo-app/tests/restore/checkpoint/snapshot/profiles.rs |
@@ -339,8 +339,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | downloadsSnapshot | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
 | downloadUpdated | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads.rs |
 | editTabFolder | done | crates/lilo-app/tests/support/menus.rs |
-| extensionActionCompleted | untested | |
-| extensionDebuggers | missing | |
+| extensionActionCompleted | done | crates/lilo-app/tests/support/addons/commands.rs |
+| extensionDebuggers | done | crates/lilo-app/tests/support/addons/commands.rs |
 | extensionDiagnosticsLoaded | untested | |
 | extensionMenuAction | done | crates/lilo-app/tests/support/addons/commands.rs |
 | extensionPermissionRequested | untested | |
@@ -684,7 +684,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Add Extension... | done | crates/lilo-app/tests/support/addons/commands.rs |
 | Open Popup | untested | |
 | Manage Extensions | done | crates/lilo-app/tests/support/addons/commands.rs |
-| Check for Extension Updates | missing | waits for `unpack_extension(crx)`, which Stitch has and the pinned commit lacks |
+| Check for Extension Updates | done | crates/lilo-app/tests/support/addons/commands.rs |
 | Import and Relaunch | missing | proposed as dropped, needs approval: the button of Re-import from Lilo... |
 | Cancel | missing | proposed as dropped, needs approval: the other button of Re-import from Lilo... |
 
@@ -692,9 +692,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| Open for agents | missing | waits for a status item API |
-| Show Lilo | missing | waits for a status item API |
-| Quit Lilo | missing | waits for a status item API |
+| Open for agents | done | crates/lilo-app/src/status.rs |
+| Show Lilo | done | crates/lilo-app/src/status.rs |
+| Quit Lilo | done | crates/lilo-app/src/status.rs |
 
 ## Menus of AppDelegate.swift
 
@@ -708,7 +708,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| Let sleep | untested | in the menu bar's Terminals menu, a status item of its own waits for `WindowApp::status_item(image, items)` |
+| Let sleep | done | crates/lilo-app/src/status.rs |
 
 ## Menus of StitchTabHost+Extensions.swift
 
@@ -770,7 +770,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Multiple windows over shared Spaces, with per-window selection and windows restored on relaunch | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast | missing | |
 | Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese | done | crates/lilo-app/src/words.rs |
-| Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | missing | |
+| Signed, notarized DMG built by CI from a tag, a Homebrew cask, and signed updates through Sparkle, with the release highlights shown after an update | untested | release.yml has not run: it needs a tag, the Apple secrets and STITCH_TOKEN |
 | AppleScript dictionary, Shortcuts actions and a Focus filter, bookmarks in Spotlight, Screen Time | missing | designed in NOTES.md |
-| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | missing | the tools, their consent and the Agents space are written; the cursor in pages, GIF export and the background host wait for Stitch |
+| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | missing | the tools, their consent and the Agents space are written; the cursor in pages waits for Stitch |
 | Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees | done | crates/lilo-core/src/conversations/tests.rs |

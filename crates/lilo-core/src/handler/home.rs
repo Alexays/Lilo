@@ -266,7 +266,7 @@ impl AppCore {
 }
 
 impl Core {
-    /// Opens `profile` of Lilo's folder.
+    /// Opens `profile` of Lilo's folder, with what a Lilo from before these stores kept of it.
     pub fn open_profile(
         home: &Arc<AppCore>,
         profile: Id,
@@ -275,6 +275,7 @@ impl Core {
         let dir = home.profile_dir(profile);
         std::fs::create_dir_all(&dir)?;
         let core = Self::open_in(Arc::clone(home), profile, &dir, changed)?;
+        core.take_over()?;
         let homes = core.edit_tabs(|tabs, _| {
             let fresh = |(id, space): (Id, &Space)| home.starts_fresh(&space.props).then_some(id);
             let fresh: Vec<Id> = tabs.spaces().filter_map(fresh).collect();

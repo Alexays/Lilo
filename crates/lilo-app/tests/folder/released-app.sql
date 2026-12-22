@@ -1,0 +1,17 @@
+CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY);
+CREATE TABLE "profiles" ("id" TEXT PRIMARY KEY NOT NULL, "name" TEXT NOT NULL DEFAULT 'Default', "isDefault" BOOLEAN NOT NULL DEFAULT 0, "createdAt" DATETIME NOT NULL, "modifiedAt" DATETIME NOT NULL, "color" TEXT NOT NULL DEFAULT '#92a8ff');
+CREATE TABLE "appState" ("key" TEXT PRIMARY KEY NOT NULL, "value" TEXT NOT NULL);
+CREATE TABLE "settings" ("key" TEXT PRIMARY KEY NOT NULL, "value" TEXT NOT NULL);
+CREATE TABLE "spaces" ("id" TEXT PRIMARY KEY NOT NULL, "name" TEXT NOT NULL DEFAULT 'New Space', "icon" TEXT NOT NULL DEFAULT '🌐', "color" TEXT NOT NULL DEFAULT '#5865f2', "profileId" TEXT NOT NULL, "isPrivate" BOOLEAN NOT NULL DEFAULT 0, "activeTabId" TEXT, "sortOrder" INTEGER NOT NULL DEFAULT 0, "createdAt" DATETIME NOT NULL, "modifiedAt" DATETIME NOT NULL, "archiveAfterHours" INTEGER NOT NULL DEFAULT 12, "colorMode" TEXT NOT NULL DEFAULT 'fixed', "material" TEXT NOT NULL DEFAULT 'solid');
+CREATE INDEX "idx_spaces_profileId" ON "spaces"("profileId");
+CREATE UNIQUE INDEX "idx_spaces_sortOrder" ON "spaces"("sortOrder");
+CREATE TABLE "sitePermissions" ("id" TEXT PRIMARY KEY NOT NULL, "origin" TEXT NOT NULL, "type" TEXT NOT NULL, "decision" TEXT NOT NULL, "updatedAt" DATETIME NOT NULL);
+CREATE UNIQUE INDEX "idx_sitePermissions_origin_type" ON "sitePermissions"("origin", "type");
+CREATE INDEX "idx_sitePermissions_updatedAt" ON "sitePermissions"("updatedAt");
+CREATE TABLE "installed_extensions" ("id" TEXT NOT NULL, "profile_id" TEXT NOT NULL, "name" TEXT NOT NULL, "version" TEXT NOT NULL, "enabled" INTEGER NOT NULL DEFAULT 1, "install_type" TEXT NOT NULL DEFAULT 'normal', "install_date" DATETIME NOT NULL DEFAULT 'CURRENT_TIMESTAMP', "path" TEXT NOT NULL, "site_access" TEXT NOT NULL DEFAULT '', PRIMARY KEY ("id", "profile_id"), FOREIGN KEY ("profile_id") REFERENCES "profiles"("id") ON DELETE CASCADE);
+CREATE INDEX "idx_installed_extensions_profile_id" ON "installed_extensions"("profile_id");
+CREATE TABLE "windows" ("sortOrder" INTEGER PRIMARY KEY, "frame" TEXT NOT NULL, "spaceId" TEXT);
+INSERT INTO grdb_migrations VALUES ('v1');
+INSERT INTO grdb_migrations VALUES ('v2');
+INSERT INTO grdb_migrations VALUES ('v3');
+INSERT INTO grdb_migrations VALUES ('v4');

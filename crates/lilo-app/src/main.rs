@@ -1,6 +1,6 @@
 use lilo_app::{Browser, Package, Result};
 use std::path::PathBuf;
-use stitch_sdk::window::{ActivationPolicy, Window, WindowApp, profile_key};
+use stitch_sdk::window::{ActivationPolicy, Dialog, Window, WindowApp, profile_key};
 fn main() -> Result<()> {
     let dir = match std::env::var_os("LILO_PROFILE") {
         Some(dir) => PathBuf::from(dir),
@@ -33,6 +33,9 @@ fn main() -> Result<()> {
             }
         };
         profile_key(app, "cookies", session)
+    })
+    .inspect_err(|error| {
+        let _ = Dialog::alert("Lilo", &error.to_string());
     })?;
     browser.keep_filter_lists()?;
     app.run();
