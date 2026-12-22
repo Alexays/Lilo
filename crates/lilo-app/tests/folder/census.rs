@@ -303,7 +303,14 @@ impl Census {
                 [_, "extension" | "access", _] => "extensions",
                 _ => "app state",
             };
-            self.put(kind, key.into(), one("value", value));
+            // The order of a record's fields says nothing.
+            let sorted = crate::json::parse(value).ok().and_then(|value| {
+                let mut fields = value.as_object()?.to_vec();
+                fields.sort_by(|a, b| a.0.cmp(&b.0));
+                Some(Value::Object(fields).to_string())
+            });
+            let value = sorted.unwrap_or_else(|| value.to_owned());
+            self.put(kind, key.into(), one("value", &value));
         });
         Ok(())
     }

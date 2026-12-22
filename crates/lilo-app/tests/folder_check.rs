@@ -130,6 +130,17 @@ fn both(run: &Path, root: &Path) -> Result<()> {
         out,
         "taken over whole after a kill at each of {kills} moments"
     )?;
+    // The copies 0.21.0 changed stay, with all that is known of them, until the store can be reached.
+    step(root, "offline", &run.join("report"), false)?;
+    for profile in fs::read_dir(root.join("Profiles"))? {
+        let copy = profile?.path().join("Extensions").join(fixture::NOTES);
+        if !copy.join("_lilo").exists() {
+            return Err("an extension went while the store was out of reach".into());
+        }
+    }
+    if Census::take(root, &scratch)?.rows("extensions") != before.rows("extensions") {
+        return Err("the record of an extension changed while the store was out of reach".into());
+    }
     // Killed with the cookies brought in but not on disk yet: the open that follows has to bring them all again.
     step(root, "cut", &run.join("report"), false)?;
     if !files(root).is_empty() {
@@ -227,7 +238,12 @@ fn interrupted(run: &Path, released: &Path, before: &Census) -> Result<usize> {
         }
         let mut after = Census::take(released, &run.join("census"))?;
         // This step opens no session.
-        for kind in ["cookies", "extension storage", "extension data"] {
+        for kind in [
+            "cookies",
+            "extension files",
+            "extension storage",
+            "extension data",
+        ] {
             after.0.insert(kind, before.rows(kind).clone());
         }
         let found = reasons::compare(before, &after, &Done::default());
@@ -345,14 +361,14 @@ fn sum(report: &Path, name: &str) -> usize {
 fn step(root: &Path, step: &str, report: &Path, quiet: bool) -> Result<()> {
     let mut child = start(root, step, report, quiet)?;
     let since = Instant::now();
-    let killed = matches!(step, "kill" | "cut");
+    let killed = matches!(step, "kill" | "cut" | "offline");
     let failed = loop {
         if let Some(status) = child.try_wait()? {
             break !status.success() || killed;
         }
         let until = match step {
             "kill" => "kept",
-            "cut" => "waits",
+            "cut" | "offline" => "waits",
             _ => "",
         };
         if killed && !lines(report, until).is_empty() {

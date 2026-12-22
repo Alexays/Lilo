@@ -1,4 +1,5 @@
 //! One run of the app on the folder, in a process of its own.
+use super::fixture::{NOTES, NOTES_PACKAGE};
 use crate::{Result, json, probe};
 use lilo_app::Browser;
 use lilo_core::{
@@ -55,6 +56,31 @@ fn id(name: &'static str, id: &str) -> Value<'static> {
     Value::Object(vec![(name.into(), Value::String(id.to_owned().into()))])
 }
 
+/// The store of the check, which has one extension.
+fn store() -> Result<String> {
+    let server = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("http://{}/", server.local_addr()?);
+    std::thread::spawn(move || {
+        for mut stream in server.incoming().flatten() {
+            let lines = BufReader::new(&stream).lines().map_while(io::Result::ok);
+            let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let found = head.first().is_some_and(|line| line.contains(NOTES));
+            let (status, body) = if found {
+                ("200 OK", NOTES_PACKAGE)
+            } else {
+                ("404 Not Found", &b""[..])
+            };
+            let length = body.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(body);
+        }
+    });
+    Ok(address)
+}
+
 /// Where the check puts what WebKit keeps for the profiles of `root`.
 pub fn webkit(root: &Path) -> PathBuf {
     root.with_file_name("home/Library/WebKit/fr.arouillard.lilo")
@@ -90,7 +116,7 @@ pub fn take_over(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Opens the folder, goes through every space, and quits. `cut` then waits to be killed, `kill` works in the folder
+/// Opens the folder, goes through every space, and quits. `cut` and `offline`, which finds no store, then wait to be killed, `kill` works in the folder
 /// until it is, and `recover` quits while a page with a history loads again. `report` gets lines of a word and a value, for the
 /// check alone.
 pub fn run(root: &Path, report: &Path, step: &str) -> Result<()> {
@@ -109,6 +135,12 @@ pub fn run(root: &Path, report: &Path, step: &str) -> Result<()> {
         let count = if deep { &DEEP } else { &ALERTS };
         count.fetch_add(1, Ordering::Relaxed);
     });
+    let store = if step == "offline" {
+        "http://127.0.0.1:9/".into()
+    } else {
+        store()?
+    };
+    let _ = lilo_app::STORE.set(store);
     let context: &Context = Box::leak(Box::new(Context::new()?));
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
     let b = Browser::open(
@@ -167,6 +199,18 @@ pub fn run(root: &Path, report: &Path, step: &str) -> Result<()> {
         }
     }
     if step == "cut" {
+        // The extensions came again from the store, and took what they had stored.
+        let kept = |entry: fs::DirEntry| {
+            let data = entry.path().join("Stitch/extensions").join(NOTES);
+            data.join("storage-local.v2.json").exists()
+        };
+        let profiles = root.join("Profiles");
+        let all = || fs::read_dir(&profiles).is_ok_and(|all| all.flatten().all(kept));
+        if !app.run_until(Duration::from_secs(20), all) {
+            return Err("an extension did not come back".into());
+        }
+    }
+    if matches!(step, "cut" | "offline") {
         writeln!(report, "waits 1")?;
         app.run_until(Duration::from_mins(1), || false);
         return Err("nothing killed the step".into());

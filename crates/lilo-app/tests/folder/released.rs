@@ -1,5 +1,6 @@
 //! Turns the made-up folder into one of Lilo 0.21.0: the same data in the databases that version made, whose schema the
 //! `.sql` files hold as it wrote them.
+use super::fixture::NOTES;
 use crate::Result;
 use lilo_core::handler::tabs::format_id;
 use lilo_store::{
@@ -445,6 +446,34 @@ pub fn taken(root: &Path) -> Result<bool> {
     Ok(!left)
 }
 
+/// Changes a copy of an extension as 0.21.0 did for WebKit.
+fn prepare(copy: &Path) -> Result<()> {
+    let manifest = copy.join("manifest.json");
+    let text = fs::read_to_string(&manifest)?;
+    let wrapped = r#""lilo_service_worker":"worker.js","service_worker":"lilo-background-wrapper.js?lilo=0011223344556677""#;
+    let changed = text.replace(r#""service_worker":"worker.js""#, wrapped);
+    assert_ne!(changed, text);
+    fs::write(manifest, changed)?;
+    fs::create_dir(copy.join("_lilo"))?;
+    for (name, text) in [
+        (
+            "lilo-background-prelude.js",
+            "globalThis.__liloWorkerScript = 'worker.js';",
+        ),
+        (
+            "lilo-background-wrapper.js",
+            "importScripts('lilo-background-prelude.js', 'worker.js');",
+        ),
+        (
+            "_lilo/metadata.json",
+            r#"{"originalServiceWorker":"worker.js","originalType":"classic","preparedBy":"Lilo","schema":1}"#,
+        ),
+    ] {
+        fs::write(copy.join(name), text)?;
+    }
+    Ok(())
+}
+
 pub fn release(root: &Path, now: i64) -> Result<()> {
     let mut sql = include_str!("released-app.sql").to_owned();
     let app = App::open(root)?;
@@ -533,6 +562,7 @@ pub fn release(root: &Path, now: i64) -> Result<()> {
     let mut archive = Vec::new();
     for id in &profiles {
         let dir = root.join("Profiles").join(id);
+        prepare(&dir.join("Extensions").join(NOTES))?;
         profile(&state, id, &dir, now, &mut archive)?;
     }
     drop(state);

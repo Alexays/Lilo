@@ -18,8 +18,9 @@ use std::{fs, path::Path, time::SystemTime};
 
 const HOST: &str = "http://127.0.0.1:9";
 const HOUR: i64 = 3_600_000;
-/// The id Chrome makes of the key in its manifest.
-pub const NOTES: &str = "jpignaibiiemhngfjkcpokkamffknabf";
+/// The id Chrome makes of the key its package is signed with, one made for it.
+pub const NOTES: &str = "kciohkgbmmggjafnbkceijmgpkpgjhpi";
+pub const NOTES_PACKAGE: &[u8] = include_bytes!("notes.crx");
 
 fn tab(name: &str, home: bool) -> Tab {
     let mut tab = Tab::default();
@@ -286,10 +287,12 @@ pub fn create(root: &Path, now: i64, released: bool) -> Result<()> {
         )?;
         let dir = root.join("Profiles").join(&id);
         let notes = dir.join("Extensions").join(NOTES);
-        fs::create_dir_all(&notes)?;
-        let manifest = r#"{"manifest_version":3,"name":"Notes","version":"1.0","key":"dGVzdA==","permissions":["storage"],"background":{"service_worker":"worker.js"}}"#;
-        fs::write(notes.join("manifest.json"), manifest)?;
-        fs::write(notes.join("worker.js"), "chrome.storage.local.get(null)")?;
+        fs::create_dir_all(dir.join("Extensions"))?;
+        let _ = fs::remove_dir_all(&notes);
+        let package = dir.join("notes.crx");
+        fs::write(&package, NOTES_PACKAGE)?;
+        stitch_sdk::unpack_extension(&package, &notes)?;
+        fs::remove_file(package)?;
         let record = format!(
             r#"{{"name":"Notes","version":"1.0","path":"{}","enabled":true,"installDate":7}}"#,
             notes.display()
