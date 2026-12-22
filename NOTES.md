@@ -914,7 +914,7 @@ Menus are filled and enabled as they open, nothing is kept up to date before. Ti
 A page gets its shortcuts first, as in Chrome, except the ones menus::reserved lists.
 The interface draws the recent tabs switcher. The keys are watched only while its modifiers are held.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
-Missing, each with its own lot: items for terminals, agents, captures, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
+Missing, each with its own lot: items for agents, captures, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
 Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
 
 ## Sleep, archive and media
@@ -924,6 +924,18 @@ The same pass archives tabs left for longer than their space keeps them. sleep.r
 A space opens anew after an absence longer than it keeps tabs (lastQuitAt, removed at launch so that a crash counts for nothing), or with emptyWindowOnLaunch: no tab selected, the pinned ones back home.
 media.rs lists the tabs that play or capture for every window. A tab paused from its card stays on it.
 The mute flag reaches the engine through the tabs given to extensions.
+
+## Terminals and Changes
+
+Both are pages of the app's own (Hosted::own) in a tab: served by served.rs from a profile in memory, so no site, history or extension knows of them. Selection, copy, input methods, zoom and find's bar come from the engine.
+crates/lilo-terminal wraps libghostty-vt and holds its unsafe code. It links what `make vt-build` puts in Vendor, or GHOSTTY_VT_DIR.
+terminal/session.rs is one shell: a thread sleeps in read, another writes. The page asks for a frame and the answer waits until something changed: only the changed rows go, and the page asks again at its next animation frame. A silent terminal runs nothing, a flood draws once a frame, and the reader lets go of the screen when a frame waits for it. Lock order: screen, then news.
+The shell belongs to the tab, not to its page: the page can sleep. Closing a tab or quitting writes its screen to Terminals/, kept 30 days, and reopening prints it above a new shell.
+changes.rs reads git when the view opens and when its window takes the focus. Nothing watches the folder.
+`cat` through the state machine: 562 MB/s, a 120x40 screen as markup: 80 microseconds (one run on a loaded machine, core-test profile, `cargo test -p lilo-terminal -- --ignored`).
+Limits: the automatic theme does not take the space's tint. A crash loses the screens. Find does not match across wrapped rows. Diffs over 12 MB are not shown. Notifications have no answer buttons. Edit, Select All chosen with the mouse does not reach a terminal, its shortcut does. VoiceOver is not told of new output. A web page answers requestTabPreview without an image.
+Stitch lacks: keeping the system awake, the list of fonts, secure input for passwords, the paths of files dropped on a page, a folder's changes, a question before quitting, answers served later (a waiting frame holds one of the eight threads, so a profile has at most six of these pages).
+Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening, and has not run yet.
 
 ## Page tools
 
