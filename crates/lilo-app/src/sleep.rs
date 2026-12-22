@@ -1,6 +1,6 @@
 //! Hidden pages sleep past the number kept, and tabs left for long go to the archive. Both wait for a page to leave the
 //! screen or for the time the next one is due: nothing runs in between.
-use super::{App, Host, Id, Rc, Result, Value, chrome, page, words::say};
+use super::{App, Host, Id, Rc, Result, Value, chrome, words::say};
 use lilo_core::handler::media;
 use std::time::Duration;
 use stitch_sdk::{json, window::WindowApp};

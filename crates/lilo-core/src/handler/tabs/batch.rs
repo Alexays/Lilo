@@ -32,6 +32,9 @@ fn undo(tab: &Tab, count: usize, archived: &[Id]) -> Vec<u8> {
     out
 }
 
+/// Tabs under the space they were in.
+pub type BySpace = Vec<(Id, Vec<Id>)>;
+
 impl Core {
     pub fn close_tabs(
         &self,
@@ -142,7 +145,7 @@ impl Core {
 
     /// Archives the tabs left for longer than their space keeps them, but those on screen or in `seen`, and forgets
     /// the archived ones of long ago. Returns them by space, and when the next one is due.
-    pub fn archive_left(&self, seen: &[Id]) -> io::Result<(Vec<(Id, Vec<Id>)>, Option<i64>)> {
+    pub fn archive_left(&self, seen: &[Id]) -> io::Result<(BySpace, Option<i64>)> {
         self.edit_tabs(|tabs, now| {
             tabs.expire_archive(now);
             let kept = |(id, space): (Id, &Space)| {
