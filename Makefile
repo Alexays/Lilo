@@ -28,7 +28,7 @@ GHOSTTY_DIR := build/ghostty
 # Marks a libghostty-vt whose archive exports only ghostty_* (VT_LOCALIZE).
 VT_STAMP := Vendor/.ghostty-vt-sha
 # Stitch, the engine: the commit Cargo.toml pins, which cargo builds with Lilo.
-STITCH_COMMIT := 4e0457e2263d9b0575d5e0726fbb28c5a52e7520
+STITCH_COMMIT := b212f1ba85844ab60dc12350445ac3abf3cdd5ab
 # Chromium's DevTools front end, which web tabs open: the devtools-frontend.zip of a Chromium snapshot.
 DEVTOOLS_FRONTEND_REVISION := 1751934
 DEVTOOLS_FRONTEND_SHA256 := 8a788d2a61323e58b974b751071d781d358c64e4c6e7f1e54519c51de8cd073a
