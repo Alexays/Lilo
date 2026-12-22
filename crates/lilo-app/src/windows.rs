@@ -168,6 +168,7 @@ impl App {
                 app.choose(command);
             }
         });
+        self.follow_system(runtime);
         let app = Rc::downgrade(self);
         // Opening a window here would run inside the callback the system waits on.
         runtime.on_open_urls(move |urls| {

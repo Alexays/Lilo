@@ -971,12 +971,13 @@ The interface is the same bundle, which reads `?little` in its address. boot.js 
 links.rs holds the rules for links of other apps: the first that takes the address says where, a space that is gone counts for nothing. A link takes the blank tab on screen, if there is one.
 A state of a space names its profile only when the window shows that space: the interface reads the profile as a switch. A neighbour in a profile not opened yet stays a skeleton until the switch: opening its stores and session for a glimpse would cost every launch.
 The Process Manager groups tabs by the process of their page. Extensions, the network, Peek and Little pages are not listed, and memory and CPU are missing: Stitch gives a page's process, not what it uses.
+system.rs asks the system about the default browser when the interface does, and tells the interface of low power and reduced transparency as they change. The Dock's menu runs commands of the menu bar.
 Limits of a Little window: it opens over the front window, not on the screen under the pointer, and not over another app's full screen. The start card keeps the traffic lights. Escape in the page goes to the page. Its title does not follow the page. Popups, downloads and permission prompts of its page are refused, as in Peek. The spaces it offers are those of its opening.
 Not checked on screen: all of the above. tests/support/system.rs is written and was not run.
 
 ### Signals that may go
 
-Under Stitch the interface and the page share one window and one input path, so some signals of the Swift app have nothing to say. Their rows stay missing until the drop is approved: cancelDrag (a press in the interface takes the keys, so its own Escape works), tabGlancePointer (the pointer over the preview is the interface's), profileActivated (the state names the profile), sessionRestoreDegraded (never sent), traceSpaceSwipe and traceSpaceDnd (off unless the app traces). splitPaneDrag and reduceTransparencyChanged would follow: the first once the interface draws the pane handle over its surface, the second once Stitch gives its pages the setting.
+Under Stitch the interface and the page share one window and one input path, so some signals of the Swift app have nothing to say. Their rows stay missing until the drop is approved: cancelDrag (a press in the interface takes the keys, so its own Escape works), tabGlancePointer (the pointer over the preview is the interface's), profileActivated (the state names the profile), sessionRestoreDegraded (never sent), traceSpaceSwipe and traceSpaceDnd (off unless the app traces). splitPaneDrag would follow once the interface draws the pane handle over its surface.
 
 ### AppleScript, Shortcuts, Focus, Spotlight, Screen Time
 

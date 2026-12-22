@@ -253,6 +253,7 @@ impl Host {
 
     /// Sends the interface an event that opens something to type in.
     pub(super) fn ask(&self, event: &[u8]) -> Result<()> {
+        self.window.focus();
         self.window.focus_embedded(self.child, "")?;
         chrome::send(self.id, event);
         Ok(())
@@ -376,6 +377,7 @@ impl Host {
 
     /// A blank tab in the private space there is, or in a new one.
     fn new_private_space(&self) -> Result<()> {
+        self.window.focus();
         let known = self
             .spaces()
             .into_iter()

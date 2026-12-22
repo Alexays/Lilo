@@ -87,7 +87,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getAppNames | missing | waits for `Shell::app_name(id)` |
 | getBrowsingDataSizes | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getContentBlockerStatus | missing | |
-| getDefaultBrowserStatus | missing | waits for `Shell::is_default_browser()` |
+| getDefaultBrowserStatus | untested | |
 | getDeviceSetup | missing | |
 | getExtensionDebuggers | missing | |
 | getExtensionDiagnostics | done | crates/lilo-app/tests/support/addons/commands.rs |
@@ -214,7 +214,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | setControlTabOrder | untested | |
 | setConversationConfig | missing | |
 | setConversationMode | missing | |
-| setDefaultBrowser | missing | waits for `Shell::set_default_browser(done)` |
+| setDefaultBrowser | untested | |
 | setExtensionCommandShortcut | done | crates/lilo-app/tests/support/addons/commands.rs |
 | setExtensionPrivateAccess | done | crates/lilo-app/tests/support/addons/commands.rs |
 | setExtensionSiteAccess | done | crates/lilo-app/tests/support/addons/commands.rs |
@@ -332,7 +332,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | conversationsChanged | missing | |
 | conversationUpdate | missing | |
 | crashRecoveryDetected | done | crates/lilo-app/src/onboarding.rs |
-| defaultBrowserStatusLoaded | missing | waits for `Shell::is_default_browser()` |
+| defaultBrowserStatusLoaded | done | crates/lilo-app/src/system.rs |
 | deviceSetupLoaded | missing | |
 | downloadErased | untested | |
 | downloadMenuAction | done | crates/lilo-app/src/downloads.rs |
@@ -388,7 +388,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | perfRecordingChanged | missing | waits for `process_usage(pid) -> Option<Usage>` |
 | permissionRequest | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | permissionRequestClosed | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
-| powerModeChanged | missing | waits for `WindowApp::on_environment(done)` |
+| powerModeChanged | done | crates/lilo-app/src/system.rs |
 | processManagerActionCompleted | untested | |
 | processSnapshotUpdated | done | crates/lilo-core/src/handler/processes.rs |
 | profileActivated | missing | proposed as dropped, needs approval: `browserStateChanged` names the profile |
@@ -397,7 +397,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | profileExtensionsLoaded | untested | |
 | profileStats | done | crates/lilo-app/tests/restore/stats.rs |
 | profileUpdated | untested | |
-| reduceTransparencyChanged | missing | waits for Stitch to give interface pages `prefers-reduced-transparency`, with no event then |
+| reduceTransparencyChanged | done | crates/lilo-app/src/system.rs |
 | responsiveModeChanged | missing | waits for `ViewHandle::emulate(size, scale)` on an embedded view |
 | runningApps | missing | waits for `Shell::running_apps()` |
 | screenColorSampled | missing | waits for `sample_screen_color(done)` |
@@ -700,7 +700,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| New Window | missing | waits for `WindowApp::on_dock_menu(fill)` |
+| New Window | done | crates/lilo-app/src/system.rs |
 | Quit | missing | |
 | Cancel | missing | |
 

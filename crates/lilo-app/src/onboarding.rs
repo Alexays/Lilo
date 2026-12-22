@@ -7,7 +7,7 @@ use std::cell::Cell;
 
 const COMPLETED: &str = "onboardingCompleted";
 const STEP: &str = "onboardingStep";
-const INVITED: &str = "didPromptDefaultBrowser";
+pub(super) const INVITED: &str = "didPromptDefaultBrowser";
 /// "false" while Lilo runs.
 const CLEAN: &str = "sessionCleanShutdown";
 /// The newest version whose news were shown.

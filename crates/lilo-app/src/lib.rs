@@ -21,6 +21,7 @@ mod shortcuts;
 mod sleep;
 mod spaces;
 mod surfaces;
+mod system;
 mod tabs;
 mod transfer;
 mod windows;
@@ -278,6 +279,7 @@ impl Host {
         match action {
             "chromeVisualReady" if !self.ready.replace(true) => {
                 self.diagnose(action, payload)?;
+                self.tell_hints();
                 if !self.app.started.replace(true) {
                     for profile in self.app.profiles.opened() {
                         self.app.profiles.sync_addons(&profile, true);
@@ -437,6 +439,7 @@ impl Host {
             "focusProcessTab" | "reloadProcessTab" | "closeProcessTab" => {
                 self.process_tab(action, text("tabId").and_then(parse_id))?;
             }
+            "getDefaultBrowserStatus" | "setDefaultBrowser" => self.default_browser(action)?,
             "getPageMetrics" => self.page_metrics()?,
             "openLoginItemsSettings" => {
                 Shell::open_external(
