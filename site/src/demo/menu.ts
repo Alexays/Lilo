@@ -279,9 +279,12 @@ export const demoMenus: DemoMenuItem[] = [
       mac("Check Document Now", "spelling.check", "⌘;"),
       separator,
       mac("Check Spelling While Typing"),
+      mac("Check Grammar With Spelling"),
       mac("Correct Spelling Automatically"),
     ]),
     submenu("Substitutions", [
+      mac("Show Substitutions"),
+      separator,
       mac("Smart Quotes"),
       mac("Smart Dashes"),
       mac("Text Replacement"),
