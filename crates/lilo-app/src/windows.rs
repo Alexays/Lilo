@@ -232,6 +232,7 @@ impl App {
             }
         });
         super::system::follow(runtime);
+        self.follow_intents(runtime);
         self.hear_keys(None);
         self.hear_anywhere();
         let app = Rc::downgrade(self);

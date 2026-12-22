@@ -867,6 +867,6 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | AppleScript dictionary | done | crates/lilo-app/tests/support/services.rs |
 | Bookmarks in Spotlight | untested | |
 | Screen Time | untested | |
-| Shortcuts actions and a Focus filter | missing | waits for a way in Stitch to answer the system's intents, designed in NOTES.md |
-| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | missing | the tools, their consent and the Agents space are written; the cursor in pages waits for Stitch |
+| Shortcuts actions and a Focus filter | untested | written with their step, `intents`, which has not run: it stops short of the system |
+| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | untested | the tools, their consent, the Agents space, the cursor in pages and the violet edge with its badge are written; the step `cursor` has not run, and nothing was looked at on screen |
 | Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees | done | crates/lilo-core/src/conversations/tests.rs |

@@ -15,6 +15,7 @@ mod folder;
 mod history;
 mod icons;
 mod imports;
+mod intents;
 mod links;
 mod little;
 mod locks;
@@ -66,8 +67,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::SystemTime;
 use stitch_sdk::window::{
-    CalendarEvent, ChildId, ItemState, MenuAction, MenuItem, ScriptCall, ScriptValue, Shell,
-    Window, WindowApp,
+    CalendarEvent, ChildId, Intent, IntentValue, ItemState, MenuAction, MenuItem, ScriptCall,
+    ScriptValue, Shell, Window, WindowApp,
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
@@ -212,6 +213,10 @@ impl Browser {
     /// Answers a script about the front window.
     pub fn script(&self, call: &ScriptCall<'_>) -> std::result::Result<ScriptValue, String> {
         self.front().script(call)
+    }
+    /// Answers an action of Shortcuts, or the Focus filter.
+    pub fn intent(&self, intent: &Intent) -> Result<IntentValue> {
+        self.app.intent(intent)
     }
     /// Opens a link another app hands over.
     pub fn open_link(&self, url: &str) -> Result<()> {

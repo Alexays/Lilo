@@ -93,6 +93,9 @@ fn main() -> Result<()> {
     if runs("services") {
         support::services::exercise(&b, &app)?;
     }
+    if runs("intents") {
+        support::intents::exercise(&b, &app, &url)?;
+    }
     if runs("addons") {
         support::addons::exercise(&b, &app, &dir)?;
     }
@@ -117,6 +120,9 @@ fn main() -> Result<()> {
     }
     if runs("talk") {
         support::talk::exercise(&b, &app, &root)?;
+    }
+    if runs("cursor") {
+        support::cursor::exercise(&b, &app, &url, &root)?;
     }
     if runs("share") {
         support::share::exercise(&b, &app)?;

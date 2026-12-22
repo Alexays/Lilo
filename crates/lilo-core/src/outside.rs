@@ -6,8 +6,10 @@ use std::{
     rc::Rc,
 };
 use stitch_sdk::{
-    Result,
-    window::{Clipboard, Dialog, FileDialogOptions, MenuItem, Rect, ShareItem, Shell, Window},
+    Result, ViewHandle,
+    window::{
+        Clipboard, Dialog, DrawnCursor, FileDialogOptions, MenuItem, Rect, ShareItem, Shell, Window,
+    },
 };
 
 /// The system itself, unless `replace` puts another in its place where nobody is at the screen.
@@ -47,6 +49,9 @@ pub trait Outside {
     }
     fn share_url(&self, window: &Window, url: String, from: Rect) -> Result<()> {
         window.share(&[ShareItem::Url(url)], from)
+    }
+    fn draw_cursor(&self, view: &ViewHandle, cursor: Option<&DrawnCursor<'_>>) -> Result<()> {
+        Window::draw_cursor(view, cursor)
     }
     fn print_pdf(&self, window: &Window, pdf: &[u8]) -> Result<()> {
         window.print_pdf(pdf)
