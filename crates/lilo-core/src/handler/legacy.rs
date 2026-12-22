@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use lilo_store::import::base64;
@@ -16,7 +16,7 @@ use stitch_sdk::json::{self, Value};
 
 use super::Core;
 use super::app::AppCore;
-use super::tabs::parse_id;
+use super::tabs::{format_id, parse_id};
 
 /// A GRDB date, `YYYY-MM-DD HH:MM:SS.SSS` in UTC, as ms since 1970.
 fn ms(column: &str) -> String {
@@ -120,6 +120,32 @@ impl Core {
             ));
         }
         Ok(())
+    }
+
+    /// Moves in what the profile and its spaces kept, wherever the folder of `home` still holds it. A caller that goes on
+    /// after a failure would write to the stores, which then take nothing more from the older ones.
+    pub(super) fn take_over(&self) -> io::Result<()> {
+        let archive = self.home.dir().join("ArchivedTabs.json");
+        if !self.dir.join("lilo.db").exists() && !archive.exists() {
+            return Ok(());
+        }
+        let list = self.home.handle(br#"{"action":"spaces.list"}"#);
+        let list = json::parse(&list).map_err(io::Error::other)?;
+        let profile = format_id(self.profile);
+        let (mut own, mut known) = (Vec::new(), Vec::new());
+        for space in list.as_array().unwrap_or_default() {
+            if space.get("profileId").and_then(Value::as_str) == Some(&profile) {
+                own.push(space.to_string());
+            }
+            known.extend(space.get("id").map(ToString::to_string));
+        }
+        let mut file = String::new();
+        string(&mut file, &archive.to_string_lossy());
+        let (own, known) = (own.join(","), known.join(","));
+        self.call(
+            "legacy.moveIn",
+            &format!(r#"{{"spaces":[{own}],"archiveFile":{file},"knownSpaces":[{known}]}}"#),
+        )
     }
 
     /// The profile's `lilo.db` and its tabs from the shared `ArchivedTabs.json`; `{"spaces"}` are its spaces' props,
@@ -228,7 +254,9 @@ impl Core {
             remove(path)
         } else {
             let part = path.with_extension("part");
-            std::fs::write(&part, rest)?;
+            let mut file = std::fs::File::create(&part)?;
+            file.write_all(rest.as_bytes())?;
+            stitch_sdk::sync(&file)?;
             std::fs::rename(&part, path)
         }
     }
@@ -687,7 +715,7 @@ fn value(out: &mut String, value: &Plist) {
 impl AppCore {
     /// The app's `global.db`: its settings, spaces and windows, profiles, last active profile and installed
     /// extensions, and each profile's `lilo.db`'s selected spaces. The disk reserve the old store kept goes with it.
-    pub(super) fn move_in(&self) -> io::Result<()> {
+    pub fn move_in(&self) -> io::Result<()> {
         let global = self.dir.join("global.db");
         move_in(
             &global,
@@ -698,7 +726,7 @@ impl AppCore {
                     }
                     let mut entries = Vec::new();
                     pairs(db, "SELECT key, value FROM settings", &mut entries)?;
-                    import(&Settings::open(&self.dir, "settings")?.0, &entries)
+                    import(&self.settings, &entries)
                 }),
                 ("spaces", &|db| self.spaces_in(db)),
                 ("state", &|db| self.state_in(db, &global)),
@@ -816,24 +844,32 @@ impl AppCore {
             {
                 continue;
             }
-            let profile = Db::open(&path, false)?;
-            if profile.has_table("appState")? {
-                pairs(
-                    &profile,
-                    &format!(
-                        "SELECT '{id} ' || key, json_quote(value) FROM appState
-                         WHERE key IN ('lastActiveSpaceId', 'lastPersistentSpaceId')"
-                    ),
-                    &mut entries,
-                )?;
-            }
-            if permissions && !profile.has_table("sitePermissions")? {
-                profile.exec(&format!(
-                    "ATTACH DATABASE '{}' AS global;
-                     CREATE TABLE sitePermissions AS SELECT origin, type, decision, updatedAt FROM global.sitePermissions;
-                     DETACH DATABASE global",
-                    global.to_string_lossy().replace('\'', "''")
-                ))?;
+            let mut share = || -> io::Result<()> {
+                let profile = Db::open(&path, false)?;
+                if profile.has_table("appState")? {
+                    pairs(
+                        &profile,
+                        &format!(
+                            "SELECT '{id} ' || key, json_quote(value) FROM appState
+                             WHERE key IN ('lastActiveSpaceId', 'lastPersistentSpaceId')"
+                        ),
+                        &mut entries,
+                    )?;
+                }
+                if permissions && !profile.has_table("sitePermissions")? {
+                    profile.exec(&format!(
+                        "ATTACH DATABASE '{}' AS global;
+                         CREATE TABLE sitePermissions AS SELECT origin, type, decision, updatedAt FROM global.sitePermissions;
+                         DETACH DATABASE global",
+                        global.to_string_lossy().replace('\'', "''")
+                    ))?;
+                }
+                Ok(())
+            };
+            match share() {
+                // Its own move-in tells and sets it aside: the app's database is whole.
+                Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
+                shared => shared?,
             }
         }
         import(&self.state, &entries)
@@ -908,6 +944,35 @@ mod tests {
         assert!(call(handle, "legacy.moveIn", r#"{"spaces":[]}"#).starts_with(r#"{"error":"#));
         assert!(path.is_dir());
         drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_profile_leaves_the_apps_database_whole_and_does_not_open_as_empty() {
+        let dir = folder("shares");
+        let profile = dir
+            .join("Profiles")
+            .join("8B1C1D3E-0000-4000-8000-000000000002");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(profile.join("lilo.db"), [7; 4096]).unwrap();
+        let db = Db::open(&dir.join("global.db"), true).unwrap();
+        db.exec(
+            "CREATE TABLE settings (key TEXT, value TEXT);
+             INSERT INTO settings VALUES ('theme', 'dark');",
+        )
+        .unwrap();
+        drop(db);
+
+        let home = std::sync::Arc::new(AppCore::open(&dir).unwrap());
+        home.move_in().unwrap();
+        assert!(!dir.join("global.db").exists());
+        home.settings
+            .get("theme", |theme| assert_eq!(theme, Some("dark")));
+
+        let id = parse_id("8B1C1D3E-0000-4000-8000-000000000002").unwrap();
+        assert!(Core::open_profile(&home, id, |_| {}).is_err());
+        assert!(profile.join("lilo.db.unreadable").exists());
+        assert!(Core::open_profile(&home, id, |_| {}).is_ok());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
