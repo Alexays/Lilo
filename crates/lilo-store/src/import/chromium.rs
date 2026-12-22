@@ -1,13 +1,14 @@
 //! A Chromium profile (Chrome, Arc, Brave, Edge...): its `Bookmarks` JSON, `History`, `Cookies` and `Favicons`
-//! databases. Its session and an Arc sidebar are the app's to read, and a cookie's encrypted value its to decrypt: the
-//! key is in the Keychain.
+//! databases, and its last session. A cookie's encrypted value is the app's to decrypt: the key is in the Keychain.
 
 use std::collections::HashSet;
 use std::io;
 
 use stitch_sdk::json::{self, Value};
 
-use super::{Bookmark, CHROMIUM_EPOCH, Cookie, Reply, Request, malformed, same_site, with_copy};
+use super::{
+    Bookmark, CHROMIUM_EPOCH, Cookie, Reply, Request, malformed, same_site, session, with_copy,
+};
 
 /// The bookmark bar, then the other and synced roots, of a `Bookmarks` file.
 pub fn bookmarks(bytes: &[u8]) -> io::Result<(Vec<Bookmark>, Vec<Bookmark>)> {
@@ -57,6 +58,20 @@ pub fn read(request: &Request<'_>) -> Vec<u8> {
             |reply, (bar, other)| {
                 reply.bookmarks("bookmarksBar", &bar);
                 reply.bookmarks("otherBookmarks", &other);
+            },
+        );
+    }
+    if request.wants("tabs") {
+        reply.attempt(
+            "tabs",
+            || {
+                let path = session::file(dir)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no session"))?;
+                session::tabs(&std::fs::read(path)?)
+            },
+            |reply, (pinned, open)| {
+                reply.bookmarks("pinnedTabs", &pinned);
+                reply.bookmarks("openTabs", &open);
             },
         );
     }

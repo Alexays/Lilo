@@ -6,7 +6,7 @@ use lilo_store::settings::Settings;
 use std::{collections::BTreeMap, io::Write as _, rc::Rc, sync::Arc};
 use stitch_sdk::{
     json,
-    window::{ALT, CONTROL, KeyEvent, META, SHIFT, Shortcut},
+    window::{ALT, CONTROL, KeyEvent, META, MenuItem, SHIFT, Shortcut},
 };
 
 const SETTING: &str = "keyboardShortcuts";
@@ -74,7 +74,7 @@ pub(super) fn spelled(combo: &str) -> Shortcut {
 }
 
 /// The combo of a key press; none for the keys that type, which no action takes.
-fn combo(press: &Shortcut) -> Option<String> {
+pub(super) fn combo(press: &Shortcut) -> Option<String> {
     let function = function_key(&press.key);
     if press.modifiers & (CONTROL | ALT | META) == 0 && !function {
         return None;
@@ -110,11 +110,13 @@ pub(super) struct Action {
 
 #[derive(Debug)]
 pub(super) struct Shortcuts {
-    settings: Arc<Settings>,
+    pub settings: Arc<Settings>,
     /// In the menus' order; the first of two actions on one combo has it.
     actions: Vec<Action>,
     /// What the user changed. An empty list leaves the action without keys.
     custom: BTreeMap<String, Vec<String>>,
+    /// The keys of extensions, as hidden items of the menu bar.
+    pub extensions: Vec<MenuItem>,
 }
 
 impl Shortcuts {
@@ -140,6 +142,7 @@ impl Shortcuts {
             settings,
             actions: Vec::new(),
             custom: custom.unwrap_or_default(),
+            extensions: Vec::new(),
         };
         this.name();
         this
@@ -166,7 +169,7 @@ impl Shortcuts {
             .map_or_else(|| self.defaults(id), Vec::as_slice)
     }
 
-    fn owner(&self, combo: &str) -> Option<&Action> {
+    pub fn owner(&self, combo: &str) -> Option<&Action> {
         let has = |action: &&Action| self.keys(&action.id).iter().any(|key| key == combo);
         self.actions.iter().find(has)
     }

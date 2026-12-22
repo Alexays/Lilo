@@ -124,10 +124,6 @@ impl Core {
         }
     }
 
-    pub fn muted(&self, tab: Id) -> bool {
-        self.runtime().get(tab).is_some_and(|r| r.is_muted)
-    }
-
     /// Writes `tab` for the call card or the media one. A private space's stay with the windows showing it.
     fn write_media(&self, out: &mut Vec<u8>, tab: Id, window: u64, call: bool) -> bool {
         self.with_tabs(|tabs| {
@@ -200,7 +196,7 @@ mod tests {
         let [event] = told().try_into().unwrap();
         assert!(event.contains(r#""playing":true"#) && event.ends_with(r#""calls":[]}"#));
         core.mute(tab, true);
-        assert!(told().concat().contains(r#""muted":true"#) && core.muted(tab));
+        assert!(told().concat().contains(r#""muted":true"#) && core.sound(tab).1);
         core.runtime()
             .change(tab, None, |r| r.paused_from_card_at = 1.);
         core.page_activity(tab, 0);

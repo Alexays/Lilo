@@ -1,7 +1,13 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
-    Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, chrome,
-    folder, json, menus, page, pages,
+    Cell, Context, Host, Id, Path, Rc, RefCell, Result, Surface, Value, Window, WindowApp, addons,
+    chrome,
+    diagnostics::Diagnostics,
+    folder,
+    imports::Imports,
+    json, menus,
+    onboarding::Launch,
+    page, pages,
     profiles::{Key, Profile, Profiles},
     shortcuts::Shortcuts,
     surfaces, tabs, words,
@@ -27,6 +33,7 @@ pub(super) struct App {
     runtime: Weak<WindowApp>,
     pub profiles: Profiles,
     pub shortcuts: RefCell<Shortcuts>,
+    pub addons: addons::Shared,
     /// The last used comes last.
     windows: RefCell<Vec<Rc<Host>>>,
     /// Whether a window painted its interface, which work that can wait lets go first.
@@ -35,6 +42,9 @@ pub(super) struct App {
     /// Whether a rest follows shortly, and when the next one falls due.
     pub rests_soon: Cell<bool>,
     pub rests_at: Cell<Option<i64>>,
+    pub diagnostics: Diagnostics,
+    pub launch: Launch,
+    pub imports: Imports,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -54,6 +64,7 @@ impl App {
         create: Create,
         key: Key,
     ) -> Result<Rc<Self>> {
+        let diagnostics = Diagnostics::new();
         std::fs::create_dir_all(dir)?;
         let lock = std::fs::File::options()
             .create(true)
@@ -66,6 +77,7 @@ impl App {
         let settings = Arc::clone(&profiles.home.settings);
         profiles.home.launched();
         settings.get("locale", words::speak);
+        let launch = Launch::new(&profiles.home);
         let app = Rc::new(Self {
             _lock: lock,
             context,
@@ -73,12 +85,17 @@ impl App {
             runtime: Rc::downgrade(runtime),
             profiles,
             shortcuts: RefCell::new(Shortcuts::open(settings)),
+            addons: addons::Shared::default(),
             windows: RefCell::default(),
             started: Cell::default(),
             closed: Cell::default(),
             rests_soon: Cell::default(),
             rests_at: Cell::default(),
+            diagnostics,
+            launch,
+            imports: Imports::new(),
         });
+        addons::listen(&app);
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
@@ -158,7 +175,8 @@ impl App {
             runtime.set_menu_bar(&menus::bar(&shortcuts))?;
         }
         chrome::broadcast(&shortcuts.hints());
-        Ok(())
+        drop(shortcuts);
+        self.extension_keys()
     }
 
     /// The window the user last worked in.
@@ -261,6 +279,7 @@ impl App {
             folder: folder::Confirmation::default(),
             peek: Surface::new("peek"),
             extension: Surface::new("extension"),
+            addons: addons::Listed::default(),
             shell_open: Cell::default(),
             ready: Cell::default(),
             closed: Cell::default(),
@@ -292,6 +311,7 @@ impl App {
                 result = result.and(shown);
             }
         }
+        self.place_tabs();
         result
     }
 
@@ -356,6 +376,7 @@ impl App {
             Host::alert(error);
         }
         drop(windows);
+        Launch::end(&self.profiles.home);
         lilo_store::drain();
     }
 }
@@ -414,6 +435,9 @@ impl Host {
             WindowEvent::Focus(focused) => {
                 if focused {
                     self.app.bring_forward(self);
+                    self.recheck_imports();
+                    self.app.place_tabs();
+                    self.app.extension_keys().unwrap_or_else(Self::alert);
                 }
                 self.record();
                 notify("windowFocusChanged", "focused", focused);

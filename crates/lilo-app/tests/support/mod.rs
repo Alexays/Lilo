@@ -5,6 +5,7 @@ pub mod focus;
 pub mod glance;
 pub mod history;
 pub mod menus;
+pub mod onboarding;
 pub mod pages;
 pub mod peek;
 pub mod remote;
