@@ -58,7 +58,7 @@ pub fn shell(home: &Path) -> Result<PathBuf> {
 
 pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     let desk = Desk::take();
-    let home = root.join("terminals");
+    let home = root.join("terminals-home");
     fs::create_dir(&home)?;
     fs::write(home.join(".zsh_history"), "make harvest\n")?;
     fs::write(home.join("river.txt"), "slow\n")?;
@@ -190,7 +190,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
         assert_eq!(text(&closed[0], "title"), "read reply");
         number(&closed[0], "index") == 0
             && closed[0].get("hasScreen").is_some_and(Value::truthy)
-            && text(&closed[0], "folder") == "terminals"
+            && text(&closed[0], "folder") == "terminals-home"
     });
     run("restoreClosedTerminal", r#"{"index":1}"#)?;
     assert_eq!(b.active(), Some(failed));
