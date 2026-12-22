@@ -4,6 +4,7 @@ use super::{
     Value, Window, WindowApp, addons,
     agents::Agents,
     chrome,
+    controls::Controls,
     conversations::Conversations,
     diagnostics::Diagnostics,
     filters, folder,
@@ -14,17 +15,21 @@ use super::{
     onboarding::Launch,
     page, pages,
     profiles::{Key, Profile, Profiles},
+    share,
     shortcuts::Shortcuts,
     surfaces, tabs,
     terminal::{self, Terminals},
-    tools, words,
+    tools,
+    updates::Updates,
+    usage::Usage,
+    words,
 };
 use lilo_core::handler::{Opening, app::AppCore};
 use lilo_store::app;
 use std::{rc::Weak, sync::Arc, time::Duration};
 use stitch_sdk::{
     Size,
-    window::{Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{HotKey, Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
@@ -59,6 +64,13 @@ pub(super) struct App {
     pub conversations: Conversations,
     pub devtools: RefCell<Vec<tools::DevTools>>,
     pub terminals: Terminals,
+    pub updates: RefCell<Updates>,
+    /// The tabs that run out of sight for the page that shares them.
+    pub sharing: RefCell<Vec<Id>>,
+    pub usage: Usage,
+    pub hot_key: RefCell<Option<HotKey>>,
+    /// The file of the icon shown, empty for the package's own.
+    pub icon: RefCell<String>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -120,10 +132,16 @@ impl App {
             conversations: Conversations::default(),
             devtools: RefCell::default(),
             terminals: Terminals::default(),
+            updates: RefCell::default(),
+            sharing: RefCell::default(),
+            usage: Usage::default(),
+            hot_key: RefCell::default(),
+            icon: RefCell::default(),
         });
         addons::listen(&app);
         tools::listen();
         terminal::listen(&app);
+        share::listen();
         app.listen(runtime)?;
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
@@ -191,6 +209,8 @@ impl App {
             }
         });
         super::system::follow(runtime);
+        self.hear_keys(None);
+        self.hear_anywhere();
         let app = Rc::downgrade(self);
         // Opening a window here would run inside the callback the system waits on.
         runtime.on_open_urls(move |urls| {
@@ -203,6 +223,11 @@ impl App {
                 }
             });
             opened.unwrap_or_else(Host::alert);
+        });
+        let weak = Rc::downgrade(self);
+        runtime.on_should_terminate(move || {
+            weak.upgrade()
+                .is_none_or(|app| app.closed.get() || app.may_quit())
         });
         let weak = Rc::downgrade(self);
         runtime.on_terminate(move || {
@@ -229,7 +254,7 @@ impl App {
     }
 
     /// The menus and the interface's hints follow a change of language or shortcuts.
-    pub fn refresh_menus(&self) -> Result<()> {
+    pub fn refresh_menus(self: &Rc<Self>) -> Result<()> {
         self.profiles.home.settings.get("locale", words::speak);
         let mut shortcuts = self.shortcuts.borrow_mut();
         shortcuts.name();
@@ -241,6 +266,7 @@ impl App {
         if let Some(host) = self.conversations.host() {
             host.speak(words::say);
         }
+        self.hear_anywhere();
         self.extension_keys()
     }
 
@@ -304,7 +330,7 @@ impl App {
             scale: window.backing_scale() as f32,
         };
         let page = self.context.load_script_file(
-            &self.package.resources.join("chrome-ui"),
+            &self.package.resource("build/chrome-ui"),
             "index.html",
             &["lilo", "core"],
             &[("boot.js", boot)],
@@ -363,7 +389,7 @@ impl App {
             recent: tabs::Recent::default(),
             early: pages::Early::default(),
             tools: tools::Tools::default(),
-            sidebar_locked: Cell::default(),
+            controls: Controls::default(),
             listed,
         });
         chrome::attach(id, ui);
@@ -405,9 +431,9 @@ impl App {
         self.place_tabs();
         self.tell_activity();
         self.settle_devtools();
-        self.end_terminals();
+        let ended = self.end_terminals();
         self.prune_conversations();
-        result
+        result.and(ended)
     }
 
     /// Closing the last window quits, which keeps it for the next launch.
@@ -421,7 +447,9 @@ impl App {
         };
         if windows.len() == 1 {
             drop(windows);
-            if let Some(runtime) = self.runtime.upgrade() {
+            if self.may_quit()
+                && let Some(runtime) = self.runtime.upgrade()
+            {
                 runtime.stop();
             }
             return Ok(());
@@ -451,7 +479,9 @@ impl App {
         }
         self.stop_agents();
         self.end_conversations();
+        self.quit_updates();
         drop(self.littles.take());
+        drop(self.hot_key.take());
         self.devtools.take();
         let windows = self.windows.take();
         for window in &windows {
@@ -466,6 +496,7 @@ impl App {
         drop(windows);
         Launch::end(&self.profiles.home);
         lilo_store::drain();
+        self.wait_for_update();
     }
 }
 
@@ -525,8 +556,12 @@ impl Host {
                 if focused {
                     self.app.bring_forward(self);
                     self.recheck_imports();
+                    self.recheck_updates();
                     self.read_wallpaper().unwrap_or_else(Self::alert);
                     self.app.place_tabs();
+                    if self.app.started.get() {
+                        self.app.show_icon();
+                    }
                     self.app.extension_keys().unwrap_or_else(Self::alert);
                 }
                 self.record();
@@ -534,6 +569,7 @@ impl Host {
             }
             WindowEvent::Fullscreen(full) => {
                 notify("windowFullscreenChanged", "isFullscreen", full);
+                self.align_controls();
             }
             WindowEvent::CloseRequested => self.close().unwrap_or_else(Self::alert),
         }

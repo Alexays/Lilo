@@ -1,7 +1,7 @@
 //! The Process Manager and the load card of the active page.
 use super::{Host, Id, Result, chrome, page, words::say};
-use lilo_core::handler::{processes, tabs::format_id};
-use std::{fmt::Write as _, sync::Arc};
+use lilo_core::handler::tabs::format_id;
+use std::fmt::Write as _;
 use stitch_sdk::json;
 
 /// `pageMetricsLoaded`: `times` in milliseconds since `start`, without those that did not happen in this navigation.
@@ -18,12 +18,6 @@ fn metrics(tab: Id, start: u64, times: &[(&str, u64)]) -> String {
 }
 
 impl Host {
-    pub(super) fn list_processes(&self) {
-        let cores = self.app.profiles.opened();
-        let cores: Vec<_> = cores.iter().map(|p| Arc::clone(&p.core)).collect();
-        chrome::send(self.id, &processes::snapshot(&cores));
-    }
-
     pub(super) fn process_tab(&self, action: &str, tab: Option<Id>) -> Result<()> {
         let (message, level) = match (tab, tab.and_then(page::view)) {
             (None, _) => ("Missing tab identifier", "error"),
@@ -52,8 +46,7 @@ impl Host {
             out.extend_from_slice(format!(r#","level":"{level}"}}"#).as_bytes());
             chrome::send(self.id, &out);
         }
-        self.list_processes();
-        Ok(())
+        self.list_processes()
     }
 
     pub(super) fn page_metrics(&self) -> Result<()> {

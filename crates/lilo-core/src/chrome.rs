@@ -1,6 +1,7 @@
 //! Sequenced sidebar updates for mounted chrome pages.
 pub mod find;
 pub mod permission;
+pub mod share;
 use lilo_store::tabs::Id;
 use std::cell::RefCell;
 use std::collections::HashMap;

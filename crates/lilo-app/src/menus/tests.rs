@@ -153,3 +153,22 @@ fn moving_the_tabs_runs_from_the_keys_the_user_gives_it() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_help_menu_records_a_performance_session() {
+    let (dir, shortcuts) = open("help-menu");
+    let mut title = None;
+    walk(&bar(&shortcuts), &mut |item| {
+        if let MenuItem::Item {
+            action,
+            title: named,
+            ..
+        } = item
+            && *action == MenuAction::Command("togglePerfRecording".into())
+        {
+            title = Some(named.clone());
+        }
+    });
+    assert_eq!(title.as_deref(), Some("Record Performance Session"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

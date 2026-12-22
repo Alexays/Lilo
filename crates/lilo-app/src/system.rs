@@ -1,7 +1,8 @@
-//! What the system says of the app and asks of it: the default browser, its hints on looks and power, the Dock's menu.
-use super::{Host, Rc, WindowApp, chrome, onboarding::INVITED, words::say};
+//! What the system says of the app and asks of it: the default browser, its hints on looks and power, the Dock's menu,
+//! the keys heard outside pages, and the other apps.
+use super::{App, Host, Rc, Value, WindowApp, chrome, json, onboarding::INVITED, words::say};
 use lilo_store::settings::Settings;
-use stitch_sdk::window::{MenuItem, Shell, SystemHints};
+use stitch_sdk::window::{KeyEvent, KeyHandler, META, MenuItem, RunningApp, Shell, SystemHints};
 
 fn hints(hints: SystemHints) -> [String; 2] {
     let (constrained, reduce) = (hints.low_power, hints.reduce_transparency);
@@ -45,6 +46,16 @@ impl Host {
         }
     }
 
+    pub(super) fn name_apps(&self, action: &str, payload: &Value<'_>) {
+        let event = if action == "getRunningApps" {
+            running(&Shell::running_apps())
+        } else {
+            let ids = payload.get("ids").and_then(Value::as_array);
+            names(ids.unwrap_or_default(), Shell::app_name)
+        };
+        chrome::send(self.id, &event);
+    }
+
     pub(super) fn default_browser(&self, action: &str) {
         let status = default_browser(
             &self.app.profiles.home.settings,
@@ -69,16 +80,105 @@ impl Host {
 }
 
 fn answer(window: u64, done: bool) {
-    let (message, level) = if done {
-        ("Lilo is now your default browser", "info")
+    let message = if done {
+        "Lilo is now your default browser"
     } else {
-        ("Lilo was not set as the default browser", "error")
+        "Lilo was not set as the default browser"
     };
-    let mut out =
-        br#"{"event":"settingsActionCompleted","action":"setDefaultBrowser","message":"#.to_vec();
-    super::json::string(&mut out, &say(message));
-    out.extend_from_slice(format!(r#","level":"{level}"}}"#).as_bytes());
+    completed(window, "setDefaultBrowser", message, done);
+}
+
+/// Tells `window` how an action of the settings or the diagnostics ended.
+pub(super) fn completed(window: u64, action: &str, message: &str, done: bool) {
+    let level = if done { "info" } else { "error" };
+    let mut out = format!(
+        r#"{{"event":"settingsActionCompleted","action":"{action}","level":"{level}","message":"#
+    )
+    .into_bytes();
+    json::string(&mut out, &say(message));
+    out.push(b'}');
     chrome::send(window, &out);
+}
+
+/// `runningApps`, without the system's own.
+fn running(apps: &[RunningApp]) -> Vec<u8> {
+    let mut out = br#"{"event":"runningApps","apps":["#.to_vec();
+    for app in apps.iter().filter(|app| !app.id.starts_with("com.apple.")) {
+        if !out.ends_with(b"[") {
+            out.push(b',');
+        }
+        out.extend_from_slice(br#"{"bundleId":"#);
+        json::string(&mut out, &app.id);
+        out.extend_from_slice(br#","name":"#);
+        json::string(&mut out, &app.name);
+        out.push(b'}');
+    }
+    out.extend_from_slice(b"]}");
+    out
+}
+
+/// `appNames`. Every id gets an answer, its own for an app not installed, so that the interface asks once.
+fn names(ids: &[Value<'_>], name: impl Fn(&str) -> Option<String>) -> Vec<u8> {
+    let mut out = br#"{"event":"appNames","names":{"#.to_vec();
+    for id in ids.iter().filter_map(Value::as_str) {
+        if !out.ends_with(b"{") {
+            out.push(b',');
+        }
+        json::string(&mut out, id);
+        out.push(b':');
+        json::string(&mut out, name(id).as_deref().unwrap_or(id));
+    }
+    out.extend_from_slice(b"}}");
+    out
+}
+
+impl App {
+    /// Gives the app's keys to `handler`. Without one only ⌘ is heard, which shows where a hovered link would open.
+    pub fn hear_keys(self: &Rc<Self>, handler: Option<KeyHandler>) {
+        let Some(runtime) = self.runtime() else {
+            return;
+        };
+        let handler = handler.unwrap_or_else(|| {
+            let app = Rc::downgrade(self);
+            let mut last = None;
+            Box::new(move |event| {
+                let modifiers = match event {
+                    KeyEvent::Down(press) => press.modifiers,
+                    KeyEvent::Modifiers(modifiers) => *modifiers,
+                };
+                let down = modifiers & META != 0;
+                if last.replace(down) != Some(down)
+                    && let Some(front) = app.upgrade().and_then(|app| app.front())
+                {
+                    let event = format!(r#"{{"event":"commandKeyChanged","down":{down}}}"#);
+                    chrome::send(front.id, event.as_bytes());
+                }
+                false
+            })
+        });
+        runtime.on_keys(Some(handler));
+    }
+
+    /// The keys of New Little Window open one from any app, unless the settings say no.
+    pub fn hear_anywhere(self: &Rc<Self>) {
+        // Its keys are free again before they are asked for.
+        drop(self.hot_key.take());
+        let settings = &self.profiles.home.settings;
+        if settings.get("littleWindowHotKey", |on| on == Some("false")) {
+            return;
+        }
+        let keys = self.shortcuts.borrow().first("littleWindow.new");
+        if let Some((runtime, keys)) = self.runtime().zip(keys) {
+            let app = Rc::downgrade(self);
+            let heard = runtime.on_hot_key(&keys, move || {
+                if let Some(app) = app.upgrade().filter(|app| !app.closed.get()) {
+                    app.open_little(None).unwrap_or_else(Host::alert);
+                }
+            });
+            // Refused, the menu's shortcut still works in Lilo.
+            self.hot_key.replace(heard.ok());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -96,6 +196,35 @@ mod tests {
         settings.set(INVITED, Some("true"));
         assert!(status(false).contains(r#""isDefault":false,"shouldInvite":false"#));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn running_apps_and_app_names_reach_the_interface() {
+        let app = |name: &str, id: &str| RunningApp {
+            name: name.into(),
+            id: id.into(),
+            icon: Vec::new(),
+        };
+        let apps = [
+            app("Finder", "com.apple.finder"),
+            app("One \"1\"", "com.example.one"),
+            app("Two", "com.example.two"),
+        ];
+        let event = json::parse(&running(&apps)).unwrap().into_owned();
+        let apps = event.get("apps").and_then(Value::as_array).unwrap();
+        let ids: Vec<_> = apps
+            .iter()
+            .map(|app| app.get("bundleId").unwrap().as_str())
+            .collect();
+        assert_eq!(ids, [Some("com.example.one"), Some("com.example.two")]);
+
+        let ids = json::parse(r#"["com.example.one","com.example.gone"]"#).unwrap();
+        let known = |id: &str| (id == "com.example.one").then(|| "One".to_owned());
+        let event = names(ids.as_array().unwrap(), known);
+        assert_eq!(
+            String::from_utf8(event).unwrap(),
+            r#"{"event":"appNames","names":{"com.example.one":"One","com.example.gone":"com.example.gone"}}"#
+        );
     }
 
     #[test]

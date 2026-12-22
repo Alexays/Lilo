@@ -313,9 +313,7 @@ impl App {
                 return false;
             };
             let end = |commit| {
-                if let Some(runtime) = app.runtime() {
-                    runtime.on_keys(None);
-                }
+                app.hear_keys(None);
                 tell(Held::End(commit));
             };
             let (modifiers, press) = match event {
@@ -341,9 +339,7 @@ impl App {
             }
             true
         };
-        if let Some(runtime) = self.runtime() {
-            runtime.on_keys(Some(Box::new(handler)));
-        }
+        self.hear_keys(Some(Box::new(handler)));
     }
 }
 
@@ -389,14 +385,11 @@ impl Host {
     /// The next key press becomes the keys of `id`: Escape cancels, Delete leaves it without any, and keys another
     /// action has go back to the interface to confirm.
     fn record_shortcut(&self, id: Option<&str>) {
-        let Some(runtime) = self.app.runtime() else {
-            return;
-        };
         let Some(id) = id.map(str::to_owned) else {
-            return runtime.on_keys(None);
+            return self.app.hear_keys(None);
         };
         let (app, window) = (Rc::downgrade(&self.app), self.id);
-        runtime.on_keys(Some(Box::new(move |event| {
+        self.app.hear_keys(Some(Box::new(move |event| {
             let KeyEvent::Down(press) = event else {
                 return false;
             };
@@ -419,9 +412,7 @@ impl Host {
                 None => return Ok(()),
             },
         };
-        if let Some(runtime) = self.app.runtime() {
-            runtime.on_keys(None);
-        }
+        self.app.hear_keys(None);
         let mut shortcuts = self.app.shortcuts.borrow_mut();
         if let Some(combo) = combo {
             if let Some(combo) = combo.first()

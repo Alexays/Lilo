@@ -145,6 +145,21 @@ impl Profiles {
         })
     }
 
+    /// The session of `profile`, or of its private space.
+    pub fn session(
+        &self,
+        profile: &Profile,
+        private: Option<Id>,
+    ) -> stitch_sdk::Result<ProfileHandle> {
+        let Some(space) = private else {
+            return Ok(profile.web.handle());
+        };
+        let open = self.private.borrow();
+        open.get(&space)
+            .map(|(_, web)| web.handle())
+            .ok_or(stitch_sdk::Error::Invalid)
+    }
+
     fn create(
         core: &Core,
         root: &Path,
@@ -186,20 +201,6 @@ impl Profiles {
         state: ViewState,
     ) -> Result<page::Hosted> {
         self.pages.open(&self.engine, id, served, state)
-    }
-
-    /// The session of `profile`, or of its private space.
-    pub fn session(
-        &self,
-        profile: &Profile,
-        private: Option<Id>,
-    ) -> stitch_sdk::Result<ProfileHandle> {
-        let Some(space) = private else {
-            return Ok(profile.web.handle());
-        };
-        let open = self.private.borrow();
-        let session = open.get(&space).map(|(_, profile)| profile.handle());
-        session.ok_or(stitch_sdk::Error::Invalid)
     }
 
     /// Opens the session of a new private space.

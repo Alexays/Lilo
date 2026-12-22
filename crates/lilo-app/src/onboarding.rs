@@ -138,15 +138,6 @@ impl Host {
         }
         Ok(())
     }
-
-    /// Lilo has no updater of its own here: Settings says so.
-    pub(super) fn updater_status(&self) {
-        let version = version();
-        let event = format!(
-            r#"{{"event":"updaterStatus","version":"{version}","webKitVersion":"","webKitFork":false,"available":false,"automatic":false,"lastCheck":null}}"#
-        );
-        chrome::send(self.id, event.as_bytes());
-    }
 }
 
 #[cfg(test)]

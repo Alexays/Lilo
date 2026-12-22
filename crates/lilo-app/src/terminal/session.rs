@@ -7,7 +7,7 @@ use super::{
     theme::{Look, home},
 };
 use lilo_store::{settings::Settings, tabs::Id};
-use lilo_terminal::{Event, Terminal};
+use lilo_terminal::{Event, Rgb, Terminal};
 use std::{
     fs, io,
     io::{Read as _, Write as _},
@@ -47,6 +47,7 @@ pub enum State {
 }
 
 /// What the tab tells of its terminal. Times are milliseconds since 1970, 0 when unset.
+#[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
     pub state: State,
@@ -70,18 +71,24 @@ pub struct Status {
     pub unread: bool,
     /// Whether the program reads whole pastes, as those that hold a conversation do.
     pub pastes: bool,
+    /// Whether it reads a password: a line it does not show.
+    pub secret: bool,
 }
 
 /// What a session starts with.
 #[derive(Debug, Default)]
 pub struct Launch {
     pub user: User,
+    /// What makes the shell tell of its commands, by shell.
+    pub integration: PathBuf,
     pub folder: PathBuf,
     /// Run at the first prompt.
     pub command: Option<String>,
     /// Typed at the first prompt and left there.
     pub typed: Option<String>,
     pub snapshot: Option<Vec<u8>>,
+    /// The color of the tab's space.
+    pub tint: Option<Rgb>,
 }
 
 #[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
@@ -209,7 +216,7 @@ impl Session {
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
             ("TERM_PROGRAM", "Lilo"),
-            ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
+            ("TERM_PROGRAM_VERSION", super::super::onboarding::version()),
         ] {
             command.env(key, value);
         }
@@ -218,9 +225,8 @@ impl Session {
         }
         let zsh = shell == "zsh";
         if zsh {
-            let own = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../Lilo/Resources/shell-integration/zsh");
-            if let Some(own) = own.canonicalize().ok().filter(|own| own.is_dir()) {
+            let own = launch.integration.join("zsh");
+            if own.is_dir() {
                 if let Some(user) = std::env::var_os("ZDOTDIR") {
                     command.env("LILO_ORIG_ZDOTDIR", user);
                 }
@@ -252,7 +258,7 @@ impl Session {
         settings: Arc<Settings>,
     ) -> io::Result<Arc<Self>> {
         // The page tells the colors the system wants with its first request.
-        let look = Look::read(&settings, &home(), true);
+        let look = Look::read(&settings, &home(), true, launch.tint);
         let folder = Some(launch.folder).filter(|folder| folder.is_dir());
         let folder = folder.unwrap_or(launch.user.home);
         command.current_dir(&folder);
@@ -392,6 +398,11 @@ impl Session {
             changed = true;
         }
         let looks = !screen.tells_prompts && bytes.len() < FULL;
+        // A program stops showing what is typed before it asks for a password.
+        let secret = bytes.len() < FULL && self.pty.reads_secret();
+        if std::mem::replace(&mut screen.status.secret, secret) != secret {
+            changed = true;
+        }
         drop(screen);
         if !replies.is_empty() {
             let _ = self.input.send(replies);
@@ -542,10 +553,9 @@ impl Session {
         self.stir(false);
     }
 
-    /// Takes the look the settings give, in the colors the system wants.
-    pub fn restyle(&self, dark: Option<bool>) {
-        let dark = dark.unwrap_or_else(|| self.screen().look.dark);
-        let look = Look::read(&self.settings, &home(), dark);
+    /// Takes the look the settings give, in the colors the system wants and on the space's.
+    pub fn restyle(&self, dark: bool, tint: Option<Rgb>) {
+        let look = Look::read(&self.settings, &home(), dark, tint);
         let mut screen = self.screen();
         if screen.look == look {
             return;
@@ -585,6 +595,21 @@ impl Session {
         let program = program.filter(|p| p.name != self.shell && p.name != "login");
         let command = Some(status.command).filter(|c| status.state == State::Busy && !c.is_empty());
         program.map(|program| command.unwrap_or(program.name))
+    }
+
+    /// How long the command at work has printed nothing; None when none works. One that holds a conversation waits for the
+    /// user as soon as it is silent.
+    pub fn silence(&self) -> Option<Duration> {
+        let screen = self.screen();
+        let status = &screen.status;
+        if status.state != State::Busy || status.asked_at > 0 {
+            return None;
+        }
+        Some(match (status.printing, status.pastes) {
+            (true, _) => Duration::ZERO,
+            (false, true) => Duration::MAX,
+            (false, false) => screen.printed_at.elapsed(),
+        })
     }
 
     /// Ends the shell and what it runs, by force when they do not leave.

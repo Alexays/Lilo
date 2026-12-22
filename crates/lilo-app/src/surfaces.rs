@@ -29,9 +29,14 @@ impl Surface {
     }
 
     pub(super) fn open(&self, host: &Host, url: &str, kind: ViewKind) -> Result<bool> {
-        let (profile, state) = host.view_context(host.private_space())?;
+        let private = host.private_space();
+        let (profile, state) = host.view_context(private)?;
         let config = ViewConfig::new(profile, url, state).kind(kind);
-        let view = page::Hosted::new(&host.core(), &config)?;
+        let owner = page::Owner {
+            window: host.id,
+            private,
+        };
+        let view = page::Hosted::owned(&host.core(), &config, Some(owner), None)?;
         let old = self.replace(host, Some(view.handle()))?;
         self.owned.set(Some(view));
         Ok(old.is_none())

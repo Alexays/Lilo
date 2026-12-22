@@ -24,7 +24,7 @@ pub(super) struct Captures {
 }
 
 /// `YYYY-MM-DDTHH-MM-SS`, `seconds` after 1970.
-fn stamp(seconds: u64) -> String {
+pub(crate) fn stamp(seconds: u64) -> String {
     let (day, second) = (seconds / 86400, seconds % 86400);
     // Years start in March, so that a leap day ends one: 719468 days separate 0000-03-01 from 1970.
     let day = day + 719_468;

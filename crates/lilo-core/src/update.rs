@@ -104,7 +104,7 @@ impl Release {
             let (_, rest) = whole.split_once(&format!("{name}=\""))?;
             rest.split('"').next()
         };
-        let url = value("url").filter(|url| url.starts_with("https://"))?;
+        let url = value("url")?;
         Some(Self {
             version: text("sparkle:shortVersionString")?.to_owned(),
             build: text("sparkle:version")?.parse().ok()?,

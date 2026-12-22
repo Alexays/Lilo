@@ -117,7 +117,8 @@ impl Panes {
             host.app.rest_soon()?;
         }
         chrome::display(host.id, next.into_iter().flatten());
-        host.app.terminals.shown();
+        host.app.terminals_shown();
+        host.app.run_shared()?;
         if visible && let Some(id) = next[selected] {
             host.recent.note(id);
         }
