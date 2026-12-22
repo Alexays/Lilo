@@ -1,15 +1,12 @@
 //! Pages the window makes ready before it shows them, files it opens and the report of a page that hangs.
 use super::{Host, Id, Result, page, surfaces::detached, web_url};
-use lilo_core::chrome;
+use lilo_core::{chrome, outside::outside};
 use lilo_store::{import::host, tabs::Field};
 use std::{
     cell::{Cell, RefCell},
     fmt::Write as _,
 };
-use stitch_sdk::{
-    ViewConfig, ViewHandle, ViewState, ViewVisibility,
-    window::{Dialog, FileDialogOptions},
-};
+use stitch_sdk::{ViewConfig, ViewHandle, ViewState, ViewVisibility, window::FileDialogOptions};
 
 /// The command bar's top hit, loading for the blank tab it would replace.
 struct Preload {
@@ -178,7 +175,7 @@ impl Host {
             allows_multiple: true,
             ..FileDialogOptions::default()
         };
-        for path in Dialog::open_file(&options)? {
+        for path in outside().open_file(&options)? {
             if let Some(path) = path.to_str() {
                 self.new_tab(&format!("file://{}", escaped(path, b'/')), false)?;
             }
@@ -195,7 +192,7 @@ impl Host {
             state.as_ref().map_or("", |state| state.url()),
             &profile.addons.borrow().names(),
         );
-        self.new_tab(&url, false)
+        self.new_tab(&outside().address(&url), false)
     }
 }
 

@@ -1,12 +1,12 @@
 //! Captures of the page: copied as they are taken, held for the card that shows them and for the editor.
 use crate::{Host, Id, Result, words::say};
-use lilo_core::{chrome, handler::tabs::format_id, page};
+use lilo_core::{chrome, handler::tabs::format_id, outside::outside, page};
 use lilo_store::import::{base64, host, unbase64};
 use std::{cell::RefCell, io::Write as _, path::Path, time::SystemTime};
 use stitch_sdk::{
     CallError, SnapshotArea, ViewHandle,
     json::{self, Value},
-    window::{Clipboard, Dialog, FileDialogOptions},
+    window::FileDialogOptions,
 };
 
 /// The pixels of a hover card's width on a Retina display.
@@ -140,7 +140,7 @@ impl Host {
             return Ok(());
         };
         let item = [("image/png".to_owned(), png, String::new())];
-        Clipboard::write(&item)?;
+        outside().copy(&item)?;
         let [(_, png, _)] = item;
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
         let (id, filename) = (
@@ -222,7 +222,7 @@ impl Host {
             "editCapture" => self.edit_capture(id),
             "screenshot.copy" => {
                 if let Some(png) = self.exported(payload) {
-                    Clipboard::write(&[("image/png".into(), png, String::new())])?;
+                    outside().copy(&[("image/png".into(), png, String::new())])?;
                     self.drop_capture(id);
                 }
             }
@@ -250,7 +250,7 @@ impl Host {
                 ..FileDialogOptions::default()
             };
             // Giving the panel up leaves the capture to the editor.
-            let Some(path) = Dialog::save_file(&options)? else {
+            let Some(path) = outside().save_file(&options)? else {
                 return Ok(());
             };
             std::fs::write(&path, png).map(|()| path.to_string_lossy().into_owned())
