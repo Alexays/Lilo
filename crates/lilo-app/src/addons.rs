@@ -12,7 +12,9 @@ mod tests;
 mod updates;
 use super::{Browser, Host, Id, Result, profiles::Profile, profiles::Profiles};
 use crate::words::say;
-pub(super) use calls::{app, listen, receive, with_window};
+pub(super) use calls::{
+    CANCELED, NOTIFICATION, app, hear_downloads, listen, receive, watch, with_window,
+};
 use lilo_core::{
     extensions,
     handler::{app::AppCore, tabs::format_id},
@@ -483,6 +485,8 @@ pub(super) struct Listed {
     private: Cell<Option<Id>>,
     /// The state of the updates it shows.
     check: RefCell<Option<Value<'static>>>,
+    /// Whether an extension hides the downloads' button.
+    quiet: Cell<bool>,
     /// The other profile its settings list.
     other: Cell<Option<Id>>,
 }
@@ -495,8 +499,10 @@ impl Listed {
         private: Option<Id>,
         space: Option<Id>,
         check: Value<'static>,
+        downloads: bool,
     ) -> Option<Vec<u8>> {
         let mut moved = self.private.replace(private) != private;
+        moved |= self.quiet.replace(!downloads) == downloads;
         moved |= self.check.replace(Some(check.clone())).as_ref() != Some(&check);
         let before = self.rows.replace(rows);
         let rows = self.rows.borrow();
@@ -527,6 +533,7 @@ impl Listed {
                 ("ids", Value::Array(ids)),
                 ("extensions", Value::Array(changed)),
                 ("updateCheck", check),
+                ("downloadUiEnabled", Value::Bool(downloads)),
                 ("spaceId", string(&space.map(format_id).unwrap_or_default())),
             ],
         ))
@@ -545,6 +552,7 @@ pub(super) struct Shared {
     pub(super) orders: RefCell<Vec<store::Order>>,
     /// The extensions that debug a tab, as the windows were told: name, then id with its profile's.
     debuggers: RefCell<Vec<(String, String)>>,
+    held: calls::Held,
 }
 
 impl Profiles {

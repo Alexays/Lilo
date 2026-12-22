@@ -115,10 +115,12 @@ pub(super) struct Manifest {
     pub commands: Vec<Command>,
     pub keyword: String,
     pub icon: String,
+    /// Its client at Google, and the scopes it signs in for.
+    pub oauth: (String, Vec<String>),
 }
 
 /// A file of the extension; none for one outside its folder.
-fn read(dir: &Path, file: &str) -> Option<Vec<u8>> {
+pub(super) fn read(dir: &Path, file: &str) -> Option<Vec<u8>> {
     let dir = dir.canonicalize().ok()?;
     let path = dir.join(file.trim_start_matches('/')).canonicalize().ok()?;
     let fits = path.metadata().is_ok_and(|file| file.len() <= MAX_FILE);
@@ -256,6 +258,10 @@ impl Manifest {
             from_store: service.is_none_or(|url| {
                 url.is_empty() || url.starts_with("https://clients2.google.com/service/update2/")
             }),
+            oauth: (
+                text(entry("oauth2", "client_id")).unwrap_or_default(),
+                strings(entry("oauth2", "scopes")),
+            ),
             private: manifest.get("incognito").and_then(Value::as_str) != Some("not_allowed"),
             permissions: strings(manifest.get("permissions")),
             hosts,

@@ -12,7 +12,7 @@ mod tint;
 
 use super::{
     App, Host, Id, Rc, Result, Value, ViewHandle,
-    addons::{event, object, string},
+    addons::{NOTIFICATION, event, object, string},
     agents::consent,
     changes,
     changes::git,
@@ -44,8 +44,8 @@ use std::{
 use stitch_sdk::{
     AppResponse, lzfse_decode,
     window::{
-        FileDialogOptions, MenuItem, NotificationButton, Notifications, Quit, Rect, Shell,
-        WindowApp,
+        FileDialogOptions, MenuItem, Notification, NotificationAnswer, NotificationButton, Quit,
+        Rect, Shell, WindowApp,
     },
 };
 
@@ -95,11 +95,19 @@ pub(super) fn app() -> Option<Rc<App>> {
 pub(super) fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
     // Refused outside a bundle, where notifications are too.
-    let _ = Notifications::on_click(|id, button, reply| {
-        if let Some(app) = self::app() {
-            app.open_notification(id, button, reply);
+    let _ = outside().hear_answers(Box::new(|id, answer| {
+        let Some(app) = self::app() else { return };
+        if id.starts_with(NOTIFICATION) {
+            return app.answer_notice(id, answer);
         }
-    });
+        match answer {
+            NotificationAnswer::Clicked => app.open_notification(id, None, None),
+            NotificationAnswer::Button(button, reply) => {
+                app.open_notification(id, Some(button), reply);
+            }
+            NotificationAnswer::Dismissed => {}
+        }
+    }));
 }
 
 /// A session's status changed. On the main thread.
@@ -398,7 +406,7 @@ impl App {
                 session.tell();
             }
             if asked {
-                let _ = Notifications::withdraw(&notification(session.id));
+                let _ = outside().withdraw(&notification(session.id));
             }
         }
         self.guard_input();
@@ -607,7 +615,7 @@ impl App {
         let id = session.id;
         let seen = move |app: &Self| chrome::displaying(id).is_some() && !app.terminals.away.get();
         if before.asked_at > 0 && status.asked_at == 0 {
-            let _ = Notifications::withdraw(&notification(id));
+            let _ = outside().withdraw(&notification(id));
         }
         if before.asked_at == 0 && status.asked_at > 0 && !seen(self) {
             // A bell comes before the question is on the screen.
@@ -641,7 +649,13 @@ impl App {
                 let body = say("%@ finished in %@.").replacen("%@", &status.command, 1);
                 ("Command finished", body.replacen("%@", &took, 1))
             };
-            let _ = outside().notify(&notification(id), &say(heading), &body, true, &[]);
+            let _ = outside().notify(&Notification {
+                id: &notification(id),
+                title: &say(heading),
+                body: &body,
+                sound: true,
+                ..Notification::default()
+            });
         }
         Ok(())
     }
@@ -728,7 +742,7 @@ impl App {
             ended = true;
             self.terminals.running.borrow_mut().remove(&id);
             self.terminal_done(id);
-            let _ = Notifications::withdraw(&notification(id));
+            let _ = outside().withdraw(&notification(id));
             let exited = session.screen().status.state == State::Exited;
             // Those of a private space leave nothing: their tab is gone from every list that is saved.
             let private = |space: Id| self.profiles.owns(space);
@@ -844,13 +858,14 @@ fn attention(session: &Session) {
         title: &reply,
         reply: Some(""),
     });
-    let _ = outside().notify(
-        &notification(session.id),
-        &heading,
-        &body.join("\n"),
-        true,
-        &buttons,
-    );
+    let _ = outside().notify(&Notification {
+        id: &notification(session.id),
+        title: &heading,
+        body: &body.join("\n"),
+        sound: true,
+        buttons: &buttons,
+        ..Notification::default()
+    });
 }
 
 impl Host {

@@ -36,6 +36,8 @@ const PAGE: (f64, f64) = (900., 640.);
 /// What the interface keeps around the page: `.page` of LittleApp.svelte.
 const AROUND: (f64, f64) = (16., 60.);
 const LEAST: (f64, f64) = (360., 240.);
+/// The size of a sign-in's page.
+const SIGN_IN: [u32; 2] = [520, 640];
 /// How far a page's own window opens from the one over which it is centered.
 const CASCADE: f64 = 24.;
 /// The menus' commands it takes while it has the focus.
@@ -47,6 +49,16 @@ const COMMANDS: &[&str] = &[
     "copyPageURL",
     "openPeek",
 ];
+
+/// What a page's window is for.
+enum Kind {
+    /// The user's: it leaves its frame and its page behind.
+    Kept,
+    /// A page's.
+    Popup,
+    /// An extension's sign-in: its number, and the extension's origin.
+    Flow((u64, String)),
+}
 
 pub(super) struct Little {
     app: Rc<App>,
@@ -63,6 +75,8 @@ pub(super) struct Little {
     /// The space, when it is private.
     pub private: Option<Id>,
     popup: bool,
+    /// The sign-in of an extension it shows.
+    flow: Option<u64>,
     /// The spaces of every `littleState`.
     spaces: String,
     focused: Cell<bool>,
@@ -168,7 +182,7 @@ impl App {
             self.front().map(|front| start_frame(front.window.frame()))
         };
         let page = url.map(|url| (url, None));
-        self.add_little(profile, space, frame, page, false)
+        self.add_little(profile, space, frame, page, Kind::Kept)
     }
 
     /// Opens the page that answers `asked` in a window over the one that asks, as the asking document's.
@@ -183,13 +197,34 @@ impl App {
         frame.x += CASCADE;
         frame.y -= CASCADE;
         let page = Some((&*asked.url, Some(asked.reply)));
-        self.add_little(
-            profile,
-            space,
-            Some(frame),
-            page,
-            asked.place == Place::Popup,
-        )
+        let kind = if asked.place == Place::Popup {
+            Kind::Popup
+        } else {
+            Kind::Kept
+        };
+        self.add_little(profile, space, Some(frame), page, kind)
+    }
+
+    /// Opens the sign-in page of an extension's `flow`, its number and the extension's origin, over a window at `over`.
+    pub fn open_flow(
+        self: &Rc<Self>,
+        profile: Rc<Profile>,
+        space: Id,
+        over: Rect,
+        url: &str,
+        flow: (u64, String),
+    ) -> Result<()> {
+        let frame = page_frame(over, popup_size(SIGN_IN, over));
+        let page = Some((url, None));
+        self.add_little(profile, space, Some(frame), page, Kind::Flow(flow))
+    }
+
+    /// Closes the window of an extension's sign-in that ended.
+    pub fn close_flow(&self, flow: u64) {
+        let littles = self.littles.borrow();
+        if let Some(little) = littles.iter().find(|little| little.flow == Some(flow)) {
+            little.close().unwrap_or_else(Host::alert);
+        }
     }
 
     fn add_little(
@@ -198,7 +233,7 @@ impl App {
         space: Id,
         frame: Option<Rect>,
         page: Option<(&str, Option<ReplyHandle>)>,
-        popup: bool,
+        kind: Kind,
     ) -> Result<()> {
         let window = (self.create)(&WindowConfig {
             title: say("Little Window"),
@@ -226,7 +261,11 @@ impl App {
             profile,
             space,
             private: self.profiles.owns(space).then_some(space),
-            popup,
+            popup: !matches!(kind, Kind::Kept),
+            flow: match &kind {
+                Kind::Flow((flow, _)) => Some(*flow),
+                _ => None,
+            },
             spaces: spaces(self, space)?,
             focused: Cell::default(),
         });
@@ -234,7 +273,11 @@ impl App {
         self.littles.borrow_mut().push(Rc::clone(&little));
         little.listen()?;
         if let Some((url, opener)) = page {
-            little.load(url, opener, false)?;
+            let flow = match kind {
+                Kind::Flow(flow) => Some(flow),
+                _ => None,
+            };
+            little.load(url, opener, false, flow)?;
         }
         little.window.focus();
         little.drain(ui);
@@ -254,6 +297,9 @@ impl App {
         let at = littles.iter().position(|little| little.id == id);
         let little = at.map(|at| littles.remove(at));
         drop(littles);
+        if let Some(flow) = little.as_ref().and_then(|little| little.flow) {
+            self.end_flow(flow, Err(addons::CANCELED));
+        }
         little.map_or(Ok(()), |little| little.keep())
     }
 
@@ -390,7 +436,7 @@ impl Little {
                 let typed = self.profile.core.typed_destination(url, payload);
                 let url = typed.as_deref().unwrap_or(url);
                 if action == "navigate" {
-                    self.load(url, None, true)?;
+                    self.load(url, None, true, None)?;
                 } else {
                     if let Some(host) = self.app.window_on(self.space)? {
                         host.new_tab(url, false)?;
@@ -437,7 +483,13 @@ impl Little {
     }
 
     /// Shows `url`, as the document of `opener` when a page asks for it. The start card grows into the page's window.
-    fn load(&self, url: &str, opener: Option<ReplyHandle>, card: bool) -> Result<()> {
+    fn load(
+        &self,
+        url: &str,
+        opener: Option<ReplyHandle>,
+        card: bool,
+        flow: Option<(u64, String)>,
+    ) -> Result<()> {
         if let Some(view) = self.view() {
             view.navigate(Navigate::Load {
                 url,
@@ -447,7 +499,11 @@ impl Little {
         }
         let (id, spaces, private) = (self.id, self.spaces.clone(), self.private);
         let (mut visited, mut titled) = (String::new(), String::new());
+        let mut follow = flow.map(|flow| addons::watch(flow, url, false));
         let watch = move |core: &Core, page: &PageState| {
+            if let Some(follow) = &mut follow {
+                follow(page);
+            }
             let (url, loading) = (page.url(), page.loading());
             chrome::send(id, &state(&spaces, Some((url, loading))));
             let title = match page.title() {

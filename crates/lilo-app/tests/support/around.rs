@@ -20,8 +20,8 @@ use stitch_sdk::{
     app::UiPageHandle,
     window::{
         ActivationPolicy, Calendar, CalendarAccess, DrawnCursor, FileDialogOptions, KeepAwake,
-        KeyEvent, LoginItem, MenuAction, MenuIcon, MenuItem, NotificationButton, Power, Rect,
-        SearchItem, Shortcut, StatusItem, Window,
+        KeyEvent, LoginItem, MenuAction, MenuIcon, MenuItem, Notification, NotificationAnswer,
+        Power, Rect, SearchItem, Shortcut, StatusItem, Window,
     },
 };
 
@@ -45,6 +45,10 @@ pub struct Around {
     pub did: RefCell<Vec<Did>>,
     /// The title and text of each notification.
     pub notified: RefCell<Vec<(String, String)>>,
+    /// The id of the last one, those taken back, and what hears the answers.
+    last_notice: RefCell<String>,
+    pub withdrawn: RefCell<Vec<String>>,
+    answers: RefCell<Option<outside::Heard>>,
     /// What Spotlight is told.
     pub indexed: RefCell<Vec<String>>,
     pub cursors: RefCell<Vec<Drawn>>,
@@ -165,17 +169,22 @@ impl Outside for Around {
         self.note("alert", title, &[]);
         Ok(())
     }
-    fn notify(
-        &self,
-        _: &str,
-        title: &str,
-        body: &str,
-        _: bool,
-        _: &[NotificationButton<'_>],
-    ) -> stitch_sdk::Result<()> {
-        let told = (title.to_owned(), body.to_owned());
+    fn notify(&self, told: &Notification<'_>) -> stitch_sdk::Result<()> {
+        self.last_notice.replace(told.id.to_owned());
+        let told = (told.title.to_owned(), told.body.to_owned());
         self.notified.borrow_mut().push(told);
         Ok(())
+    }
+    fn hear_answers(&self, heard: outside::Heard) -> stitch_sdk::Result<()> {
+        self.answers.replace(Some(heard));
+        Ok(())
+    }
+    fn withdraw(&self, id: &str) -> stitch_sdk::Result<()> {
+        self.withdrawn.borrow_mut().push(id.to_owned());
+        Ok(())
+    }
+    fn native_hosts(&self) -> Vec<PathBuf> {
+        Vec::new()
     }
     fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
         // A request nobody expects ends on this machine.
@@ -322,8 +331,17 @@ impl Around {
         self.did.take();
         self.notified.take();
         self.picks.take();
+        self.withdrawn.take();
+        self.idle.take();
         self.web.take();
         self.key.take();
+    }
+
+    pub fn answers(&self, answer: NotificationAnswer<'_>) {
+        let id = self.last_notice.borrow().clone();
+        let mut answers = self.answers.take().expect("Lilo hears the answers");
+        answers(&id, answer);
+        self.answers.replace(Some(answers));
     }
 
     fn note(&self, call: &'static str, what: impl Into<String>, bytes: &[u8]) {

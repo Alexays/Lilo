@@ -177,16 +177,22 @@ impl Default for User {
 /// The path of a `file:` address, whose start and host are left out.
 pub fn decoded(path: &str) -> PathBuf {
     let path = path.find('/').map_or("/", |at| &path[at..]);
-    let bytes = path.as_bytes();
+    let bytes = percent_decoded(path);
+    String::from_utf8_lossy(&bytes).into_owned().into()
+}
+
+/// The bytes a part of an address stands for.
+pub fn percent_decoded(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        let coded = path.get(at + 1..at + 3).filter(|_| bytes[at] == b'%');
+        let coded = text.get(at + 1..at + 3).filter(|_| bytes[at] == b'%');
         let coded = coded.and_then(|digits| u8::from_str_radix(digits, 16).ok());
         out.push(coded.unwrap_or(bytes[at]));
         at += if coded.is_some() { 3 } else { 1 };
     }
-    String::from_utf8_lossy(&out).into_owned().into()
+    out
 }
 
 /// The language a shell started by the desktop has to be told.

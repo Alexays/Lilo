@@ -125,7 +125,7 @@ fn a_window_hears_only_the_rows_that_changed() {
     let rows = |b: &str| vec![("a".into(), row("1")), ("b".into(), row(b))];
     let listed = Listed::default();
     let update = |rows, private| {
-        let event = listed.update(rows, private, Some(3), Value::Null)?;
+        let event = listed.update(rows, private, Some(3), Value::Null, true)?;
         let event = json::parse(str::from_utf8(&event).unwrap()).unwrap();
         assert_eq!(
             event.get("event").unwrap().as_str(),

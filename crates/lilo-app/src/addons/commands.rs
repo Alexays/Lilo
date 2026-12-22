@@ -111,6 +111,7 @@ impl App {
             chrome::broadcast(&debugging(&debuggers));
             self.addons.debuggers.replace(debuggers);
         }
+        self.release_stopped();
     }
 
     /// Ends every debugging of the extension `owner` names as `extensionDebuggers` does.
@@ -277,7 +278,11 @@ impl Host {
         let rows = catalog.rows(Some(live), session.raw(), tab);
         let check = catalog.update_check(&self.app.addons.look.borrow());
         drop(catalog);
-        if let Some(event) = self.addons.update(rows, private, self.space(), check) {
+        let downloads = self.app.shows_downloads(session.raw());
+        let update = self
+            .addons
+            .update(rows, private, self.space(), check, downloads);
+        if let Some(event) = update {
             chrome::send(self.id, &event);
         }
         if self.app.front().is_some_and(|front| front.id == self.id) {
