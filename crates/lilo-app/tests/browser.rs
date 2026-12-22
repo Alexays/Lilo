@@ -16,7 +16,7 @@ fn payload(key: &'static str, id: lilo_store::tabs::Id) -> Value<'static> {
 }
 
 const WAIT: Duration = Duration::from_secs(12);
-/// Runs the whole journey, or the one step named by `LILO_TEST_STEP`.
+/// Runs the whole journey, or the steps named by `LILO_TEST_STEP`, with commas between.
 fn main() -> Result<()> {
     if let Some(dir) = std::env::var_os("LILO_TEST_CHECKPOINT") {
         return restore::checkpoint::reopen(dir.as_ref());
@@ -51,7 +51,10 @@ fn main() -> Result<()> {
     support::loaded(&b, &app, "/", "Loaded");
     assert_eq!(b.active(), Some(first));
     let step = std::env::var("LILO_TEST_STEP").ok();
-    let runs = |name| step.as_deref().is_none_or(|step| step == name);
+    let runs = |name| {
+        step.as_deref()
+            .is_none_or(|steps| steps.split(',').any(|step| step == name))
+    };
     if runs("split") {
         support::split::exercise(&b, &app, &url, &dir)?;
         let second = support::focus::exercise(&b, &app, &url)?;
@@ -132,7 +135,8 @@ fn main() -> Result<()> {
     }
     if let Some(step) = step {
         drop(b);
-        if step == "quit" {
+        stitch_sdk::wait_for_profile_writes();
+        if step.split(',').any(|step| step == "quit") {
             support::quit::check(&app, context, &root)?;
         }
         return Ok(std::fs::remove_dir_all(root)?);
