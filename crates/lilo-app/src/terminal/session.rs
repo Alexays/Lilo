@@ -385,7 +385,8 @@ impl Session {
         let pastes = screen.terminal.mode(2004);
         let unread = screen.status.unread || !screen.shown;
         screen.printed_at = Instant::now();
-        let printing = screen.status.state == State::Busy;
+        // Without its shell's help, a command that starts in silence is seen once the output stops.
+        let printing = screen.status.state == State::Busy || !screen.tells_prompts;
         let now = (pastes, unread, printing);
         let status = &mut screen.status;
         if now != (status.pastes, status.unread, status.printing) {
@@ -509,9 +510,13 @@ impl Session {
             return Some(left);
         }
         screen.status.printing = false;
-        // An agent between two edits is quiet too.
-        let count = screen.shown && screen.status.state == State::Busy;
+        let (shown, looks) = (screen.shown, !screen.tells_prompts);
         drop(screen);
+        if looks {
+            self.look();
+        }
+        // An agent between two edits is quiet too.
+        let count = shown && self.screen().status.state == State::Busy;
         if count {
             self.count();
         }
