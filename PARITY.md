@@ -63,7 +63,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | disableExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | dismissDefaultBrowserInvite | done | crates/lilo-app/src/onboarding.rs |
 | dismissFind | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
-| dismissMeeting | missing | |
+| dismissMeeting | missing | waits for `Calendar::authorize(done)`, `Calendar::events(from, to)` and `Calendar::on_change(run)`: the card comes from the calendar, not from a page |
 | dismissUpdate | missing | |
 | dismissWhatsNew | untested | |
 | duplicateActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
@@ -91,7 +91,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getDeviceSetup | missing | |
 | getExtensionDebuggers | missing | |
 | getExtensionDiagnostics | done | crates/lilo-app/tests/support/addons/commands.rs |
-| getKeepAwakeState | missing | waits for `power::KeepAwake::new(reason)`, held while a command runs |
+| getKeepAwakeState | done | crates/lilo-app/tests/support/terminal.rs |
 | getMediaActivity | untested | |
 | getOnboardingState | done | crates/lilo-app/src/onboarding.rs |
 | getPageMetrics | untested | |
@@ -115,7 +115,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | initialStateApplied | untested | |
 | installExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
 | installUpdate | missing | |
-| joinMeeting | missing | |
+| joinMeeting | missing | waits for `Calendar::authorize(done)`, `Calendar::events(from, to)` and `Calendar::on_change(run)`: the card comes from the calendar, not from a page |
 | littleClose | untested | |
 | littleCopyLink | untested | |
 | littleOpenInSpace | untested | |
@@ -231,7 +231,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | setTabFolderLock | missing | waits for `Secrets::{read, write, remove}`, `pbkdf2_sha256` and `authenticate(reason, policy, done)` |
 | setTabHomeURL | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | setWallpaperColorWatch | done | crates/lilo-app/tests/support/tools.rs |
-| shareTabInstead | missing | |
+| shareTabInstead | missing | waits for `ViewHandle::switch_sharing(DisplaySource)`, which changes the source without ending the track |
 | showBackHistoryMenu | untested | |
 | showCachedCopy | missing | waits for `Navigate::Cached { url }`, a load from the cache alone |
 | showChanges | untested | |
@@ -262,12 +262,12 @@ States: `done` names the test that covers it, `untested` is written without one,
 | startupMark | done | crates/lilo-app/src/diagnostics.rs |
 | startWindowDrag | missing | waits for `Window::start_drag()` |
 | stopLoading | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
-| stopTabShare | missing | |
+| stopTabShare | done | crates/lilo-app/tests/support/share.rs |
 | switchConversationAgent | missing | |
 | switchSpace | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
 | switchTab | done | crates/lilo-app/tests/restore/checkpoint.rs |
 | switchToRecentTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer.rs |
-| tabShare.resolve | missing | |
+| tabShare.resolve | done | crates/lilo-core/src/chrome/share.rs |
 | terminalCompletions | untested | |
 | terminateProcess | missing | waits for `ViewHandle::terminate()` |
 | toggleBlockerAllowlist | done | crates/lilo-app/tests/support/addons/commands.rs |
@@ -361,10 +361,10 @@ States: `done` names the test that covers it, `untested` is written without one,
 | importProgress | untested | |
 | importSourcesLoaded | done | crates/lilo-app/src/imports.rs |
 | initialState | done | crates/lilo-core/tests/layout.rs |
-| keepAwakeChanged | missing | waits for `power::KeepAwake::new(reason)`, held while a command runs |
+| keepAwakeChanged | done | crates/lilo-app/src/terminal/awake.rs |
 | littleState | done | crates/lilo-app/src/little.rs |
 | mediaActivity | done | crates/lilo-core/src/handler/media.rs |
-| meetingChanged | missing | |
+| meetingChanged | missing | waits for `Calendar::authorize(done)`, `Calendar::events(from, to)` and `Calendar::on_change(run)`: the card comes from the calendar, not from a page |
 | omniboxSuggestions | done | crates/lilo-app/src/addons/omnibox.rs |
 | onboardingState | done | crates/lilo-app/src/onboarding.rs |
 | openAddSpaceEditor | untested | |
@@ -429,8 +429,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | tabListMenuAction | untested | |
 | tabMemoryUpdated | missing | waits for `process_usage(pid) -> Option<Usage>` |
 | tabPreviewReady | done | crates/lilo-app/tests/support/tools.rs |
-| tabSharePickerDismissed | missing | |
-| tabSharePickerRequested | missing | |
+| tabSharePickerDismissed | done | crates/lilo-core/src/chrome/share.rs |
+| tabSharePickerRequested | done | crates/lilo-core/src/chrome/share.rs |
 | tabSwitcherClosed | untested | |
 | tabSwitcherMoved | untested | |
 | tabSwitcherOpened | untested | |
@@ -655,7 +655,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Top | done | crates/lilo-core/tests/split/moves.rs |
 | Bottom | done | crates/lilo-core/tests/split/moves.rs |
 | Mute Tab | done | crates/lilo-app/tests/support/menus.rs |
-| Keep Awake Until Done | missing | waits for `power::KeepAwake::new(reason)`, held while a command runs |
+| Keep Awake Until Done | done | crates/lilo-app/src/terminal/awake.rs |
 | Clear Unpinned Tabs | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | Show Web Inspector | untested | |
 | Inspect Element | untested | |
@@ -708,7 +708,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| Let sleep | missing | waits for `power::KeepAwake::new(reason)`, held while a command runs |
+| Let sleep | untested | in the menu bar's Terminals menu, a status item of its own waits for `WindowApp::status_item(image, items)` |
 
 ## Menus of StitchTabHost+Extensions.swift
 
@@ -764,9 +764,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Tab lifecycle and memory management, process manager and diagnostics | missing | the memory and CPU of the process manager wait for `process_usage(pid)` |
 | Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | missing | |
 | Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | missing | |
-| Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | missing | terminals and Changes are written, keep-awake waits for `power::KeepAwake::new(reason)`, held while a command runs |
+| Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | done | crates/lilo-app/tests/support/terminal.rs |
 | Split view, page translation | missing | |
-| Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | missing | |
+| Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | missing | written but for the switch, which waits for `ViewHandle::switch_sharing(DisplaySource)` |
 | Multiple windows over shared Spaces, with per-window selection and windows restored on relaunch | done | crates/lilo-app/tests/restore/checkpoint/snapshot/windows.rs |
 | Accessibility: VoiceOver in the Changes view, the terminal and the other native views, full keyboard reach, Reduce motion and Increase contrast | missing | |
 | Localization in 15 languages: English, French, Spanish, German, Italian, Dutch, Polish, Turkish, Ukrainian, Russian, Brazilian Portuguese, Japanese, Korean, Simplified and Traditional Chinese | missing | |

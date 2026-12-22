@@ -952,9 +952,20 @@ terminal/session.rs is one shell: a thread sleeps in read, another writes. The p
 The shell belongs to the tab, not to its page: the page can sleep. Closing a tab or quitting writes its screen to Terminals/, kept 30 days, and reopening prints it above a new shell.
 changes.rs reads git when the view opens and when its window takes the focus. Nothing watches the folder.
 `cat` through the state machine: 562 MB/s, a 120x40 screen as markup: 80 microseconds (one run on a loaded machine, core-test profile, `cargo test -p lilo-terminal -- --ignored`).
-Limits: the automatic theme does not take the space's tint. A crash loses the screens. Find does not match across wrapped rows. Diffs over 12 MB are not shown. Notifications have no answer buttons. Edit, Select All chosen with the mouse does not reach a terminal, its shortcut does. VoiceOver is not told of new output. A web page answers requestTabPreview without an image.
-Stitch lacks: keeping the system awake, the list of fonts, secure input for passwords, the paths of files dropped on a page, a folder's changes, a question before quitting, answers served later (a waiting frame holds one of the eight threads, so a profile has at most six of these pages).
+terminal/awake.rs holds the machine awake while a command prints or has been silent for less than 5 minutes, or until it ends for one marked so. One timer, armed only while it holds.
+Secure input is on while the shown terminal has the keys and its program reads a line without showing it. Output is told to VoiceOver once per line, after the cursor leaves it, from an aria-live region of its own: a redraw says nothing. The hidden field always holds a space, or the menu bar's Select All would not reach the page.
+Limits: the automatic theme takes the space's base color, not what the time, the page or the wallpaper adds to it, which only the interface knows. A crash loses the screens. Diffs over 12 MB are not shown. Notifications have no answer buttons. Keeping awake with the lid closed needs a helper with more rights: the interface leaves its settings out. The question before quitting also comes at logout, and does not count downloads. The list of fonts is read on the main thread, only for the settings, not measured. A web page answers requestTabPreview without an image.
+Stitch lacks: a status item in the menu bar, why the app is asked to quit, the paths of files dropped on a page, a folder's changes, answers served later (a waiting frame holds one of the eight threads, so a profile has at most six of these pages).
 Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening, and has not run yet.
+
+## Screen shares
+
+chrome/share.rs answers a page's getDisplayMedia: the interface's picker for a tab, a native menu of the screens and windows (share.rs in lilo-app) for the rest. Hosted takes the request before anything else: a request left alone makes the engine share the main screen, so one with no tab on screen to ask from (Peek, Little, a page out of sight) is refused.
+A shared tab stays visible to the engine out of sight, and neither sleeps nor is archived. A share ends with its page's document.
+Limits: the call card cannot switch the tab. Sharing another app's window does not bring it forward. Without the right to record the screen, the alert leads to System Settings: nothing asks for it.
+Meetings come from the calendar in the Swift app, with no code per site: the card waits for a calendar in Stitch. The card of a call in progress comes from what the page captures, on any site.
+Stitch lacks: ViewHandle::switch_sharing(DisplaySource), ScreenSources::request() -> bool, bringing a shared window forward, Calendar::authorize(done), Calendar::events(from, to), Calendar::on_change(run).
+Not checked on screen: all of it. tests/support/share.rs covers a tab share, its stop and a refusal, and has not run yet.
 
 ## Page tools
 
