@@ -38,18 +38,22 @@ for try in 1 2 3 4 5 6; do
 	[ "$before" != "$(state)" ] || break
 done
 
-# WebKit's cookies for these profiles, of the build the folder belongs to. It replaces its file whole.
+# WebKit's cookies and extension storage for these profiles, of the build the folder belongs to, which nothing writes
+# since the folder left WebKit.
 case "$(basename "$real")" in
-Lilo) stores=$HOME/Library/WebKit/fr.arouillard.lilo/WebsiteDataStore ;;
-Lilo-Nightly) stores=$HOME/Library/WebKit/fr.arouillard.lilo.nightly/WebsiteDataStore ;;
-*) stores=$run/none ;;
+Lilo) webkit=$HOME/Library/WebKit/fr.arouillard.lilo ;;
+Lilo-Nightly) webkit=$HOME/Library/WebKit/fr.arouillard.lilo.nightly ;;
+*) webkit=$run/none ;;
 esac
 for profile in "$run/copy/Profiles"/*; do
-	id=$(basename "$profile" | tr '[:upper:]' '[:lower:]')
-	[ -f "$stores/$id/Cookies/Cookies.binarycookies" ] || continue
-	to=$run/home/Library/WebKit/fr.arouillard.lilo/WebsiteDataStore/$id/Cookies
-	mkdir -p "$to"
-	/bin/cp -c "$stores/$id/Cookies/Cookies.binarycookies" "$to" 2>/dev/null || { echo "a cookie file cannot be copied" >&2; exit 1; }
+	id=$(basename "$profile")
+	store=WebsiteDataStore/$(echo "$id" | tr '[:upper:]' '[:lower:]')
+	for part in "$store/Cookies" "$store/Origins" "WebExtensions/$id"; do
+		[ -d "$webkit/$part" ] || continue
+		to=$run/home/Library/WebKit/fr.arouillard.lilo/$part
+		mkdir -p "$(dirname "$to")"
+		/bin/cp -Rc "$webkit/$part" "$to" 2>/dev/null || { echo "a store of WebKit cannot be copied" >&2; exit 1; }
+	done
 done
 
 [ ! -e "$real/Chromium" ] || echo "left out, read by neither app: the user data of a Chromium engine"

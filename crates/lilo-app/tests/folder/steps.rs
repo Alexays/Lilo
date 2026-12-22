@@ -55,9 +55,9 @@ fn id(name: &'static str, id: &str) -> Value<'static> {
     Value::Object(vec![(name.into(), Value::String(id.to_owned().into()))])
 }
 
-/// Where the check puts the stores WebKit keeps for the profiles of `root`.
+/// Where the check puts what WebKit keeps for the profiles of `root`.
 pub fn webkit(root: &Path) -> PathBuf {
-    root.with_file_name("home/Library/WebKit/fr.arouillard.lilo/WebsiteDataStore")
+    root.with_file_name("home/Library/WebKit/fr.arouillard.lilo")
 }
 
 /// Every cookie the session of `view` holds, as JSON.

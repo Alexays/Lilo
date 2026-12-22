@@ -107,6 +107,7 @@ fn lost(
             let expires = row["expires"].parse::<u64>().ok()?;
             (expires <= now.as_secs()).then_some("expired")
         }
+        "extension storage" => Some("removed by an extension that ran"),
         "settings" if key == "lastQuitAt" => Some("says when Lilo quit"),
         "tab histories" if archive.contains_key(key) => {
             Some("archived after its space's delay, which keeps the page and not its history")
@@ -150,7 +151,7 @@ fn gained(
         }
         "settings" | "app state" => changed(kind, key, "value", None, row.get("value"), done),
         "site storage" => Some("made by the engine for a page or an extension that ran"),
-        "extension data" => Some("written by an extension that ran"),
+        "extension storage" | "extension data" => Some("written by an extension that ran"),
         // With no network, no page of theirs loads.
         "cookies" => Some("set by an extension that ran"),
         "windows" => Some("the check opens a window"),
@@ -191,7 +192,7 @@ fn changed(
         {
             Some("a page on screen names itself")
         }
-        ("extension data", _) => Some("written by an extension that ran"),
+        ("extension storage" | "extension data", _) => Some("written by an extension that ran"),
         _ => None,
     }
 }
@@ -277,6 +278,8 @@ pub fn catches(census: &Census) -> Result<(), String> {
             let expected = match kind {
                 // Last places and windows follow what the check shows.
                 "windows" | "app state" | "extension data" => what == "an altered field",
+                // The check holds these to the letter while no extension runs code.
+                "extension storage" => true,
                 _ => false,
             };
             if found.keys().all(|(_, _, why)| why.is_some()) != expected {
