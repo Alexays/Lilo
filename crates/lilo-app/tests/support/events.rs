@@ -26,9 +26,9 @@ fn text<'a>(event: &'a Value<'_>, key: &str) -> &'a str {
 /// What the interface hears of commands that show little else.
 pub fn check(b: &Browser, app: &WindowApp) -> Result<()> {
     let context = Context::new()?;
-    let observer = RefCell::new(probe::attach(&context)?);
+    let observer = RefCell::new(probe::watch(&context)?);
     let hears = |name: &str, holds: &dyn Fn(&Value<'_>) -> bool| {
-        probe::wait(app, &mut observer.borrow_mut(), name, holds);
+        probe::wait(app, &mut observer.borrow_mut().page, name, holds);
     };
     let run = |action: &str, payload: &str| b.command(action, &json::parse(payload)?);
     let post = |channel, action: &str, payload: &str| {

@@ -34,6 +34,14 @@ pub fn attach(window: u64, page: UiPageHandle) {
     WINDOWS.with_borrow_mut(|windows| windows.insert(window, target));
 }
 
+/// Sends what `window` hears to `page`, in place of the page it gives back.
+pub fn redirect(window: u64, page: UiPageHandle) -> Option<UiPageHandle> {
+    WINDOWS.with_borrow_mut(|windows| {
+        let window = windows.get_mut(&window)?;
+        Some(std::mem::replace(&mut window.page, page))
+    })
+}
+
 pub fn detach(window: u64) {
     WINDOWS.with_borrow_mut(|windows| windows.remove(&window));
 }

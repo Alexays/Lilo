@@ -13,7 +13,8 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
         assert_eq!(b.view(), (!covered).then_some(page));
         let peek = b.peek().unwrap();
         let loaded = || peek.state().is_ok_and(|s| s.title() == "Loaded");
-        assert!(app.run_until(WAIT, loaded));
+        let done = app.run_until(WAIT, loaded);
+        assert!(done, "covered {covered}: {}", super::told(peek));
         if !covered {
             b.command("focusPage", &Value::Null)?;
         }

@@ -98,8 +98,9 @@ fn end_process(b: &Browser, app: &WindowApp) -> Result<()> {
     // It is no longer in the list: nothing is left to end.
     end(true)?;
     b.command("reload", &Value::Null)?;
+    // The old title stays under the error.
+    assert!(app.run_until(WAIT, || !failed()), "the error stays");
     loaded(b, app, "/little", "Loaded");
-    assert!(!failed());
     Ok(())
 }
 

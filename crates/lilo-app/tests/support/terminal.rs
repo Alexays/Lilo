@@ -88,7 +88,9 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     printed(b, app, "typed2");
     send(b, "getKeepAwakeState", "null")?;
     let awake = || b.menu_state("keepAwakeUntilDone").unwrap();
-    assert!(awake().enabled && !awake().checked);
+    // `/bin/sh` tells nothing of what it runs.
+    assert!(app.run_until(WAIT, || awake().enabled));
+    assert!(!awake().checked);
     b.choose("keepAwakeUntilDone");
     assert!(awake().checked);
     let sleeps = || {
