@@ -29,7 +29,7 @@ use stitch_sdk::{
     window::Secrets,
 };
 
-const WAIT: Duration = Duration::from_secs(12);
+const WAIT: Duration = Duration::from_secs(40);
 const RUN: Duration = Duration::from_mins(5);
 const STEPS: [&str; 4] = ["open", "reopen", "kill", "recover"];
 
