@@ -686,12 +686,13 @@ $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 
 RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"; export LILO_HELPERS="$$helpers/debug"; arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
 .PHONY: app-rs core-test core-test-headless app-rs-deps app-rs-compare app-rs-update-test
-app-rs core-test core-test-headless app-rs-deps app-rs-bundle app-rs-update-test: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
+app-rs core-test core-test-headless app-rs-deps app-rs-bundle app-rs-update-test app-rs-check stitch-archives: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
 app-rs-deps: vt-build build/chrome-ui/index.html
 	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
 
 build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
+	@$(MAKE) --no-print-directory release-media-stage
 	@npm --prefix $(UI_DIR) run build
 
 ## Run the Rust browser or measure hosted views (LILO_MEASURE=switch, present, selection, anim, 1 or 20)
@@ -719,14 +720,14 @@ core-test-headless: vt-build build/chrome-ui/index.html
 	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) -p lilo-core -p lilo-store -p lilo-terminal
 
 # The Rust Lilo as an app (docs/RELEASING.md). lilo-helpers puts Stitch's programs in the workspace: one cargo build
-# compiles the engine once for all five.
+# compiles the engine once for all of them.
 APP_RS_HELPERS := stitch-helper stitch-media stitch-rtc stitch-gpu
 APP_RS_NAME = $(if $(NIGHTLY),Lilo Rust Nightly,Lilo)
 APP_RS_APP = build/app-rs/$(APP_RS_NAME).app
 APP_RS_DMG = build/app-rs/$(subst $() ,-,$(APP_RS_NAME)).dmg
 # A name of its own, so that no identity set for the Swift app ever signs this one.
 APP_RS_IDENTITY ?= -
-.PHONY: app-rs-bundle app-rs-nightly app-rs-dmg app-rs-appcast app-rs-release
+.PHONY: app-rs-bundle app-rs-nightly app-rs-dmg app-rs-check app-rs-appcast app-rs-release
 
 ## Build the Rust Lilo.app into build/app-rs, signed ad hoc or by APP_RS_IDENTITY (NIGHTLY=1 for the Nightly)
 app-rs-bundle: vt-build devtools-frontend build/chrome-ui/index.html
@@ -734,9 +735,14 @@ app-rs-bundle: vt-build devtools-frontend build/chrome-ui/index.html
 	for arch in $(STITCH_ARCHS); do \
 		($(STITCH_ENV); cargo build --bins --profile embed --locked $(CORE_CONFIG) --target $$arch-apple-darwin -p lilo-app -p lilo-helpers $(addprefix -p ,$(APP_RS_HELPERS))); \
 	done; \
-	$(foreach program,lilo-app $(APP_RS_HELPERS),lipo -create $(foreach arch,$(STITCH_ARCHS),"$$CARGO_TARGET_DIR/$(arch)-apple-darwin/embed/$(program)") -output $$programs/$(program);) \
+	$(foreach program,lilo-app lilo-mcp $(APP_RS_HELPERS),lipo -create $(foreach arch,$(STITCH_ARCHS),"$$CARGO_TARGET_DIR/$(arch)-apple-darwin/embed/$(program)") -output $$programs/$(program);) \
 	/bin/cp -f "$$CARGO_TARGET_DIR/$(firstword $(STITCH_ARCHS))-apple-darwin/embed/icudtl.dat" $$programs/; \
 	APP_RS_IDENTITY='$(APP_RS_IDENTITY)' scripts/package-app-rs.sh $$programs '$(APP_RS_APP)' $(if $(NIGHTLY),nightly)
+
+.PHONY: stitch-archives
+## Download the engine's prebuilt V8, WebRTC and ANGLE archives of both architectures (GH_TOKEN: Stitch is private)
+stitch-archives:
+	@$(CORE_STITCH); $(MAKE) --no-print-directory -C "$$stitch" v8-archive-fetch webrtc-archive-fetch angle-archive-fetch
 
 ## Build Lilo Rust Nightly.app, which installs beside Lilo with its own identity and data
 app-rs-nightly: NIGHTLY := 1
@@ -745,6 +751,12 @@ app-rs-nightly: app-rs-bundle
 ## Build the Rust Lilo.app and its DMG (NIGHTLY=1 for the Nightly)
 app-rs-dmg: app-rs-bundle
 	@$(MAKE) --no-print-directory dmg APP='$(APP_RS_APP)' DMG='$(APP_RS_DMG)' VOLUME='$(APP_RS_NAME)'
+
+# Run make app-rs-bundle first. Its own cargo profile is the checks': only the example is compiled here.
+## Check the packaged Rust app on a throwaway folder, home and keychain: a page, DevTools, a terminal, lilo-mcp (NIGHTLY=1 for the Nightly)
+app-rs-check: vt-build
+	@$(RUST_ENV); cargo build --profile core-test --locked $(CORE_CONFIG) -p lilo-app --example packaged; \
+	node crates/lilo-app/examples/packaged.mjs "$$CARGO_TARGET_DIR/core-test/examples/packaged" '$(APP_RS_APP)'
 
 SPARKLE_VERSION := 2.10.0
 SPARKLE_SHA256 := c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c

@@ -34,7 +34,7 @@ RESOURCES="$APP/Contents/Resources"
 mkdir -p "$APP/Contents/MacOS" "$RESOURCES"
 
 install -m 755 "$PROGRAMS/lilo-app" "$APP/Contents/MacOS/Lilo"
-for program in stitch-helper stitch-media stitch-rtc stitch-gpu; do
+for program in stitch-helper stitch-media stitch-rtc stitch-gpu lilo-mcp; do
     install -m 755 "$PROGRAMS/$program" "$APP/Contents/MacOS/$program"
 done
 strip "$APP/Contents/MacOS/"*
@@ -95,7 +95,7 @@ fi
 # The hardened runtime even ad hoc, so that a missing entitlement shows before a release. Only V8's hosts get JIT.
 sign() { codesign --force --sign "$IDENTITY" --options runtime $([ "$IDENTITY" = - ] || echo --timestamp) "$@"; }
 sign --entitlements Lilo/StitchHelper.entitlements "$APP/Contents/MacOS/stitch-helper"
-sign "$APP/Contents/MacOS/stitch-media" "$APP/Contents/MacOS/stitch-rtc" "$APP/Contents/MacOS/stitch-gpu"
+sign "$APP/Contents/MacOS/"{stitch-media,stitch-rtc,stitch-gpu,lilo-mcp}
 sign --entitlements Lilo/Lilo.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
 echo "$APP ($VERSION, build $BUILD, signed by ${IDENTITY/#-/nobody: ad hoc})"
