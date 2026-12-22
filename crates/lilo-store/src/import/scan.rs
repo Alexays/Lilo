@@ -166,6 +166,10 @@ fn chromium(root: &Path, arc: bool) -> Vec<Profile> {
             ("bookmarks", dir.join("Bookmarks").exists()),
             ("tabs", tabs),
             ("history", dir.join("History").exists()),
+            (
+                "cookies",
+                dir.join("Network/Cookies").exists() || dir.join("Cookies").exists(),
+            ),
         ] {
             if there {
                 kinds.push(kind);
@@ -277,6 +281,7 @@ mod tests {
                 (&under("Google/Chrome/Default/History"), ""),
                 (&under("Google/Chrome/Default/Cookies"), ""),
                 (&under("Google/Chrome/Profile 1/Sessions/Session_1"), ""),
+                (&under("Google/Chrome/Profile 1/Network/Cookies"), ""),
                 (&under("Arc/StorableSidebar.json"), ""),
                 (&under("Arc/User Data/Default/Current Session"), ""),
                 (&under("com.operasoftware.Opera/Bookmarks"), ""),
@@ -297,8 +302,8 @@ mod tests {
         assert_eq!(
             listed(&sources),
             [
-                "chrome/Default/Me: bookmarks history",
-                "chrome/Profile 1/Work: tabs",
+                "chrome/Default/Me: bookmarks history cookies",
+                "chrome/Profile 1/Work: tabs cookies",
                 "arc/Default/Default: tabs",
                 "opera/Default/Default: bookmarks",
                 "safari/safari/Safari: bookmarks tabs history cookies",
