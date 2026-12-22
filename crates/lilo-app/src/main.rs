@@ -18,6 +18,12 @@ fn main() -> Result<()> {
             Some("Lilo") => "fr.arouillard.lilo.stitch-cookies",
             Some("Lilo-Nightly") => "fr.arouillard.lilo.nightly.stitch-cookies",
             Some("Lilo-Debug") => "fr.arouillard.lilo.debug.stitch-cookies",
+            // A throwaway folder of the Swift app's keeps its own key.
+            _ if root.join("stitch-cookie-key").exists() => {
+                return std::fs::read(root.join("stitch-cookie-key"))?
+                    .try_into()
+                    .map_err(|_| std::io::ErrorKind::InvalidData.into());
+            }
             _ => {
                 return profile_key(
                     "fr.arouillard.lilo.stitch",
