@@ -2,7 +2,7 @@
 
 # Lilo
 
-**De Mac-browser in de stijl van Arc, op WebKit en niet op Chromium.**
+**De Mac-browser in de stijl van Arc, op een eigen engine en niet op Chromium.**
 
 Je Chrome-extensies, terminaltabbladen naast je pagina's en een ingebouwde MCP-server voor je AI-agents. Gratis, open source, zonder account.
 
@@ -30,12 +30,12 @@ Je Chrome-extensies, terminaltabbladen naast je pagina's en een ingebouwde MCP-s
 
 </div>
 
-Lilo is een Mac-browser voor mensen die vanuit een navigatiekolom werken, en geen nieuwe Chromium-fork.
-De browser is gebouwd met native Swift en AppKit, op de WebKit-engine die al in macOS zit, en kan toch
-de Chrome-extensies uitvoeren waarop je vertrouwt. Terminaltabbladen staan naast je pagina's, en de
+Lilo is een Mac-browser voor mensen die vanuit een navigatiekolom werken, en geen nieuwe
+Chromium-fork. De browser is geschreven in Rust op Stitch, een eigen engine, en kan toch de
+Chrome-extensies uitvoeren waarop je vertrouwt. Terminaltabbladen staan naast je pagina's, en de
 AI-agents die je al gebruikt kunnen de browser via een ingebouwde MCP-server bedienen, in een eigen
-ruimte. Gratis, met MIT-licentie, zonder account. Stap je over van Arc, dan importeert Lilo je ruimtes,
-vastgemaakte tabbladen en mappen in een paar klikken.
+ruimte. Gratis, met MIT-licentie, zonder account. Stap je over van Arc, dan importeert Lilo je
+ruimtes, vastgemaakte tabbladen en mappen in een paar klikken.
 
 > **Status: openbare bèta.** Lilo is geschikt voor dagelijks gebruik, maar is nog een bèta: verwacht
 > onvolkomenheden en een interface die nog verandert. [Meld wat er misgaat](https://github.com/Alexays/Lilo/issues).
@@ -52,29 +52,29 @@ Arc stopt op 22 december 2026. Lilo houdt vast aan browsen vanuit een zijbalk en
 - **Extensies**: die uit de Chrome Web Store worden opnieuw uit de store geïnstalleerd. Jij kiest welke.
 - **Sneltoetsen**: begin met de Arc-voorinstelling en wijs daarna toe wat je wilt.
 
-Wat verandert is de engine: WebKit in plaats van Chromium. Met dezelfde tabbladen verbruikt Chrome ongeveer 3 keer zoveel energie als Lilo ([gemeten](../ENERGY.md)), en een paar API's voor Chrome-extensies verschillen nog ([COMPATIBILITY.md](../../COMPATIBILITY.md)). [De pagina over het Arc-alternatief](https://getlilo.app/arc-alternative/) vergelijkt ze functie voor functie.
+Wat verandert is de engine: Stitch in plaats van Chromium. Een paar API's voor Chrome-extensies en webfuncties verschillen nog ([COMPATIBILITY.md](../../COMPATIBILITY.md)). [De pagina over het Arc-alternatief](https://getlilo.app/arc-alternative/) vergelijkt ze functie voor functie.
 
 ## Waarom Lilo
 
 De meeste Arc-alternatieven zijn Chromium met een nieuwe navigatiekolom. Lilo houdt de navigatiekolom en verandert de rest.
 
-- **Geen Chromium.** Geen meegeleverde browserengine, geen Electron: Swift, AppKit en de systeemversie
-  van WebKit, met de navigatiekolom en instellingen in Svelte. Minder geheugengebruik, een batterij die
-  de dag meegaat en de beveiligingsupdates van Apple bij elke macOS-versie.
+- **Geen Chromium.** Geen Chromium, geen Electron: Lilo en zijn engine zijn geschreven in Rust, met de
+  navigatiekolom en instellingen in Svelte. Pagina's draaien in afgeschermde processen, één per site,
+  tabbladen op de achtergrond gaan slapen en er draait niets als jij niets doet.
 - **Standaard privé.** Geen account, telemetrie, analyses of server: niets wat je doet wordt naar het
   project gestuurd. Advertenties en trackers worden direct geblokkeerd, tracking tussen websites is
-  geblokkeerd zoals in Safari en Global Privacy Control staat aan (macOS 27). Elk verzoek dat Lilo
+  geblokkeerd en Global Privacy Control staat aan. Elk verzoek dat Lilo
   zelf doet, staat [vermeld, met uitleg om het uit te schakelen](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Toch Chrome-extensies.** Chromium verlaten betekent meestal ook zijn extensies achterlaten. In
   Lilo installeer je Chrome Web Store-extensies met één klik op de installatieknop in de adresbalk
-  ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  [COMPATIBILITY.md](../../COMPATIBILITY.md).
 - **Jouw agents bedienen de browser, zelf heeft hij geen AI.** Geen toegevoegde chatbot: de agents die
   je al draait (Claude Code, Codex, Cursor of elke MCP-client) gebruiken een echte browser via de
   ingebouwde MCP-server, in een eigen ruimte en tijdelijk profiel. Ze vragen je voordat ze iets
   versturen, betalen of verwijderen.
 - **Een terminal naast je pagina's.** Terminaltabbladen op basis van Ghostty staan bij je websites in
   de navigatiekolom, met de branch en openstaande wijzigingen van hun repository.
-- **Van jou.** MIT-licentie. De hele interface is een Svelte-laag boven WebKit die je kunt aanpassen
+- **Van jou.** MIT-licentie. De hele interface is een Svelte-app die je kunt aanpassen
   en binnen enkele seconden opnieuw kunt bouwen.
 
 ## Functies
@@ -105,11 +105,11 @@ De meeste Arc-alternatieven zijn Chromium met een nieuwe navigatiekolom. Lilo ho
 
 **Extensies en het web**
 
-- **Chrome-extensies**: Manifest V3 via de native extensieruntime van WebKit, plus kleine
-  Swift-handlers voor API's die WebKit mist ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+- **Chrome-extensies**: Manifest V3 uitgevoerd door de engine zelf; wat nog van Chrome verschilt staat in
+  [COMPATIBILITY.md](../../COMPATIBILITY.md).
 - **Wachtwoordmanagers**: tijdens de configuratie kun je kiezen welke je gebruikt (1Password,
   Bitwarden, Dashlane, KeePassXC, NordPass, Proton Pass).
-- **Streaming**: beveiligde video en muziek via FairPlay; YouTube in 4K HDR.
+- **Streaming**: beveiligde video en muziek via FairPlay.
 - **Materiaalblokkering**: actuele lijsten van EasyList, EasyPrivacy en uBlock Origin, met
   cosmetische filtering en scriptlets.
 - **Schermafbeeldingen**: een opname zweeft als kaart boven de pagina, klaar om te bewerken met
@@ -118,7 +118,7 @@ De meeste Arc-alternatieven zijn Chromium met een nieuwe navigatiekolom. Lilo ho
 
 **Voor ontwikkelaars**
 
-- **Terminaltabbladen**: libghostty-vt-terminals met Metal-weergave naast je pagina's
+- **Terminaltabbladen**: libghostty-vt-terminals naast je pagina's
   (`Cmd+D` ernaast, `Cmd+Shift+D` eronder), met de branch en openstaande wijzigingen in de navigatiekolom.
 - **Wijzigingenweergave**: alle verschillen in de repository, inclusief afbeeldingen.
 - **Blijft wakker tijdens het werken**: een lang commando houdt de Mac wakker, ook met gesloten klep,
@@ -128,7 +128,7 @@ De meeste Arc-alternatieven zijn Chromium met een nieuwe navigatiekolom. Lilo ho
 ## Voor AI-agents
 
 Lilo heeft een ingebouwde MCP-server. Zet die aan en de agents die je al gebruikt (Claude Code,
-Claude Desktop, Codex, Cursor of elke MCP-client) bedienen een echte WebKit-browser naast je.
+Claude Desktop, Codex, Cursor of elke MCP-client) bedienen een echte browser naast je.
 Lilo heeft zelf geen AI.
 
 - **Een eigen ruimte.** Agents openen hun tabbladen in een map van de Agents-ruimte, in een tijdelijk
@@ -159,7 +159,7 @@ De tools omvatten:
 - **Netwerksimulatie en emulatie**: gesimuleerde, mislukte of vertraagde verzoeken; useragent, kleurenschema,
   minder beweging, afdrukmedia, extra headers, initialisatiescripts en viewportgrootte.
 - **Prestaties**: laad- en weergavemetingen, geheugen en tijdlijnprofielen.
-- **Webinfovenster**: het eigen inspectorprotocol van WebKit, met commando's en gebeurtenissen.
+- **Ontwikkelaarstools**: het Chrome DevTools Protocol, met commando's en gebeurtenissen.
 - **Scripts**: JavaScript in de pagina, `fetch` vanuit een tabblad met de bijbehorende cookies en
   `run` of `browser_batch` om meerdere aanroepen in één uitwisseling te combineren.
 - **Profielen**: opvragen, er een gebruiken na jouw toestemming of het tijdelijke profiel opnieuw instellen.
@@ -178,20 +178,21 @@ Je kunt:
   brew install --cask alexays/tap/lilo
   ```
 
-Lilo werkt zichzelf bij via ondertekende Sparkle-updates.
+Lilo werkt zichzelf bij via ondertekende updates.
 
 ### Vereisten
 
-- macOS 26 of nieuwer. Global Privacy Control vereist macOS 27.
+- macOS 26 of nieuwer.
 
 ## Bouwen vanuit broncode
 
-Met Xcode 27 en Node.js 22.23.4+ geïnstalleerd ([alle vereisten](../../CONTRIBUTING.md#requirements)):
+Met Xcode 27, Rust en Node.js 22.23.4+ geïnstalleerd ([alle vereisten](../../CONTRIBUTING.md#requirements)). De
+repository van de engine is voorlopig privé: om de app te bouwen heb je toegang nodig, voor alleen de interface niet.
 
 ```bash
 git clone https://github.com/Alexays/Lilo.git && cd Lilo
 make bootstrap                  # controleert vereisten en haalt of bouwt wat de app nodig heeft
-make install                    # Release-build naar /Applications; vervangt een geïnstalleerde versie
+make install                    # bouwt Lilo naar /Applications; vervangt een geïnstalleerde versie
 open /Applications/Lilo.app
 ```
 

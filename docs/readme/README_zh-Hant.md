@@ -2,7 +2,7 @@
 
 # Lilo
 
-**類 Arc 的 Mac 瀏覽器，建立在 WebKit 上，而非 Chromium。**
+**類 Arc 的 Mac 瀏覽器，採用自有引擎，而非 Chromium。**
 
 支援你的 Chrome 擴充功能，終端機分頁就在網頁旁邊，還內建 MCP 伺服器供你的 AI 代理使用。免費、開源、不需帳號。
 
@@ -31,7 +31,7 @@
 </div>
 
 Lilo 是為習慣使用側邊欄的人打造的 Mac 瀏覽器，並非另一個 Chromium 分支。
-它以原生 Swift 與 AppKit 開發，採用 macOS 內建的 WebKit 引擎，同時仍能執行你仰賴的
+它以 Rust 撰寫，在自有引擎 Stitch 上執行，同時仍能執行你仰賴的
 Chrome 延伸功能。終端機分頁就在網頁旁邊，你已使用的 AI 代理程式也能透過內建 MCP
 伺服器，在專屬空間中操作瀏覽器。免費、採用 MIT 授權、不需要帳號。如果你正準備離開
 Arc，只要點按幾下，就能匯入空間、釘選分頁與資料夾。
@@ -51,18 +51,16 @@ Arc 將於 2026 年 12 月 22 日停止服務。Lilo 保留了側邊欄式的瀏
 - **擴充功能**：來自 Chrome 線上應用程式商店的擴充功能會從商店重新安裝，由你選擇要哪些。
 - **快速鍵**：從 Arc 預設開始，再依需要修改任何快速鍵。
 
-改變的是引擎：以 WebKit 取代 Chromium。開啟相同的分頁時，Chrome 的耗電約為 Lilo 的 3 倍（[實測](../ENERGY.md)），少數 Chrome 擴充功能 API 仍有差異（[COMPATIBILITY.md](../../COMPATIBILITY.md)）。[Arc 替代方案頁面](https://getlilo.app/arc-alternative/)逐項比較了兩者。
+改變的是引擎：以 Stitch 取代 Chromium。少數 Chrome 擴充功能 API 與網頁功能仍有差異（[COMPATIBILITY.md](../../COMPATIBILITY.md)）。[Arc 替代方案頁面](https://getlilo.app/arc-alternative/)逐項比較了兩者。
 
 ## 為什麼選擇 Lilo
 
 大多數 Arc 替代品，是加上新側邊欄的 Chromium。Lilo 保留側邊欄，重新打造其餘部分。
 
-- **不使用 Chromium。** 不內附瀏覽器引擎，也不使用 Electron：採用 Swift、AppKit 與系統
-  WebKit，側邊欄和設定則以 Svelte 製作。記憶體用量更低，電池續航足以應付一整天，
-  並隨每次 macOS 更新取得 Apple 的安全性更新。
+- **不使用 Chromium。** 沒有 Chromium，也沒有 Electron：Lilo 及其引擎以 Rust 撰寫，側邊欄和設定則以
+  Svelte 製作。網頁在彼此隔離的程序中執行，每個網站一個，背景分頁會休眠，你不操作時什麼都不執行。
 - **預設保護隱私。** 不需要帳號，沒有遙測、分析或伺服器：你的操作不會傳送給此專案。
-  預設阻擋廣告與追蹤器，像 Safari 一樣防止跨網站追蹤，並啟用 Global Privacy Control
-  （macOS 27）。Lilo 自行發出的每一項要求，都有[清單與關閉方式](../../PRIVACY.md#requests-lilo-makes-on-its-own)。
+  預設阻擋廣告與追蹤器，防止跨網站追蹤，並啟用 Global Privacy Control。Lilo 自行發出的每一項要求，都有[清單與關閉方式](../../PRIVACY.md#requests-lilo-makes-on-its-own)。
 - **仍可使用 Chrome 延伸功能。** 離開 Chromium 通常也代表得放棄其延伸功能。在 Lilo 中，
   只需點按網址列的安裝按鈕，即可安裝 Chrome Web Store 延伸功能
   （[COMPATIBILITY.md](../../COMPATIBILITY.md)）。
@@ -71,7 +69,7 @@ Arc 將於 2026 年 12 月 22 日停止服務。Lilo 保留了側邊欄式的瀏
   在專屬空間與暫用個人檔案中工作，並在傳送、付款或刪除前先詢問你。
 - **網頁旁的終端機。** 以 Ghostty 為基礎的終端機分頁，與網站一起放在側邊欄，
   顯示其儲存庫的分支與待處理變更。
-- **由你作主。** 採用 MIT 授權。整個介面是在 WebKit 上運作的 Svelte 層，
+- **由你作主。** 採用 MIT 授權。整個介面是一個 Svelte App，
   你可以修改，並在幾秒內重新編譯。
 
 ## 功能
@@ -100,11 +98,10 @@ Arc 將於 2026 年 12 月 22 日停止服務。Lilo 保留了側邊欄式的瀏
 
 **延伸功能與網頁**
 
-- **Chrome 延伸功能**：透過 WebKit 原生延伸功能執行環境支援 Manifest V3，並以小型
-  Swift 處理程式補足 WebKit 缺少的 API（[COMPATIBILITY.md](../../COMPATIBILITY.md)）。
+- **Chrome 延伸功能**：由引擎直接執行 Manifest V3，與 Chrome 仍有的差異見（[COMPATIBILITY.md](../../COMPATIBILITY.md)）。
 - **密碼管理工具**：初始設定會提供你使用的工具（1Password、Bitwarden、Dashlane、
   KeePassXC、NordPass、Proton Pass）。
-- **串流**：透過 FairPlay 播放受保護的影片與音樂；支援 YouTube 4K HDR。
+- **串流**：透過 FairPlay 播放受保護的影片與音樂。
 - **內容阻擋**：持續更新 EasyList、EasyPrivacy 與 uBlock Origin 清單，
   支援外觀過濾與小型指令碼。
 - **截圖**：擷取後會以卡片浮在網頁上方，可立即標示編輯、儲存或關閉。
@@ -112,7 +109,7 @@ Arc 將於 2026 年 12 月 22 日停止服務。Lilo 保留了側邊欄式的瀏
 
 **為開發者打造**
 
-- **終端機分頁**：採用 libghostty-vt 與 Metal 算繪，在網頁旁開啟終端機
+- **終端機分頁**：採用 libghostty-vt，在網頁旁開啟終端機
   （`Cmd+D` 在旁邊，`Cmd+Shift+D` 在下方），側邊欄會顯示分支與待處理變更。
 - **變更檢視**：檢視儲存庫中的所有差異，包含影像。
 - **工作時保持喚醒**：長時間執行的指令會讓 Mac 保持喚醒，即使闔上上蓋也是如此，
@@ -122,7 +119,7 @@ Arc 將於 2026 年 12 月 22 日停止服務。Lilo 保留了側邊欄式的瀏
 ## 供 AI 代理程式使用
 
 Lilo 內建 MCP 伺服器。開啟後，你已在執行的代理程式（Claude Code、Claude Desktop、
-Codex、Cursor 或任何 MCP 用戶端）便能在你身旁操作真正的 WebKit 瀏覽器。
+Codex、Cursor 或任何 MCP 用戶端）便能在你身旁操作真正的瀏覽器。
 Lilo 本身不含 AI。
 
 - **專屬空間。** 代理程式會在「代理程式」空間的資料夾中開啟分頁，使用暫用個人檔案，
@@ -152,7 +149,7 @@ Lilo 本身不含 AI。
 - **網路模擬與環境模擬**：模擬、失敗或延遲的要求；使用者代理、配色、減少動態效果、
   列印媒體、額外標頭、初始化指令碼，以及檢視區大小。
 - **效能**：載入與繪製指標、記憶體及時間軸分析。
-- **網頁檢閱器**：WebKit 原生檢閱器通訊協定、指令與事件。
+- **開發者工具**：Chrome DevTools Protocol 的指令與事件。
 - **指令碼**：在網頁中執行 JavaScript、使用分頁的 Cookie 執行 `fetch`，
   並透過 `run` 或 `browser_batch` 在一次往返中串接多個呼叫。
 - **個人檔案**：列出個人檔案、經你允許後借用，或重設暫用個人檔案。
@@ -170,20 +167,21 @@ Lilo 本身不含 AI。
   brew install --cask alexays/tap/lilo
   ```
 
-Lilo 透過已簽署的 Sparkle 更新自行更新。
+Lilo 透過已簽署的更新自行更新。
 
 ### 系統需求
 
-- macOS 26 或以上版本。Global Privacy Control 需要 macOS 27。
+- macOS 26 或以上版本。
 
 ## 從原始碼編譯
 
-先安裝 Xcode 27 與 Node.js 22.23.4+（[完整先決條件](../../CONTRIBUTING.md#requirements)）：
+先安裝 Xcode 27、Rust 與 Node.js 22.23.4+（[完整先決條件](../../CONTRIBUTING.md#requirements)）。
+引擎的儲存庫目前不公開，編譯 App 需要存取權；只開發介面則不需要。
 
 ```bash
 git clone https://github.com/Alexays/Lilo.git && cd Lilo
 make bootstrap                  # 檢查先決條件，並取得或編譯 App 所需內容
-make install                    # 將 Release 版本安裝至 /Applications，取代已安裝的版本
+make install                    # 編譯 Lilo 並安裝至 /Applications，取代已安裝的版本
 open /Applications/Lilo.app
 ```
 

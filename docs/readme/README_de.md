@@ -2,7 +2,7 @@
 
 # Lilo
 
-**Der Mac-Browser im Stil von Arc, auf WebKit statt Chromium.**
+**Der Mac-Browser im Stil von Arc, mit eigener Engine statt Chromium.**
 
 Deine Chrome-Erweiterungen, Terminal-Tabs neben deinen Seiten und ein eingebauter MCP-Server für deine KI-Agenten. Kostenlos, Open Source, ohne Konto.
 
@@ -31,11 +31,11 @@ Deine Chrome-Erweiterungen, Terminal-Tabs neben deinen Seiten und ein eingebaute
 </div>
 
 Lilo ist ein Mac-Browser für Menschen, die in einer Seitenleiste zu Hause sind. Er ist kein weiterer
-Chromium-Fork. Lilo ist nativ mit Swift und AppKit gebaut und nutzt die bereits in macOS enthaltene
-WebKit-Engine. Trotzdem laufen die Chrome-Erweiterungen, auf die du dich verlässt. Terminal-Tabs
-stehen neben deinen Seiten. Die KI-Agenten, die du bereits nutzt, können Lilo über einen integrierten
-MCP-Server steuern – in einem eigenen Space. Kostenlos, MIT-lizenziert, ohne Konto. Wenn du von Arc
-wechselst, importiert Lilo deine Spaces, angehefteten Tabs und Ordner mit wenigen Klicks.
+Chromium-Fork. Lilo ist in Rust geschrieben und läuft auf Stitch, einer eigenen Engine. Trotzdem
+laufen die Chrome-Erweiterungen, auf die du dich verlässt. Terminal-Tabs stehen neben deinen Seiten.
+Die KI-Agenten, die du bereits nutzt, können Lilo über einen integrierten MCP-Server steuern – in
+einem eigenen Space. Kostenlos, MIT-lizenziert, ohne Konto. Wenn du von Arc wechselst, importiert
+Lilo deine Spaces, angehefteten Tabs und Ordner mit wenigen Klicks.
 
 > **Status: öffentliche Beta.** Lilo lässt sich im Alltag nutzen, ist aber noch eine Beta. Rechne
 > mit Ecken und Kanten und einer Oberfläche, die sich noch verändert. Bitte
@@ -53,31 +53,30 @@ Arc wird am 22. Dezember 2026 eingestellt. Lilo behält das Surfen mit der Seite
 - **Erweiterungen**: Die aus dem Chrome Web Store werden aus dem Store neu installiert. Du wählst, welche.
 - **Tastenkürzel**: Starte mit der Arc-Vorlage und belege danach beliebige neu.
 
-Was sich ändert, ist die Engine: WebKit statt Chromium. Mit denselben Tabs verbraucht Chrome etwa 3-mal so viel Energie wie Lilo ([gemessen](../ENERGY.md)), und einige APIs für Chrome-Erweiterungen unterscheiden sich noch ([COMPATIBILITY.md](../../COMPATIBILITY.md)). [Die Seite zur Arc-Alternative](https://getlilo.app/arc-alternative/) vergleicht beide Funktion für Funktion.
+Was sich ändert, ist die Engine: Stitch statt Chromium. Einige APIs für Chrome-Erweiterungen und Webfunktionen unterscheiden sich noch ([COMPATIBILITY.md](../../COMPATIBILITY.md)). [Die Seite zur Arc-Alternative](https://getlilo.app/arc-alternative/) vergleicht beide Funktion für Funktion.
 
 ## Warum Lilo
 
 Die meisten Arc-Alternativen sind Chromium mit einer neuen Seitenleiste. Lilo behält die Seitenleiste und ändert den Rest.
 
-- **Kein Chromium.** Keine mitgelieferte Browser-Engine, kein Electron: Swift, AppKit und das WebKit
-  des Systems, mit Seitenleiste und Einstellungen in Svelte. Weniger Speicherbedarf, eine Batterie,
-  die den Tag über hält, und Apples Sicherheitsupdates mit jeder macOS-Version.
+- **Kein Chromium.** Kein Chromium, kein Electron: Lilo und seine Engine sind in Rust geschrieben,
+  Seitenleiste und Einstellungen in Svelte. Seiten laufen in isolierten Prozessen, einem pro Website,
+  Hintergrund-Tabs schlafen ein, und nichts läuft, wenn du nichts tust.
 - **Von Anfang an privat.** Kein Konto, keine Telemetrie, keine Analysedaten, kein Server: Nichts von
   dem, was du tust, wird an das Projekt gesendet. Werbung und Tracker werden von Anfang an blockiert,
-  websiteübergreifendes Tracking wird wie in Safari verhindert, und Global Privacy Control ist aktiv
-  (macOS 27). Alle Anfragen, die Lilo selbstständig stellt, sind
+  websiteübergreifendes Tracking wird verhindert, und Global Privacy Control ist aktiv. Alle Anfragen, die Lilo selbstständig stellt, sind
   [aufgelistet, einschließlich einer Anleitung zum Abschalten](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Chrome-Erweiterungen bleiben.** Wer Chromium verlässt, muss meist auch auf seine Erweiterungen
   verzichten. In Lilo lassen sich Erweiterungen aus dem Chrome Web Store mit einem Klick auf die
   Installationsschaltfläche der Adressleiste installieren
-  ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  [COMPATIBILITY.md](../../COMPATIBILITY.md).
 - **Deine Agenten steuern Lilo, es hat keine eigene KI.** Kein aufgesetzter Chatbot: Die Agenten,
   die du bereits ausführst (Claude Code, Codex, Cursor oder jeder andere MCP-Client), nutzen über
   den integrierten MCP-Server einen echten Browser. Sie arbeiten in ihrem eigenen Space und einem
   temporären Profil und fragen dich, bevor sie etwas senden, bezahlen oder löschen.
 - **Ein Terminal neben deinen Seiten.** Terminal-Tabs auf Ghostty-Basis stehen mit deinen Websites
   in der Seitenleiste und zeigen den Branch und ausstehende Änderungen ihres Repositorys an.
-- **Dein Browser.** MIT-lizenziert. Die gesamte Oberfläche ist eine Svelte-Schicht über WebKit, die
+- **Dein Browser.** MIT-lizenziert. Die gesamte Oberfläche ist eine Svelte-App, die
   du ändern und in Sekunden neu bauen kannst.
 
 ## Funktionen
@@ -109,11 +108,11 @@ Die meisten Arc-Alternativen sind Chromium mit einer neuen Seitenleiste. Lilo be
 
 **Erweiterungen und das Web**
 
-- **Chrome-Erweiterungen**: Manifest V3 über WebKits native Erweiterungslaufzeitumgebung sowie kleine
-  Swift-Handler für APIs, die WebKit fehlen ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+- **Chrome-Erweiterungen**: Manifest V3 von der Engine selbst ausgeführt; was noch von Chrome abweicht, steht in
+  [COMPATIBILITY.md](../../COMPATIBILITY.md).
 - **Passwortmanager**: Die Einrichtung bietet den Manager an, den du bereits nutzt (1Password,
   Bitwarden, Dashlane, KeePassXC, NordPass, Proton Pass).
-- **Streaming**: geschützte Videos und Musik über FairPlay; YouTube in 4K HDR.
+- **Streaming**: geschützte Videos und Musik über FairPlay.
 - **Inhaltsblocker**: stets aktuelle Listen von EasyList, EasyPrivacy und uBlock Origin, mit
   kosmetischen Filtern und Scriptlets.
 - **Bildschirmfotos**: Eine Aufnahme schwebt als Karte über der Seite und lässt sich mit Markierungen
@@ -123,7 +122,7 @@ Die meisten Arc-Alternativen sind Chromium mit einer neuen Seitenleiste. Lilo be
 
 **Für alle, die entwickeln**
 
-- **Terminal-Tabs**: libghostty-vt-Terminals mit Metal-Renderer neben deinen Seiten
+- **Terminal-Tabs**: libghostty-vt-Terminals neben deinen Seiten
   (`Cmd+D` daneben, `Cmd+Shift+D` darunter), mit Branch und ausstehenden Änderungen in der Seitenleiste.
 - **Änderungsansicht**: alle Unterschiede im Repository, einschließlich Bildern.
 - **Bleibt beim Arbeiten wach**: Ein langer Befehl hält den Mac wach, auch bei geschlossenem Deckel,
@@ -134,7 +133,7 @@ Die meisten Arc-Alternativen sind Chromium mit einer neuen Seitenleiste. Lilo be
 
 Lilo hat einen integrierten MCP-Server. Aktiviere ihn, und die Agenten, die du bereits ausführst
 (Claude Code, Claude Desktop, Codex, Cursor oder jeder andere MCP-Client), steuern neben dir einen
-echten WebKit-Browser. Lilo bringt keine eigene KI mit.
+echten Browser. Lilo bringt keine eigene KI mit.
 
 - **Ihr eigener Space.** Agenten öffnen ihre Tabs in einem Ordner des Spaces „Agenten“, in einem
   temporären Profil, das nach jeder Sitzung gelöscht wird. Sie übernehmen weder deine Tastatur noch
@@ -166,7 +165,7 @@ Die Werkzeuge decken Folgendes ab:
 - **Netzwerksimulation und Emulation**: simulierte, fehlgeschlagene oder verzögerte Anfragen; User-Agent,
   Farbschema, reduzierte Bewegung, Druckmedien, zusätzliche Header, Initialisierungsskripte; Viewport-Größe.
 - **Leistung**: Lade- und Darstellungsmetriken, Speicher und Zeitleistenprofile.
-- **Webinformationen**: WebKits eigenes Inspector-Protokoll, Befehle und Ereignisse.
+- **Entwicklertools**: das Chrome DevTools Protocol, Befehle und Ereignisse.
 - **Skripte**: JavaScript in der Seite, `fetch` aus einem Tab mit dessen Cookies sowie `run` oder
   `browser_batch`, um viele Aufrufe in einem einzigen Austausch zu verketten.
 - **Profile**: auflisten, mit deiner Erlaubnis eines verwenden oder das temporäre Profil zurücksetzen.
@@ -185,20 +184,21 @@ Du kannst entweder:
   brew install --cask alexays/tap/lilo
   ```
 
-Lilo aktualisiert sich selbst über signierte Sparkle-Updates.
+Lilo aktualisiert sich selbst über signierte Updates.
 
 ### Voraussetzungen
 
-- macOS 26 oder neuer. Global Privacy Control benötigt macOS 27.
+- macOS 26 oder neuer.
 
 ## Aus dem Quellcode bauen
 
-Mit installiertem Xcode 27 und Node.js 22.23.4+ ([alle Voraussetzungen](../../CONTRIBUTING.md#requirements)):
+Mit installiertem Xcode 27, Rust und Node.js 22.23.4+ ([alle Voraussetzungen](../../CONTRIBUTING.md#requirements)). Das
+Repository der Engine ist vorerst privat: Zum Bauen der App brauchst du Zugriff darauf, für die Oberfläche allein nicht.
 
 ```bash
 git clone https://github.com/Alexays/Lilo.git && cd Lilo
 make bootstrap                  # prüft Voraussetzungen und lädt oder baut, was die App benötigt
-make install                    # Release-Build nach /Applications, ersetzt eine installierte Kopie
+make install                    # baut Lilo nach /Applications, ersetzt eine installierte Kopie
 open /Applications/Lilo.app
 ```
 

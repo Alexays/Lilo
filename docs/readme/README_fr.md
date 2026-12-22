@@ -2,7 +2,7 @@
 
 # Lilo
 
-**Le navigateur Mac à la Arc, sur WebKit et pas Chromium.**
+**Le navigateur Mac à la Arc, avec son propre moteur et pas Chromium.**
 
 Vos extensions Chrome, des onglets de terminal à côté de vos pages et un serveur MCP intégré pour vos agents IA. Gratuit, open source, sans compte.
 
@@ -30,12 +30,12 @@ Vos extensions Chrome, des onglets de terminal à côté de vos pages et un serv
 
 </div>
 
-Lilo est un navigateur Mac pour celles et ceux qui vivent dans une barre latérale. Ce n’est pas
-un énième dérivé de Chromium : il est écrit en Swift et AppKit natifs, utilise le moteur WebKit
-déjà présent dans macOS et fait tourner les extensions Chrome dont vous dépendez. Il place des
-onglets de terminal à côté de vos pages et permet aux agents IA que vous utilisez déjà de le
-piloter via un serveur MCP intégré, dans leur propre espace. Gratuit, sous licence MIT, sans
-compte. Si vous quittez Arc, il importe vos espaces, onglets épinglés et dossiers en quelques clics.
+Lilo est un navigateur Mac pour celles et ceux qui vivent dans une barre latérale. Ce n’est pas un
+énième dérivé de Chromium : il est écrit en Rust sur Stitch, son propre moteur, et fait tourner les
+extensions Chrome dont vous dépendez. Il place des onglets de terminal à côté de vos pages et permet
+aux agents IA que vous utilisez déjà de le piloter via un serveur MCP intégré, dans leur propre
+espace. Gratuit, sous licence MIT, sans compte. Si vous quittez Arc, il importe vos espaces, onglets
+épinglés et dossiers en quelques clics.
 
 > **Statut : bêta publique.** Lilo est utilisable au quotidien, mais reste en bêta : attendez-vous
 > à quelques imperfections et à une interface qui évolue encore. Merci de
@@ -53,20 +53,20 @@ Arc s'arrête le 22 décembre 2026. Lilo garde sa façon de naviguer dans une ba
 - **Extensions** : celles du Chrome Web Store se réinstallent depuis le store. Vous choisissez lesquelles.
 - **Raccourcis** : partez du préréglage Arc, puis modifiez ceux que vous voulez.
 
-Ce qui change, c'est le moteur : WebKit au lieu de Chromium. Avec les mêmes onglets, Chrome consomme environ 3 fois l'énergie de Lilo ([mesuré](../ENERGY.md)), et quelques API d'extensions Chrome diffèrent encore ([COMPATIBILITY.md](../../COMPATIBILITY.md)). [La page alternative à Arc](https://getlilo.app/fr/arc-alternative/) compare les deux, fonction par fonction.
+Ce qui change, c'est le moteur : Stitch au lieu de Chromium. Quelques API d'extensions Chrome et fonctions du web diffèrent encore ([COMPATIBILITY.md](../../COMPATIBILITY.md)). [La page alternative à Arc](https://getlilo.app/fr/arc-alternative/) compare les deux, fonction par fonction.
 
 ## Pourquoi Lilo
 
 La plupart des alternatives à Arc sont Chromium avec une nouvelle barre latérale. Lilo garde la
 barre latérale et change le reste.
 
-- **Sans Chromium.** Aucun moteur de navigateur embarqué, aucun Electron : Swift, AppKit et le
-  WebKit du système, avec la barre latérale et les réglages en Svelte. Moins de mémoire utilisée,
-  une batterie qui tient la journée et les mises à jour de sécurité d’Apple à chaque version de macOS.
+- **Sans Chromium.** Ni Chromium ni Electron : Lilo et son moteur sont écrits en Rust, avec la barre
+  latérale et les réglages en Svelte. Les pages tournent dans des processus isolés, un par site, les
+  onglets en arrière-plan s’endorment, et rien ne tourne quand vous ne faites rien.
 - **Privé par défaut.** Aucun compte, aucune télémétrie, aucune analyse d’usage, aucun serveur :
   rien de ce que vous faites n’est envoyé au projet. Les publicités et les traqueurs sont bloqués
-  dès l’installation, le suivi entre sites est bloqué comme dans Safari, et Global Privacy Control
-  est activé (macOS 27). Chaque requête que Lilo effectue de lui-même est
+  dès l’installation, le suivi entre sites est bloqué, et Global Privacy Control
+  est activé. Chaque requête que Lilo effectue de lui-même est
   [répertoriée, avec la façon de la désactiver](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Les extensions Chrome, quand même.** Quitter Chromium signifie souvent abandonner ses
   extensions. Dans Lilo, les extensions du Chrome Web Store s’installent d’un clic sur le bouton
@@ -77,7 +77,7 @@ barre latérale et change le reste.
   votre accord avant d’envoyer, de payer ou de supprimer.
 - **Un terminal à côté de vos pages.** Les onglets de terminal basés sur Ghostty vivent dans la
   barre latérale avec vos sites et affichent la branche et les modifications en attente de leur dépôt.
-- **À vous.** Sous licence MIT. Toute l’interface est une couche Svelte sur WebKit que vous pouvez
+- **À vous.** Sous licence MIT. Toute l’interface est une app Svelte que vous pouvez
   modifier et recompiler en quelques secondes.
 
 ## Fonctionnalités
@@ -109,11 +109,11 @@ barre latérale et change le reste.
 
 **Extensions et web**
 
-- **Extensions Chrome** : Manifest V3 via le moteur d’extensions natif de WebKit, complété par de
-  petits gestionnaires Swift pour les API manquantes ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+- **Extensions Chrome** : Manifest V3 exécuté par le moteur lui-même ; ce qui diffère encore de Chrome est
+  listé dans [COMPATIBILITY.md](../../COMPATIBILITY.md).
 - **Gestionnaires de mots de passe** : la configuration propose celui que vous utilisez
   (1Password, Bitwarden, Dashlane, KeePassXC, NordPass, Proton Pass).
-- **Streaming** : vidéo et musique protégées via FairPlay ; YouTube en 4K HDR.
+- **Streaming** : vidéo et musique protégées via FairPlay.
 - **Blocage de contenu** : listes EasyList, EasyPrivacy et uBlock Origin mises à jour, avec
   filtrage cosmétique et scriptlets.
 - **Captures d’écran** : la capture flotte dans une carte au-dessus de la page, prête à être
@@ -123,7 +123,7 @@ barre latérale et change le reste.
 
 **Pour les personnes qui développent**
 
-- **Onglets de terminal** : terminaux libghostty-vt avec un rendu Metal, à côté de vos pages
+- **Onglets de terminal** : terminaux libghostty-vt à côté de vos pages
   (`Cmd+D` à côté, `Cmd+Shift+D` en dessous), avec la branche et les modifications en attente
   dans la barre latérale.
 - **Vue des modifications** : tous les écarts du dépôt, images comprises.
@@ -134,7 +134,7 @@ barre latérale et change le reste.
 ## Pour les agents IA
 
 Lilo intègre un serveur MCP. Activez-le : les agents que vous utilisez déjà (Claude Code, Claude
-Desktop, Codex, Cursor ou tout client MCP) pilotent un vrai navigateur WebKit à vos côtés. Lilo
+Desktop, Codex, Cursor ou tout client MCP) pilotent un vrai navigateur à vos côtés. Lilo
 n’embarque pas sa propre IA.
 
 - **Leur propre espace.** Les agents ouvrent leurs onglets dans un dossier de l’espace Agents,
@@ -171,7 +171,7 @@ Les outils couvrent :
   utilisateur, thème de couleurs, réduction des animations, média d’impression, en-têtes
   supplémentaires, scripts d’initialisation ; taille de la zone d’affichage.
 - **Performances** : mesures de chargement et d’affichage, mémoire et profils chronologiques.
-- **Inspecteur web** : le protocole d’inspection de WebKit, ses commandes et ses événements.
+- **Outils de développement** : le Chrome DevTools Protocol, ses commandes et ses événements.
 - **Scripts** : JavaScript dans la page, `fetch` depuis un onglet avec ses cookies, et `run` ou
   `browser_batch` pour enchaîner plusieurs appels en un seul aller-retour.
 - **Profils** : les lister, en emprunter un avec votre autorisation ou réinitialiser le profil
@@ -191,20 +191,21 @@ Au choix :
   brew install --cask alexays/tap/lilo
   ```
 
-Lilo se met à jour automatiquement grâce aux mises à jour signées de Sparkle.
+Lilo se met à jour automatiquement grâce aux mises à jour signées.
 
 ### Prérequis
 
-- macOS 26 ou version ultérieure. Global Privacy Control nécessite macOS 27.
+- macOS 26 ou version ultérieure.
 
 ## Compiler depuis les sources
 
-Avec Xcode 27 et Node.js 22.23.4+ installés ([prérequis complets](../../CONTRIBUTING.md#requirements)) :
+Avec Xcode 27, Rust et Node.js 22.23.4+ installés ([prérequis complets](../../CONTRIBUTING.md#requirements)). Le
+dépôt du moteur est privé pour l’instant : compiler l’app demande d’y avoir accès, pas l’interface seule.
 
 ```bash
 git clone https://github.com/Alexays/Lilo.git && cd Lilo
 make bootstrap                  # checks the prerequisites and fetches or builds what the app needs
-make install                    # Release build into /Applications, replacing an installed copy
+make install                    # builds Lilo into /Applications, replacing an installed copy
 open /Applications/Lilo.app
 ```
 

@@ -2,7 +2,7 @@
 
 # Lilo
 
-**Arc tarzı Mac tarayıcısı; Chromium değil, WebKit üzerinde.**
+**Arc tarzı Mac tarayıcısı; Chromium değil, kendi motoru üzerinde.**
 
 Chrome uzantılarınız, sayfalarınızın yanında terminal sekmeleri ve yapay zekâ ajanlarınız için yerleşik bir MCP sunucusu. Ücretsiz, açık kaynak, hesap gerektirmez.
 
@@ -31,7 +31,7 @@ Chrome uzantılarınız, sayfalarınızın yanında terminal sekmeleri ve yapay 
 </div>
 
 Lilo, kenar çubuğundan vazgeçemeyenler için bir Mac tarayıcısıdır; bir başka Chromium çatallaması değildir.
-Swift ve AppKit ile geliştirilmiş yerel bir uygulamadır ve macOS'te zaten bulunan WebKit motorunu kullanır.
+Rust ile yazılmıştır ve kendi motoru Stitch üzerinde çalışır.
 Buna rağmen güvendiğiniz Chrome genişletmelerini çalıştırır. Terminal sekmelerini sayfalarınızın yanına
 getirir ve zaten kullandığınız yapay zekâ ajanlarının yerleşik MCP sunucusu üzerinden kendi Alanlarında
 Lilo'yu yönetmesini sağlar. Ücretsizdir, MIT lisanslıdır ve hesap gerektirmez. Arc'tan geçiyorsanız
@@ -53,18 +53,18 @@ Arc, 22 Aralık 2026'da kapanıyor. Lilo, kenar çubuğuyla gezinme alışkanlı
 - **Uzantılar**: Chrome Web Mağazası'ndan gelenler mağazadan yeniden yüklenir. Hangilerini seçeceğinize siz karar verirsiniz.
 - **Kısayollar**: Arc hazır ayarıyla başlayın, sonra istediğinizi değiştirin.
 
-Değişen şey motor: Chromium yerine WebKit. Aynı sekmelerle Chrome, Lilo'nun yaklaşık 3 katı enerji harcar ([ölçüm](../ENERGY.md)) ve bazı Chrome uzantı API'leri hâlâ farklıdır ([COMPATIBILITY.md](../../COMPATIBILITY.md)). [Arc alternatifi sayfası](https://getlilo.app/arc-alternative/) ikisini özellik özellik karşılaştırır.
+Değişen şey motor: Chromium yerine Stitch. Bazı Chrome uzantı API'leri ve web özellikleri hâlâ farklıdır ([COMPATIBILITY.md](../../COMPATIBILITY.md)). [Arc alternatifi sayfası](https://getlilo.app/arc-alternative/) ikisini özellik özellik karşılaştırır.
 
 ## Neden Lilo
 
 Çoğu Arc alternatifi, yeni bir kenar çubuğu eklenmiş Chromium'dur. Lilo kenar çubuğunu korur, geri kalanını değiştirir.
 
-- **Chromium değil.** Paketlenmiş tarayıcı motoru yok, Electron yok: Swift, AppKit ve sistemin WebKit'i;
-  kenar çubuğu ve ayarlar ise Svelte ile geliştirilir. Daha düşük bellek kullanımı, günü çıkaran pil
-  ve her macOS sürümüyle gelen Apple güvenlik güncellemeleri.
+- **Chromium değil.** Chromium yok, Electron yok: Lilo ve motoru Rust ile, kenar çubuğu ve ayarlar Svelte
+  ile yazılır. Sayfalar her site için ayrı, yalıtılmış süreçlerde çalışır, arka plandaki sekmeler uyur
+  ve siz bir şey yapmadığınızda hiçbir şey çalışmaz.
 - **İlk andan itibaren gizlilik.** Hesap, telemetri, analiz, sunucu yok: Yaptığınız hiçbir şey projeye
-  gönderilmez. Reklamlar ve izleyiciler baştan engellenir, Safari'deki gibi siteler arası takip önlenir
-  ve Global Privacy Control açıktır (macOS 27). Lilo'nun kendiliğinden yaptığı her istek,
+  gönderilmez. Reklamlar ve izleyiciler baştan engellenir, siteler arası takip önlenir
+  ve Global Privacy Control açıktır. Lilo'nun kendiliğinden yaptığı her istek,
   [kapatma yöntemiyle birlikte listelenir](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Chrome genişletmeleriniz yine sizinle.** Chromium'dan ayrılmak genellikle genişletmelerden de ayrılmak
   demektir. Lilo'da Chrome Web Mağazası genişletmeleri adres çubuğundaki yükleme düğmesine tek
@@ -75,7 +75,7 @@ Değişen şey motor: Chromium yerine WebKit. Aynı sekmelerle Chrome, Lilo'nun 
   çalışır, göndermeden, ödemeden veya silmeden önce size sorarlar.
 - **Sayfalarınızın yanında terminal.** Ghostty tabanlı terminal sekmeleri sitelerinizle birlikte kenar
   çubuğunda yer alır; depolarının dalını ve bekleyen değişikliklerini gösterir.
-- **Sizin tarayıcınız.** MIT lisanslıdır. Tüm arayüz, WebKit üzerinde çalışan bir Svelte katmanıdır;
+- **Sizin tarayıcınız.** MIT lisanslıdır. Tüm arayüz, bir Svelte uygulamasıdır;
   istediğiniz gibi değiştirip saniyeler içinde yeniden derleyebilirsiniz.
 
 ## Özellikler
@@ -105,11 +105,11 @@ Değişen şey motor: Chromium yerine WebKit. Aynı sekmelerle Chrome, Lilo'nun 
 
 **Genişletmeler ve web**
 
-- **Chrome genişletmeleri**: WebKit'in yerel genişletme çalışma ortamıyla Manifest V3 desteği ve
-  WebKit'te bulunmayan API'ler için küçük Swift işleyicileri ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+- **Chrome genişletmeleri**: motorun kendisinin çalıştırdığı Manifest V3; Chrome'dan hâlâ farklı olanlar
+  listelenir ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **Parola yöneticileri**: Kurulum, kullandığınız yöneticiyi sunar (1Password, Bitwarden, Dashlane,
   KeePassXC, NordPass, Proton Pass).
-- **Akış**: FairPlay ile korumalı video ve müzik; 4K HDR YouTube.
+- **Akış**: FairPlay ile korumalı video ve müzik.
 - **İçerik engelleme**: Güncel tutulan EasyList, EasyPrivacy ve uBlock Origin listeleri; kozmetik
   filtreleme ve küçük betiklerle birlikte.
 - **Ekran resimleri**: Çekilen görüntü sayfanın üzerinde bir kart olarak durur. İşaretleyerek
@@ -119,7 +119,7 @@ Değişen şey motor: Chromium yerine WebKit. Aynı sekmelerle Chrome, Lilo'nun 
 
 **Geliştirenler için**
 
-- **Terminal sekmeleri**: Metal oluşturucusu üzerinde libghostty-vt terminalleri sayfalarınızın
+- **Terminal sekmeleri**: libghostty-vt terminalleri sayfalarınızın
   yanında (`Cmd+D` yana, `Cmd+Shift+D` alta), dal ve bekleyen değişiklikler kenar çubuğunda.
 - **Değişiklik görünümü**: Görüntüler dahil deponun tüm farkları.
 - **Çalışırken uyanık kalır**: Uzun süren komut Mac'i kapak kapalıyken bile uyanık tutar,
@@ -129,7 +129,7 @@ Değişen şey motor: Chromium yerine WebKit. Aynı sekmelerle Chrome, Lilo'nun 
 ## Yapay zekâ ajanları için
 
 Lilo'nun yerleşik bir MCP sunucusu vardır. Açtığınızda zaten çalıştırdığınız ajanlar (Claude Code,
-Claude Desktop, Codex, Cursor veya herhangi bir MCP istemcisi) yanınızda gerçek bir WebKit tarayıcısını
+Claude Desktop, Codex, Cursor veya herhangi bir MCP istemcisi) yanınızda gerçek bir tarayıcıyı
 yönetir. Lilo kendi yapay zekâsını içermez.
 
 - **Kendi Alanları.** Ajanlar sekmelerini Ajanlar Alanındaki bir klasörde, her oturumdan sonra
@@ -161,7 +161,7 @@ Araçlar şunları kapsar:
 - **Sahte ağ yanıtları ve benzetim**: Sahte, başarısız veya gecikmiş istekler; kullanıcı aracısı,
   renk düzeni, azaltılmış hareket, yazdırma ortamı, ek başlıklar, başlangıç betikleri; görüntü alanı boyutu.
 - **Performans**: Yükleme ve çizim ölçümleri, bellek ve zaman çizelgesi profilleri.
-- **Web Denetçisi**: WebKit'in kendi denetçi protokolü, komutları ve olayları.
+- **Geliştirici araçları**: Chrome DevTools Protocol, komutları ve olayları.
 - **Betikler**: Sayfada JavaScript, sekmenin çerezleriyle `fetch` ve birçok çağrıyı tek bir gidiş
   dönüşte birleştirmek için `run` veya `browser_batch`.
 - **Profiller**: Listeleme, izninizden sonra birini ödünç alma veya geçici profili sıfırlama.
@@ -180,20 +180,21 @@ gerektirmediğini ve müdahalenize ihtiyaç duyan hataları açıklar.
   brew install --cask alexays/tap/lilo
   ```
 
-Lilo, imzalı Sparkle güncellemeleriyle kendini günceller.
+Lilo, imzalı güncellemelerle kendini günceller.
 
 ### Gereksinimler
 
-- macOS 26 veya daha yenisi. Global Privacy Control için macOS 27 gerekir.
+- macOS 26 veya daha yenisi.
 
 ## Kaynaktan derleme
 
-Xcode 27 ve Node.js 22.23.4+ yüklüyken ([tüm ön koşullar](../../CONTRIBUTING.md#requirements)):
+Xcode 27, Rust ve Node.js 22.23.4+ yüklü olmalıdır ([tüm ön koşullar](../../CONTRIBUTING.md#requirements)). Motorun
+deposu şimdilik özeldir: uygulamayı derlemek için erişim gerekir, yalnızca arayüz için gerekmez.
 
 ```bash
 git clone https://github.com/Alexays/Lilo.git && cd Lilo
 make bootstrap                  # ön koşulları denetler, uygulamanın gereksinimlerini indirir veya derler
-make install                    # Release derlemesini /Applications içine kurar, yüklü kopyayı değiştirir
+make install                    # Lilo'yu /Applications içine derler, yüklü kopyayı değiştirir
 open /Applications/Lilo.app
 ```
 

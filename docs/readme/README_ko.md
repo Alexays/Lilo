@@ -2,7 +2,7 @@
 
 # Lilo
 
-**Arc 스타일의 Mac 브라우저. Chromium이 아닌 WebKit 기반입니다.**
+**Arc 스타일의 Mac 브라우저. Chromium이 아닌 자체 엔진 기반입니다.**
 
 쓰던 Chrome 확장 프로그램, 페이지 옆의 터미널 탭, AI 에이전트를 위한 내장 MCP 서버까지. 무료, 오픈 소스, 계정 불필요.
 
@@ -31,7 +31,7 @@
 </div>
 
 Lilo는 사이드바가 익숙한 사람들을 위한 Mac 브라우저입니다. 또 하나의 Chromium 포크가 아닙니다.
-Swift와 AppKit으로 만든 네이티브 앱으로, macOS에 이미 내장된 WebKit 엔진을 사용하면서도
+Rust로 작성했고 자체 엔진 Stitch에서 동작하면서도
 자주 쓰는 Chrome 확장 프로그램을 실행할 수 있습니다. 페이지 옆에 터미널 탭을 열고, 이미 사용 중인
 AI 에이전트가 내장 MCP 서버를 통해 전용 스페이스에서 브라우저를 제어하도록 할 수 있습니다.
 무료이며 MIT 라이선스로 제공되고 계정이 필요하지 않습니다. Arc에서 옮겨온다면 몇 번의 클릭으로
@@ -53,29 +53,28 @@ Arc는 2026년 12월 22일에 서비스를 종료합니다. Lilo는 사이드바
 - **확장 프로그램**: Chrome 웹 스토어의 확장 프로그램은 스토어에서 다시 설치됩니다. 무엇을 설치할지는 직접 고릅니다.
 - **단축키**: Arc 프리셋에서 시작한 뒤 원하는 단축키를 바꿀 수 있습니다.
 
-달라지는 것은 엔진입니다. Chromium 대신 WebKit을 씁니다. 같은 탭을 열었을 때 Chrome은 Lilo보다 약 3배 많은 전력을 쓰며([측정 결과](../ENERGY.md)), 일부 Chrome 확장 프로그램 API는 아직 다릅니다([COMPATIBILITY.md](../../COMPATIBILITY.md)). [Arc 대안 페이지](https://getlilo.app/arc-alternative/)에서 기능별로 비교해 두었습니다.
+달라지는 것은 엔진입니다. Chromium 대신 Stitch를 씁니다. 일부 Chrome 확장 프로그램 API와 웹 기능은 아직 다릅니다([COMPATIBILITY.md](../../COMPATIBILITY.md)). [Arc 대안 페이지](https://getlilo.app/arc-alternative/)에서 기능별로 비교해 두었습니다.
 
 ## Lilo를 선택하는 이유
 
 대부분의 Arc 대안은 Chromium에 새 사이드바를 더한 브라우저입니다. Lilo는 사이드바를 유지하고 나머지를 바꿉니다.
 
-- **Chromium을 사용하지 않습니다.** 브라우저 엔진을 별도로 포함하지 않으며 Electron도 사용하지 않습니다.
-  Swift, AppKit, 시스템 WebKit을 바탕으로 사이드바와 설정은 Svelte로 만듭니다. 메모리 사용량을 줄이고
-  배터리를 하루 종일 사용할 수 있도록 하며 macOS가 출시될 때마다 Apple의 보안 업데이트를 받습니다.
+- **Chromium을 사용하지 않습니다.** Chromium도 Electron도 없습니다. Lilo와 엔진은 Rust로, 사이드바와 설정은
+  Svelte로 만듭니다. 페이지는 사이트마다 격리된 프로세스에서 실행되고, 백그라운드 탭은 잠들며,
+  아무것도 하지 않을 때는 아무것도 실행되지 않습니다.
 - **개인정보 보호가 기본입니다.** 계정, 원격 측정, 분석, 서버가 없습니다. 사용자의 활동을 프로젝트로
-  전송하지 않습니다. 광고와 추적기는 기본으로 차단하고 Safari처럼 크로스 사이트 추적을 방지하며
-  Global Privacy Control도 켜져 있습니다(macOS 27). Lilo가 자체적으로 보내는 모든 요청과 끄는 방법을
+  전송하지 않습니다. 광고와 추적기는 기본으로 차단하고 크로스 사이트 추적을 방지하며
+  Global Privacy Control도 켜져 있습니다. Lilo가 자체적으로 보내는 모든 요청과 끄는 방법을
   [목록으로 확인할 수 있습니다](../../PRIVACY.md#requests-lilo-makes-on-its-own).
 - **Chrome 확장 프로그램은 그대로.** 보통 Chromium을 떠나면 확장 프로그램도 포기해야 합니다.
   Lilo에서는 주소 막대의 설치 버튼을 한 번 클릭하면 Chrome 웹 스토어의 확장 프로그램이 설치됩니다
-  ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+  [COMPATIBILITY.md](../../COMPATIBILITY.md).
 - **사용자의 에이전트가 제어하며 자체 AI는 없습니다.** 챗봇을 덧붙이지 않습니다. 이미 실행 중인
   에이전트(Claude Code, Codex, Cursor 또는 모든 MCP 클라이언트)가 내장 MCP 서버를 통해 실제
   브라우저를 사용합니다. 전용 스페이스와 임시 프로필에서 작업하며 전송, 결제, 삭제 전에 허락을 구합니다.
 - **페이지 옆의 터미널.** Ghostty 기반 터미널 탭이 웹사이트와 함께 사이드바에 표시되며 저장소의
   브랜치와 아직 반영하지 않은 변경사항을 보여줍니다.
-- **직접 바꿀 수 있는 브라우저.** MIT 라이선스로 제공됩니다. 전체 인터페이스는 WebKit 위의 Svelte
-  계층으로, 직접 수정하고 몇 초 만에 다시 빌드할 수 있습니다.
+- **직접 바꿀 수 있는 브라우저.** MIT 라이선스로 제공됩니다. 전체 인터페이스는 Svelte 앱으로, 직접 수정하고 몇 초 만에 다시 빌드할 수 있습니다.
 
 ## 기능
 
@@ -103,11 +102,10 @@ Arc는 2026년 12월 22일에 서비스를 종료합니다. Lilo는 사이드바
 
 **확장 프로그램과 웹**
 
-- **Chrome 확장 프로그램**: WebKit의 네이티브 확장 프로그램 런타임으로 Manifest V3를 실행하고
-  WebKit에 없는 API는 작은 Swift 핸들러로 보완합니다([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+- **Chrome 확장 프로그램**: Manifest V3를 엔진이 직접 실행합니다. Chrome과 아직 다른 점은 문서에 있습니다([COMPATIBILITY.md](../../COMPATIBILITY.md)).
 - **암호 관리자**: 설정 과정에서 사용 중인 관리자를 선택할 수 있습니다(1Password, Bitwarden,
   Dashlane, KeePassXC, NordPass, Proton Pass).
-- **스트리밍**: FairPlay로 보호된 비디오와 음악을 재생하며 YouTube를 4K HDR로 시청할 수 있습니다.
+- **스트리밍**: FairPlay로 보호된 비디오와 음악을 재생합니다.
 - **콘텐츠 차단**: EasyList, EasyPrivacy, uBlock Origin 목록을 최신으로 유지하며 화면 요소 필터링과
   스크립틀릿을 지원합니다.
 - **스크린샷**: 캡처한 화면이 페이지 위에 카드로 표시됩니다. 마크업으로 편집하거나 저장하거나
@@ -116,7 +114,7 @@ Arc는 2026년 12월 22일에 서비스를 종료합니다. Lilo는 사이드바
 
 **개발자를 위한 기능**
 
-- **터미널 탭**: Metal 렌더러를 사용하는 libghostty-vt 터미널을 페이지 옆에 엽니다
+- **터미널 탭**: libghostty-vt 터미널을 페이지 옆에 엽니다
   (`Cmd+D`는 옆에, `Cmd+Shift+D`는 아래에). 사이드바에 브랜치와 아직 반영하지 않은 변경사항이 표시됩니다.
 - **변경사항 보기**: 이미지를 포함한 저장소의 모든 변경 내역을 확인합니다.
 - **작업 중 잠자기 방지**: 오래 걸리는 명령이 실행되는 동안 덮개를 닫아도 Mac이 잠들지 않게
@@ -126,7 +124,7 @@ Arc는 2026년 12월 22일에 서비스를 종료합니다. Lilo는 사이드바
 ## AI 에이전트
 
 Lilo에는 MCP 서버가 내장되어 있습니다. 켜기만 하면 이미 사용 중인 에이전트(Claude Code,
-Claude Desktop, Codex, Cursor 또는 모든 MCP 클라이언트)가 곁에서 실제 WebKit 브라우저를
+Claude Desktop, Codex, Cursor 또는 모든 MCP 클라이언트)가 곁에서 실제 브라우저를
 제어할 수 있습니다. Lilo에는 자체 AI가 없습니다.
 
 - **전용 스페이스.** 에이전트는 에이전트 스페이스의 폴더에서 탭을 엽니다. 매 세션 후 지워지는
@@ -156,7 +154,7 @@ Lilo에서 localhost:3000/checkout을 열고 테스트 카드로 결제한 뒤 �
 - **네트워크 모의 동작과 에뮬레이션**: 모의 응답, 실패하거나 지연된 요청, 사용자 에이전트,
   색 구성표, 동작 줄이기, 인쇄 미디어, 추가 헤더, 초기화 스크립트, 뷰포트 크기.
 - **성능**: 로드 및 그리기 지표, 메모리, 타임라인 프로파일.
-- **웹 속성**: WebKit 자체 검사 프로토콜, 명령, 이벤트.
+- **개발자 도구**: Chrome DevTools Protocol의 명령과 이벤트.
 - **스크립트**: 페이지의 JavaScript, 탭의 쿠키를 사용하는 `fetch`, 한 번의 왕복으로 여러 호출을
   연결하는 `run` 또는 `browser_batch`.
 - **프로필**: 목록 확인, 허용 후 기존 프로필 사용, 임시 프로필 재설정.
@@ -175,20 +173,21 @@ Lilo에서 localhost:3000/checkout을 열고 테스트 카드로 결제한 뒤 �
   brew install --cask alexays/tap/lilo
   ```
 
-Lilo는 서명된 Sparkle 업데이트를 통해 자동으로 업데이트됩니다.
+Lilo는 서명된 업데이트를 통해 자동으로 업데이트됩니다.
 
 ### 요구 사항
 
-- macOS 26 이상. Global Privacy Control은 macOS 27이 필요합니다.
+- macOS 26 이상.
 
 ## 소스에서 빌드
 
-Xcode 27과 Node.js 22.23.4+를 설치한 상태에서 시작합니다([전체 요구 사항](../../CONTRIBUTING.md#requirements)).
+Xcode 27, Rust, Node.js 22.23.4+를 설치한 상태에서 시작합니다([전체 요구 사항](../../CONTRIBUTING.md#requirements)).
+엔진 저장소는 현재 비공개라서 앱을 빌드하려면 접근 권한이 필요하지만, 인터페이스만이라면 필요 없습니다.
 
 ```bash
 git clone https://github.com/Alexays/Lilo.git && cd Lilo
 make bootstrap                  # 요구 사항을 확인하고 앱에 필요한 항목을 가져오거나 빌드
-make install                    # /Applications에 Release 빌드 설치, 기존 사본 대체
+make install                    # Lilo를 빌드해 /Applications에 설치, 기존 사본 대체
 open /Applications/Lilo.app
 ```
 
