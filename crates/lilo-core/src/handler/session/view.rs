@@ -8,7 +8,7 @@ impl Core {
         id: Id,
         context: impl FnOnce(Option<Id>) -> stitch_sdk::Result<(ProfileHandle, ViewState)>,
     ) -> stitch_sdk::Result<Option<ViewHandle>> {
-        if let Some(view) = page::view(id) {
+        if let Some(view) = page::any(id) {
             return Ok(Some(view));
         }
         let Some((space, private, url)) = self.with_tabs(|tabs| {

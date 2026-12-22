@@ -134,7 +134,7 @@ impl Host {
             .find_map(|profile| profile.core.with_tabs(|tabs| tabs.active(self.id, space)));
         // Another window showing the tab keeps its page.
         let active = active.filter(|&id| chrome::displaying(id).is_none());
-        if let Some(view) = active.and_then(page::view) {
+        if let Some(view) = active.and_then(page::any) {
             self.set_visibility(view, ViewVisibility::Visible)?;
             self.early.awake.set(Some(view));
         }

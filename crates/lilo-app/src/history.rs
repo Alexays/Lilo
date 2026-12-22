@@ -29,7 +29,8 @@ fn menu(entries: &[(String, String)], current: u32, forward: bool) -> Vec<MenuIt
 
 impl Host {
     pub(super) fn navigation_target(&self) -> Option<ViewHandle> {
-        self.peek.view().or_else(|| self.page().view())
+        let page = || self.page().view().and(self.active().and_then(page::view));
+        self.peek.view().or_else(page)
     }
 
     pub(super) fn history(&self, action: &str, payload: &Value<'_>) -> Result<()> {

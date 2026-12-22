@@ -6,7 +6,7 @@ pub use hosted::Hosted;
 mod registry;
 use lilo_store::tabs::Id;
 pub(crate) use registry::{Live, drain, hidden, left, live};
-pub use registry::{attach, clear, detach, load, number, view};
+pub use registry::{any, attach, clear, detach, load, number, view};
 use std::io::Write as _;
 use stitch_sdk::{ErrorDomain, json};
 

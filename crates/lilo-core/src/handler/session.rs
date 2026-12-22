@@ -3,7 +3,7 @@ mod checkpoint;
 use super::{Core, now_ms, runtime::GracePeriods, tabs::format_id};
 use crate::page;
 pub(crate) use checkpoint::Checkpoint;
-use lilo_store::tabs::{Field, Id, Node};
+use lilo_store::tabs::{Field, Id, Node, Tabs};
 use std::io;
 mod view;
 
@@ -26,7 +26,11 @@ impl Core {
     pub fn sleep(&self, tabs: &[Id]) -> io::Result<()> {
         let ended = self.end_pages(|_, id| tabs.contains(&id));
         for &tab in tabs {
-            self.patch_runtime(tab, |out| self.runtime().update(tab, None, out));
+            // What a terminal runs goes on without its page.
+            let terminal = |tabs: &Tabs| Some(tabs.node(tab)?.tab()?.get(Field::Kind)? == "terminal");
+            if self.with_tabs(terminal) != Some(true) {
+                self.patch_runtime(tab, |out| self.runtime().update(tab, None, out));
+            }
         }
         ended
     }
@@ -46,7 +50,7 @@ impl Core {
                     && runtime
                         .get(id)
                         .is_none_or(|r| !r.is_protected(false, None, now, &grace, false))
-                    && page::view(id).is_some_and(|view| {
+                    && page::any(id).is_some_and(|view| {
                         let state = view.state();
                         state.is_ok_and(|s| !s.loading() && s.activity() == 0)
                     })

@@ -14,6 +14,11 @@ fn web(url: &str) -> bool {
     page::web_url(url) && url != "about:blank"
 }
 
+/// Whether closing `tab` leaves something to reopen.
+fn returns(tab: &Tab) -> bool {
+    tab.get(Field::Kind) == Some("terminal") || tab.get(Field::Url).is_some_and(web)
+}
+
 fn undo(tab: &Tab, count: usize, archived: &[Id]) -> Vec<u8> {
     let title = tab
         .get(Field::Title)
@@ -61,15 +66,19 @@ impl Core {
                 let url = current
                     .map(|(url, _)| url)
                     .or_else(|| node.tab()?.get(Field::Url));
-                let record = node.section == Section::Unpinned && url.is_some_and(web);
-                let fields = current
-                    .map(|(url, title)| [(Field::Url, Some(url)), (Field::Title, Some(title))]);
-                tabs.close(
-                    id,
-                    record,
-                    fields.as_ref().map_or(&[], |values| values.as_slice()),
-                    now,
-                )?;
+                let record = node.section == Section::Unpinned
+                    && (url.is_some_and(web) || node.tab().is_some_and(returns));
+                let runtime = self.runtime();
+                let branch = runtime.git_branch(id).map(str::to_owned);
+                drop(runtime);
+                let mut fields = Vec::new();
+                if let Some((url, title)) = current {
+                    fields.extend([(Field::Url, Some(url)), (Field::Title, Some(title))]);
+                }
+                if branch.is_some() {
+                    fields.push((Field::GitBranch, branch.as_deref()));
+                }
+                tabs.close(id, record, &fields, now)?;
                 count += usize::from(record);
                 closed.push(id);
             }
@@ -225,7 +234,11 @@ impl Core {
                         (Some((space, _)), _) => {
                             tabs.space(*space).map(|s| s.props.name.to_string())
                         }
-                        (None, Some(tab)) => tab.tab.get(Field::Url).map(short),
+                        (None, Some(tab)) => {
+                            let url = tab.tab.get(Field::Url).filter(|url| web(url));
+                            let title = || tab.tab.get(Field::Title).map(str::to_owned);
+                            url.map(short).or_else(title)
+                        }
                         (None, None) => None,
                     };
                     (closed.id, title.unwrap_or_default())
@@ -271,7 +284,7 @@ fn reopenable(tabs: &Tabs, window: u64) -> impl Iterator<Item = (&Closed, Reopen
         };
         (Some(tab.space) == shown
             && tab.section == Section::Unpinned
-            && tab.tab.get(Field::Url).is_some_and(web)
+            && returns(&tab.tab)
             && tabs.node(tab.id).is_none())
         .then_some((closed, Reopened::Tab))
     })
