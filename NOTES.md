@@ -977,7 +977,9 @@ A page is read and driven over its own DevTools protocol (agents/pages.rs, ViewH
 An agent gets a space of its own in a profile of its own. One of the user's profiles, or a private space for isolated tabs, is asked for. No tool lists or reaches the user's private spaces.
 clients.rs edits the agents' configuration files: only the entry named after this Lilo, and never in a file it cannot parse. Tests run in a home folder of their own (Browser::import_from).
 An approval binds to the agent's name and program: the team that signed it, else its path. `lilo-mcp` names the program at the other end of its standard input (`Shell::peer`), and Lilo believes it once the process on the socket is this Lilo's own `lilo-mcp`, before and after a random challenge (`lilo/challenge`, answered by `lilo/answer`): the agent never sees either.
-Limits: the kernel only names the other end of a socket. Agents built on Node or Bun start their servers over one; one that uses pipes, or connects to Lilo itself, asks at each connection, and its access to a profile lasts for the session. A script is known by its interpreter. The agent itself answers no challenge. A recording's PNG frames are decoded by a blank page at its export, since Stitch gives no decoder. No cursor is drawn in the page. `lilo-mcp` does not start Lilo. The package does not hold it yet: the Makefile's app-rs-bundle and scripts/package-app-rs.sh have to list it beside Stitch's helpers.
+Limits: the kernel only names the other end of a socket. Agents built on Node or Bun start their servers over one; one that uses pipes, or connects to Lilo itself, asks at each connection, and its access to a profile lasts for the session. A script is known by its interpreter. The agent itself answers no challenge. `lilo-mcp` does not start Lilo. The package does not hold it yet: the Makefile's app-rs-bundle and scripts/package-app-rs.sh have to list it beside Stitch's helpers.
+
+The mouse of an agent shows as an arrow that a mascot trails (agents/cursor.png, tinted by Stitch): `Work::mouse` tells each point to the page's `Surface`, pages.rs keeps the last one and draws it with `Window::draw_cursor` when the tab is on screen. Stitch drops it as the tab leaves the screen, so mounting the panes draws it again. It goes once the agent leaves the tab. The Swift app's name tag, ripple and moods are not drawn: they need a cursor of several colors, or a view over the page. tests/support/cursor.rs drives a page from Lilo's socket with a stand-in for the system (`Outside::draw_cursor`), and has not run. The cursor was not looked at on screen.
 
 With "Stay open for agents" on, closing the last window hides it and leaves the Dock: status.rs then shows an item in the menu bar. The same item tells what keeps the machine awake: a command, a conversation's turn until it waits on the user, or another agent within 5 minutes of its last call (App::agents_at_work). It stays 1.5 s longer than its reason. It is gone the rest of the time. The journey does not enter this state, which would put the test in the Dock as it leaves.
 
@@ -990,7 +992,7 @@ A local picture of a thread is asked for at ./conversation-file/<path>, which th
 A sign-in on a terminal runs on a session no tab shows, wide enough for a link, whose screen the thread draws. It can move to a terminal tab.
 Changes opens over a conversation on what it changed since its first prompt, untracked files included.
 Limits: Changes kept in a tab lose the comparison with the first prompt. A file opens by its extension, any other is shown in the Finder.
-Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe, and a PNG decoder.
+Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe.
 Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. It has not run.
 
 ## Screen shares
@@ -1103,16 +1105,10 @@ Not checked on screen: all of it. Spotlight and Screen Time stop at Stitch's edg
 
 ### Shortcuts and Focus
 
-Design only: Stitch has no way yet to answer the system's intents. A named request with text arguments and a text answer is enough.
-
-    /// Runs on the main loop. The caller waits for the reply; dropping it answers nothing.
-    WindowApp::on_request(FnMut(Request))
-    struct Request { name: String, args: Vec<(String, String)>, reply: Reply }
-    Reply::ok(self, text: &str) / Reply::fail(self, message: &str)
-
-- Stitch maps an intent of the bundle's extension to a Request. Elsewhere the same call can come from D-Bus or a command line, so lilo-app does not change.
-- lilo-app: one match. `open {url}` is App::open_link. `space {id}` is App::window_on. `spaces` answers the regular spaces as JSON, for the picker of Shortcuts. `tab` answers the active tab of the front window. A private space is never listed and answers nothing.
-- The Focus filter is an intent whose request is `space {id}`, sent when a Focus starts.
+crates/lilo-app/intents.json names the actions, their one list (the spaces) and the Focus filter, with the Swift app's titles, parameters and phrases. build.rs hands it to `stitch_swift::intents`, which writes the Swift types the system wants and links them. scripts/package-app-rs.sh copies the description it makes, `Metadata.appintents`, into the bundle before signing. Without Xcode the build goes on without actions, and the packaging stops.
+intents.rs answers them, `App::intent`, by the id of the file. A new action is an entry there and an arm here. A private space is never listed, and its tabs are never told. The Focus filter leaves the space as the Focus ends, as in the Swift app, and does not bring Lilo forward.
+Limits: the system knows an action by its Swift type, `Intent_openSpace` here and `OpenSpaceIntent` in the Swift app, so a shortcut or a Focus set up with the Swift app has to be set up again until Stitch takes a type name in the file. Get Current Tab fails where the Swift app gives nothing: no tab, a private space, a locked folder. The Focus filter shows its title, not its space.
+tests/support/intents.rs starts from the request, and packaged.mjs looks for the actions in the package. Not run. Shortcuts, Siri, Spotlight and a real Focus were not tried.
 
 ## Private spaces
 
