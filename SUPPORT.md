@@ -13,9 +13,9 @@ whether a feature fits, help building from source. Search first, someone may hav
 ## Bugs
 
 Open an [issue](https://github.com/Alexays/Lilo/issues/new/choose) with the bug report template.
-It asks for your Lilo and macOS versions and the steps to reproduce. **Help > Diagnostics** has
-**Copy report** and **Copy extension logs** buttons whose output helps a lot;
-[docs/DEBUGGING.md](docs/DEBUGGING.md#6-logs) shows how to collect logs.
+It asks for your Lilo and macOS versions and the steps to reproduce. The **Copy Report**
+button of **Help > Diagnostics** copies a report that helps a lot;
+[docs/DEBUGGING.md](docs/DEBUGGING.md#4-diagnostics-panel) describes the panel.
 
 ## An extension that does not work
 
