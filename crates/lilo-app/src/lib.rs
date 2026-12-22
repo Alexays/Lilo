@@ -13,6 +13,7 @@ mod little;
 mod menus;
 mod onboarding;
 mod overlays;
+mod package;
 mod pages;
 mod processes;
 mod profiles;
@@ -50,6 +51,8 @@ use stitch_sdk::{
 };
 use surfaces::Surface;
 use windows::App;
+
+pub use package::Package;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const GLANCE_ENDED: &[u8] = br#"{"event":"tabGlanceEnded"}"#;

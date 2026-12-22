@@ -1274,6 +1274,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lilo-helpers"
+version = "0.1.0"
+dependencies = [
+ "stitch-gpu",
+ "stitch-helper",
+ "stitch-media",
+ "stitch-rtc",
+]
+
+[[package]]
 name = "lilo-store"
 version = "0.1.0"
 dependencies = [
@@ -2773,6 +2783,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "stitch-helper"
+version = "1.0.0"
+source = "git+https://github.com/Alexays/Stitch.git?rev=1818df29ede8553e9d3ce830c61a009d3f2e83c3#1818df29ede8553e9d3ce830c61a009d3f2e83c3"
+dependencies = [
+ "libc",
+ "percent-encoding",
+ "rayon",
+ "stitch-bindings",
+ "stitch-cpu",
+ "stitch-dom",
+ "stitch-engine",
+ "stitch-extensions",
+ "stitch-filter",
+ "stitch-gpu",
+ "stitch-hack",
+ "stitch-html",
+ "stitch-inspect",
+ "stitch-ipc",
+ "stitch-js",
+ "stitch-json",
+ "stitch-link",
+ "stitch-loader",
+ "stitch-paint",
+ "stitch-sys",
+ "stitch-webapi",
+]
+
+[[package]]
 name = "stitch-host"
 version = "1.0.0"
 source = "git+https://github.com/Alexays/Stitch.git?rev=1818df29ede8553e9d3ce830c61a009d3f2e83c3#1818df29ede8553e9d3ce830c61a009d3f2e83c3"
@@ -3039,6 +3077,18 @@ dependencies = [
  "stitch-paint",
  "stitch-raster",
  "stitch-svg",
+ "stitch-sys",
+]
+
+[[package]]
+name = "stitch-rtc"
+version = "1.0.0"
+source = "git+https://github.com/Alexays/Stitch.git?rev=1818df29ede8553e9d3ce830c61a009d3f2e83c3#1818df29ede8553e9d3ce830c61a009d3f2e83c3"
+dependencies = [
+ "cc",
+ "stitch-hack",
+ "stitch-ipc",
+ "stitch-link",
  "stitch-sys",
 ]
 

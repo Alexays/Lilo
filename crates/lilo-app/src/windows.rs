@@ -1,7 +1,7 @@
 //! The app: the open windows, the profiles they share, and which of them has a tab on screen.
 use super::{
-    Cell, ChildId, Context, Host, Id, Path, Rc, RefCell, Result, ScriptedPage, Surface, Value,
-    Window, WindowApp, addons, chrome,
+    Cell, ChildId, Context, Host, Id, Package, Path, Rc, RefCell, Result, ScriptedPage, Surface,
+    Value, Window, WindowApp, addons, chrome,
     diagnostics::Diagnostics,
     folder,
     imports::Imports,
@@ -32,6 +32,7 @@ pub(super) struct App {
     _lock: std::fs::File,
     context: &'static Context,
     pub(super) create: Create,
+    pub package: Package,
     runtime: Weak<WindowApp>,
     pub profiles: Profiles,
     pub shortcuts: RefCell<Shortcuts>,
@@ -72,6 +73,7 @@ impl App {
         create: Create,
         key: Key,
     ) -> Result<Rc<Self>> {
+        let package = Package::open()?;
         let diagnostics = Diagnostics::new();
         std::fs::create_dir_all(dir)?;
         let lock = std::fs::File::options()
@@ -90,6 +92,7 @@ impl App {
             _lock: lock,
             context,
             create,
+            package,
             runtime: Rc::downgrade(runtime),
             profiles,
             shortcuts: RefCell::new(Shortcuts::open(settings)),
@@ -281,11 +284,8 @@ impl App {
             height: height as u32,
             scale: window.backing_scale() as f32,
         };
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/chrome-ui")
-            .canonicalize()?;
         let page = self.context.load_script_file(
-            &root,
+            &self.package.resources.join("chrome-ui"),
             "index.html",
             &["lilo", "core"],
             &[("boot.js", boot)],

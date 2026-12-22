@@ -46,7 +46,7 @@ pub(super) fn escaped(text: &str, kept: u8) -> String {
 }
 
 /// The new issue's address. Only the page's origin goes in: a path or query can hold tokens.
-fn report(url: &str, extensions: &[&str]) -> String {
+fn report(version: &str, url: &str, extensions: &[&str]) -> String {
     let host = host(url).filter(|_| web_url(url));
     let origin = host.as_ref().map(|host| {
         let scheme = url.split("://").next().unwrap_or_default();
@@ -68,7 +68,7 @@ fn report(url: &str, extensions: &[&str]) -> String {
         String::from("https://github.com/Alexays/Lilo/issues/new?template=bug_report.yml");
     for (key, value) in [
         ("title", &*title),
-        ("lilo-version", env!("CARGO_PKG_VERSION")),
+        ("lilo-version", version),
         ("actual", &*actual),
     ] {
         let _ = write!(out, "&{key}={}", escaped(value, b'-'));
@@ -186,6 +186,7 @@ impl Host {
         let state = self.page().view().map(ViewHandle::state).transpose()?;
         let profile = self.profile();
         let url = report(
+            &self.app.package.version,
             state.as_ref().map_or("", |state| state.url()),
             &profile.addons.borrow().names(),
         );
@@ -200,16 +201,18 @@ mod tests {
     #[test]
     fn a_report_keeps_the_page_s_path_and_query_out() {
         let url = report(
+            "1.2",
             "https://user:pw@app.example.com/a?token=secret",
             &["One", "Two & 3"],
         );
         assert!(url.contains("title=%5BBug%5D%20app.example.com%20keeps%20freezing"));
         assert!(url.contains("URL%3A%20https%3A%2F%2Fapp.example.com%0AEnabled"));
+        assert!(url.contains("lilo-version=1.2&"));
         assert!(url.ends_with("One%2C%20Two%20%26%203"), "{url}");
         for private in ["secret", "token", "user", "pw"] {
             assert!(!url.contains(private), "{url}");
         }
-        assert!(report("", &[]).contains("A%20page%20keeps%20freezing"));
+        assert!(report("1.2", "", &[]).contains("A%20page%20keeps%20freezing"));
     }
 
     #[test]

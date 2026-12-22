@@ -177,6 +177,40 @@ Once Apple grants it:
 3. Check the result before notarizing a release: `codesign -d --entitlements - build/release/export/Lilo.app` lists the entitlement, and the app launches.
 4. For CI releases, store the profile as a base64 secret, decode it to a file in `release.yml` and pass its path as `LILO_PROVISIONING_PROFILE` to `make release-archive`.
 
+## The Rust Lilo
+
+`crates/lilo-app` is packaged from the Makefile alone, beside the Swift app, which `release.yml` still ships.
+
+```bash
+make app-rs-bundle            # build/app-rs/Lilo.app
+make app-rs-nightly           # build/app-rs/Lilo Rust Nightly.app
+make app-rs-dmg               # build/app-rs/Lilo.dmg, or Lilo-Rust-Nightly.dmg with NIGHTLY=1
+make app-rs-release           # the universal DMG, signed, notarized and stapled, and its appcast
+```
+
+One `cargo build` in the `embed` profile makes `lilo-app` and Stitch's four programs, for this Mac's architecture
+except in `app-rs-release`. `scripts/package-app-rs.sh` then assembles and signs the bundle. `Lilo/Info.plist` is the
+source of its Info.plist, less what only the Swift app has. `Contents/Resources/package.json` tells the app its version,
+its data folder and its update feed; without that file, `lilo-app` runs from the source tree on `~/.lilo`.
+
+| | Lilo | Lilo Rust Nightly |
+| --- | --- | --- |
+| Identifier | `fr.arouillard.lilo` | `fr.arouillard.lilo.rust-nightly` |
+| Data, in `~/Library/Application Support` | `Lilo` | `Lilo-Rust-Nightly` |
+| Updates | the appcast of the releases | none |
+
+`Lilo.app` opens the installed Lilo's data and converts its site storage for good: to try a build, use the Nightly, or
+set `LILO_PROFILE` to another folder. The Nightly also stays apart from the Swift `Lilo Nightly`.
+
+Signing is ad hoc unless `APP_RS_IDENTITY` names an identity; the variables of the Swift app are never read. The
+hardened runtime is on either way. `make app-rs-release` also needs `LILO_NOTARY_PROFILE`, a `notarytool` keychain
+profile, and `SPARKLE_KEY_FILE`, the file of [Sparkle's private key](#sparkle-key-once). It has not run yet: no
+Developer ID, notarization or real update key was used, and it needs Stitch's x86_64 archives.
+
+Installed Swift copies update to this app through the same appcast, as long as its build number is larger and it is
+signed by the same team. When it replaces the Swift app, `release.yml` runs `make app-rs-release` in place of its build,
+DMG, notarization and appcast steps, and uploads `build/app-rs/Lilo.dmg` and `build/app-rs/appcast/appcast.xml`.
+
 ## Publish checklist
 
 1. Publish the draft release. CI already checked its DMG with `stapler` and `spctl`.

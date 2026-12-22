@@ -599,7 +599,7 @@ dmg:
 		rm -rf $(DMGBUILD_DIR) && python3 -m venv $(DMGBUILD_DIR) && \
 		$(DMGBUILD_DIR)/bin/pip install -q --disable-pip-version-check --require-hashes --no-deps -r scripts/dmg/requirements.txt && \
 		cp scripts/dmg/requirements.txt $(DMGBUILD_DIR)/requirements.txt; }; \
-	$(DMGBUILD_DIR)/bin/dmgbuild -s scripts/dmg/settings.py -D app="$$app" Lilo build/Lilo.dmg
+	$(DMGBUILD_DIR)/bin/dmgbuild -s scripts/dmg/settings.py -D app="$$app" "$(or $(VOLUME),Lilo)" "$(or $(DMG),build/Lilo.dmg)"
 
 ## Render scripts/dmg/background.html to the DMG background PNGs
 dmg-background:
@@ -686,7 +686,7 @@ $(CORE_LIB): $(CORE_SOURCES) $(CORE_PROFILE_STAMP)
 
 RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"; export LILO_HELPERS="$$helpers/debug"; arch=$$(uname -m | sed s/arm64/aarch64/); $(STITCH_ENV)
 .PHONY: app-rs core-test core-test-headless app-rs-deps app-rs-compare
-app-rs core-test core-test-headless app-rs-deps: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
+app-rs core-test core-test-headless app-rs-deps app-rs-bundle: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
 app-rs-deps: build/chrome-ui/index.html
 	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
@@ -711,7 +711,64 @@ core-test:
 
 ## Check Rust without opening windows
 core-test-headless: build/chrome-ui/index.html
-	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) --workspace --exclude lilo-app
+	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) -p lilo-core -p lilo-store
+
+# The Rust Lilo as an app (docs/RELEASING.md). lilo-helpers puts Stitch's programs in the workspace: one cargo build
+# compiles the engine once for all five.
+APP_RS_HELPERS := stitch-helper stitch-media stitch-rtc stitch-gpu
+APP_RS_NAME = $(if $(NIGHTLY),Lilo Rust Nightly,Lilo)
+APP_RS_APP = build/app-rs/$(APP_RS_NAME).app
+APP_RS_DMG = build/app-rs/$(subst $() ,-,$(APP_RS_NAME)).dmg
+# A name of its own, so that no identity set for the Swift app ever signs this one.
+APP_RS_IDENTITY ?= -
+.PHONY: app-rs-bundle app-rs-nightly app-rs-dmg app-rs-appcast app-rs-release
+
+## Build the Rust Lilo.app into build/app-rs, signed ad hoc or by APP_RS_IDENTITY (NIGHTLY=1 for the Nightly)
+app-rs-bundle: build/chrome-ui/index.html
+	@$(CORE_STITCH); programs=build/app-rs/programs; mkdir -p $$programs; \
+	for arch in $(STITCH_ARCHS); do \
+		($(STITCH_ENV); cargo build --bins --profile embed --locked $(CORE_CONFIG) --target $$arch-apple-darwin -p lilo-app -p lilo-helpers $(addprefix -p ,$(APP_RS_HELPERS))); \
+	done; \
+	$(foreach program,lilo-app $(APP_RS_HELPERS),lipo -create $(foreach arch,$(STITCH_ARCHS),"$$CARGO_TARGET_DIR/$(arch)-apple-darwin/embed/$(program)") -output $$programs/$(program);) \
+	/bin/cp -f "$$CARGO_TARGET_DIR/$(firstword $(STITCH_ARCHS))-apple-darwin/embed/icudtl.dat" $$programs/; \
+	APP_RS_IDENTITY='$(APP_RS_IDENTITY)' scripts/package-app-rs.sh $$programs '$(APP_RS_APP)' $(if $(NIGHTLY),nightly)
+
+## Build Lilo Rust Nightly.app, which installs beside Lilo with its own identity and data
+app-rs-nightly: NIGHTLY := 1
+app-rs-nightly: app-rs-bundle
+
+## Build the Rust Lilo.app and its DMG (NIGHTLY=1 for the Nightly)
+app-rs-dmg: app-rs-bundle
+	@$(MAKE) --no-print-directory dmg APP='$(APP_RS_APP)' DMG='$(APP_RS_DMG)' VOLUME='$(APP_RS_NAME)'
+
+SPARKLE_VERSION := 2.10.0
+SPARKLE_SHA256 := c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c
+GENERATE_APPCAST := build/sparkle-$(SPARKLE_VERSION)/bin/generate_appcast
+$(GENERATE_APPCAST):
+	@set -e; dir=build/sparkle-$(SPARKLE_VERSION); mkdir -p "$$dir"; \
+	curl -fsSL --retry 2 -o "$$dir.tar.xz" https://github.com/sparkle-project/Sparkle/releases/download/$(SPARKLE_VERSION)/Sparkle-$(SPARKLE_VERSION).tar.xz; \
+	echo "$(SPARKLE_SHA256)  $$dir.tar.xz" | shasum -a 256 -c --status || { echo "make: $$dir.tar.xz does not match SPARKLE_SHA256." >&2; exit 1; }; \
+	tar -xf "$$dir.tar.xz" -C "$$dir" && /bin/rm -f "$$dir.tar.xz"
+
+# The feed of the Swift Lilo, so its installs move to this app. Full downloads only: a delta from the Swift app saves nothing.
+## Write build/app-rs/appcast/appcast.xml for the Rust DMG, signed by SPARKLE_KEY_FILE
+app-rs-appcast: $(GENERATE_APPCAST)
+	@[ -f "$(SPARKLE_KEY_FILE)" ] || { echo "make app-rs-appcast: set SPARKLE_KEY_FILE to the file of Sparkle's private key." >&2; exit 1; }; \
+	set -e; out=build/app-rs/appcast; /bin/rm -rf $$out; mkdir -p $$out; /bin/cp -f '$(APP_RS_DMG)' $$out/Lilo.dmg; \
+	version=$$(sed -n 's/^MARKETING_VERSION = //p' Xcode/Configs/Base.xcconfig); \
+	$(GENERATE_APPCAST) --ed-key-file "$(SPARKLE_KEY_FILE)" --maximum-versions 1 --maximum-deltas 0 \
+		--download-url-prefix "https://github.com/Alexays/Lilo/releases/download/v$$version/" $$out
+
+## Build, sign, notarize and staple the universal Rust DMG and its appcast (APP_RS_IDENTITY, LILO_NOTARY_PROFILE, SPARKLE_KEY_FILE)
+app-rs-release:
+	@[ '$(APP_RS_IDENTITY)' != - ] && [ -n "$(LILO_NOTARY_PROFILE)" ] && [ -f "$(SPARKLE_KEY_FILE)" ] && [ -z "$(NIGHTLY)" ] \
+		|| { echo "make app-rs-release: set APP_RS_IDENTITY, LILO_NOTARY_PROFILE and SPARKLE_KEY_FILE, without NIGHTLY." >&2; exit 1; }
+	@$(MAKE) --no-print-directory app-rs-dmg STITCH_ARCHS='aarch64 x86_64'
+	@codesign --sign '$(APP_RS_IDENTITY)' --timestamp '$(APP_RS_DMG)' \
+		&& xcrun notarytool submit '$(APP_RS_DMG)' --wait --keychain-profile "$(LILO_NOTARY_PROFILE)" \
+		&& xcrun stapler staple '$(APP_RS_DMG)' && xcrun stapler validate '$(APP_RS_DMG)' \
+		&& spctl -a -vv -t open --context context:primary-signature '$(APP_RS_DMG)'
+	@$(MAKE) --no-print-directory app-rs-appcast
 
 # A no-op once the stamp names STITCH_COMMIT and every architecture of STITCH_ARCHS. It builds from source when STITCH_FROM_SOURCE=1, while no checksum is
 # pinned, and when the download fails (release not published yet, no network) or does not match STITCH_EMBED_SHA256.

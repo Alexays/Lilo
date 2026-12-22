@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/lilo-app", "crates/lilo-core", "crates/lilo-store"]
+members = ["crates/lilo-app", "crates/lilo-core", "crates/lilo-helpers", "crates/lilo-store"]
+# lilo-helpers compiles only when named: its programs are the engine a second time.
+default-members = ["crates/lilo-app", "crates/lilo-core", "crates/lilo-store"]
 
 [workspace.package]
 version = "0.1.0"
@@ -76,6 +78,10 @@ opt-level = 0
 
 [workspace.dependencies]
 stitch-embed = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3", features = ["hosted"] }
+stitch-gpu = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
+stitch-helper = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
+stitch-media = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
+stitch-rtc = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
 stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "1818df29ede8553e9d3ce830c61a009d3f2e83c3" }
 
 # Stitch's own patches of its dependencies: cargo applies only the root workspace's.
