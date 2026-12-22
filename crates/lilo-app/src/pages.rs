@@ -181,7 +181,7 @@ impl Host {
         let profile = self.profile();
         let url = report(
             state.as_ref().map_or("", |state| state.url()),
-            &profile.addons().names(),
+            &profile.addons.borrow().names(),
         );
         self.new_tab(&url, false)
     }

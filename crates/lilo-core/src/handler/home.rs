@@ -278,8 +278,11 @@ impl Core {
         let homes = core.edit_tabs(|tabs, _| {
             let fresh = |(id, space): (Id, &Space)| home.starts_fresh(&space.props).then_some(id);
             let fresh: Vec<Id> = tabs.spaces().filter_map(fresh).collect();
-            let homes = fresh.into_iter().map(|id| (id, tabs.restore_homes(id)));
-            Ok(homes.collect::<Vec<_>>())
+            let mut homes = Vec::with_capacity(fresh.len());
+            for id in fresh {
+                homes.push((id, tabs.restore_homes(id)));
+            }
+            Ok(homes)
         })?;
         for (space, tabs) in homes {
             for tab in tabs {
