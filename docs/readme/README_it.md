@@ -119,7 +119,7 @@ La maggior parte delle alternative ad Arc è Chromium con una nuova barra latera
 - **Schede del terminale**: terminali libghostty-vt accanto alle pagine
   (`Cmd+D` accanto, `Cmd+Shift+D` sotto), con il branch e le modifiche in sospeso nella barra laterale.
 - **Vista delle modifiche**: tutte le differenze del repository, immagini incluse.
-- **Resta attivo mentre lavora**: un comando lungo mantiene il Mac attivo, anche a coperchio chiuso,
+- **Resta attivo mentre lavora**: un comando lungo mantiene il Mac attivo,
   poi gli consente di entrare in stop.
 - **Agenti tramite MCP**: il server MCP integrato, vedi [Per gli agenti IA](#per-gli-agenti-ia).
 

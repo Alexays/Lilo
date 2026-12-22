@@ -17,8 +17,7 @@ Every supported harness (Claude Code, Claude Desktop, Codex, Cursor, Zed, VS Cod
 Gemini CLI) can be connected from a shell, a script or a dotfiles repository. The documentation
 site lists the command or file entry for each one, with the file it writes and the consent step
 that follows: [Connect snippets](https://docs.getlilo.app/reference/connect-snippets). The page is
-generated from `Lilo/Agent/HarnessDefinition.swift` and `AgentClientConfig.swift`, the source
-Settings uses, and the docs build fails when the snippet code there changes shape. Lilo still asks
+generated from `crates/lilo-core/src/agents/clients.rs`, the source Settings uses, and the docs build fails when the snippet code there changes shape. Lilo still asks
 you to allow the harness the first time it connects, whichever way it was set up.
 
 ## What agents can do
@@ -160,7 +159,7 @@ Each file stops at 1 MB and rotates to a single `.1.jsonl` next to it, so a sour
 
 ## Known limitations
 
-- An agent's `emulate` and an extension's `chrome.debugger` on the same tab share its Web Inspector, so each can overwrite the other's user agent, media and init script.
+- An agent's `emulate` and an extension's `chrome.debugger` on the same tab share its DevTools session, so each can overwrite the other's user agent, media and init script.
 
 ## Errors that need you
 

@@ -121,7 +121,7 @@ Większość alternatyw dla Arc to Chromium z nowym paskiem bocznym. Lilo zachow
 - **Karty terminala**: terminale libghostty-vt obok stron
   (`Cmd+D` obok, `Cmd+Shift+D` poniżej), z gałęzią i niezatwierdzonymi zmianami w pasku bocznym.
 - **Widok zmian**: wszystkie różnice w repozytorium, również obrazy.
-- **Nie zasypia podczas pracy**: długie polecenie nie pozwala Macowi zasnąć, nawet z zamkniętą pokrywą,
+- **Nie zasypia podczas pracy**: długie polecenie nie pozwala Macowi zasnąć,
   a po zakończeniu przywraca usypianie.
 - **Agenci przez MCP**: wbudowany serwer MCP, zobacz [Dla agentów AI](#dla-agentów-ai).
 

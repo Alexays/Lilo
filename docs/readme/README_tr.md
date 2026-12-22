@@ -122,7 +122,7 @@ Değişen şey motor: Chromium yerine Stitch. Bazı Chrome uzantı API'leri ve w
 - **Terminal sekmeleri**: libghostty-vt terminalleri sayfalarınızın
   yanında (`Cmd+D` yana, `Cmd+Shift+D` alta), dal ve bekleyen değişiklikler kenar çubuğunda.
 - **Değişiklik görünümü**: Görüntüler dahil deponun tüm farkları.
-- **Çalışırken uyanık kalır**: Uzun süren komut Mac'i kapak kapalıyken bile uyanık tutar,
+- **Çalışırken uyanık kalır**: Uzun süren komut Mac'i uyanık tutar,
   ardından uyumasına izin verir.
 - **MCP üzerinden ajanlar**: Yerleşik MCP sunucusu; [Yapay zekâ ajanları için](#yapay-zekâ-ajanları-için) bölümüne bakın.
 

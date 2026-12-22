@@ -121,7 +121,7 @@ De meeste Arc-alternatieven zijn Chromium met een nieuwe navigatiekolom. Lilo ho
 - **Terminaltabbladen**: libghostty-vt-terminals naast je pagina's
   (`Cmd+D` ernaast, `Cmd+Shift+D` eronder), met de branch en openstaande wijzigingen in de navigatiekolom.
 - **Wijzigingenweergave**: alle verschillen in de repository, inclusief afbeeldingen.
-- **Blijft wakker tijdens het werken**: een lang commando houdt de Mac wakker, ook met gesloten klep,
+- **Blijft wakker tijdens het werken**: een lang commando houdt de Mac wakker,
   en laat hem daarna weer sluimeren.
 - **Agents via MCP**: de ingebouwde MCP-server, zie [Voor AI-agents](#voor-ai-agents).
 

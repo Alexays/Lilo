@@ -125,7 +125,7 @@ Die meisten Arc-Alternativen sind Chromium mit einer neuen Seitenleiste. Lilo be
 - **Terminal-Tabs**: libghostty-vt-Terminals neben deinen Seiten
   (`Cmd+D` daneben, `Cmd+Shift+D` darunter), mit Branch und ausstehenden Änderungen in der Seitenleiste.
 - **Änderungsansicht**: alle Unterschiede im Repository, einschließlich Bildern.
-- **Bleibt beim Arbeiten wach**: Ein langer Befehl hält den Mac wach, auch bei geschlossenem Deckel,
+- **Bleibt beim Arbeiten wach**: Ein langer Befehl hält den Mac wach,
   und lässt ihn danach wieder schlafen.
 - **Agenten über MCP**: der integrierte MCP-Server, siehe [Für KI-Agenten](#für-ki-agenten).
 

@@ -700,7 +700,7 @@ Spaces bar:
 
 What a Space's color picker shows is what its window wears: the sidebar, the window frame and every swatch of the color (the picker's well and thumbs, the bottom bar, the strip, Settings) paint the same surface color, and everything on it stays neutral.
 
-Derivation (`spaceSurfaceColor` in `sidebarTheme.ts`, mirrored by `NSColor+CSSHex.swift`, OKLab): keep the Space color's hue and chroma; raise its lightness (light) or lower it (dark) in 0.005 steps, giving up only the chroma sRGB cannot hold at that lightness, until every text level reads at its role's APCA target with less contrast than the level above it (three distinct steps), and Lilo's violet stands apart (Lc 15). The targets: primary Lc 60, also over the elevated fill; secondary Lc 60; muted Lc 45 (icons). Under Increase contrast the surface is derived again with that mode's targets: primary Lc 75 over the elevated fill, and secondary and muted pushed to Lc 75. Each level is measured as the theme guards it. A color that already meets the targets is painted as picked. Glass and Grain apply on top.
+Derivation (`spaceSurfaceColor` in `sidebarTheme.ts`, mirrored by `crates/lilo-app/src/terminal/tint.rs`, OKLab): keep the Space color's hue and chroma; raise its lightness (light) or lower it (dark) in 0.005 steps, giving up only the chroma sRGB cannot hold at that lightness, until every text level reads at its role's APCA target with less contrast than the level above it (three distinct steps), and Lilo's violet stands apart (Lc 15). The targets: primary Lc 60, also over the elevated fill; secondary Lc 60; muted Lc 45 (icons). Under Increase contrast the surface is derived again with that mode's targets: primary Lc 75 over the elevated fill, and secondary and muted pushed to Lc 75. Each level is measured as the theme guards it. A color that already meets the targets is painted as picked. Glass and Grain apply on top.
 
 | Layer on the sidebar | Dark | Light | Token |
 |---|---|---|---|
@@ -895,7 +895,7 @@ Every surface: `.float-surface`, `--bg-elevated`, focus into it on open and back
 - Field (3.4, 32 tall, flex 1) with the count inside at its end, 11 `--text-muted` tabular ("2 of 7").
 - 24 icon buttons: Match Case "Aa" (11/600; on: `--bg-pressed`), Previous, Next (disabled with no result), Close.
 - No result: the field's error state; count "No Results" `--danger-text`.
-- Enter and `⇧Enter` step; Esc closes. Matches use WebKit's find highlight.
+- Enter and `⇧Enter` step; Esc closes. Matches use the engine's find highlight.
 
 ### 8.6 Tab switcher
 
@@ -1023,7 +1023,7 @@ Controls are listed in order. "Note" is the text under the title.
 | | Engines and keywords / "Add, reorder or remove engines." | `sm` "Manage..." (sub-screen) |
 | Downloads | Download folder | select with a 14 folder icon |
 | | Ask where to save each file | toggle |
-| Lilo | Lilo 0.21.0 / "Checked today at 09:12. macOS WebKit." | `sm` "Check" |
+| Lilo | Lilo 0.21.0 / "Checked today at 09:12." | `sm` "Check" |
 | | Install updates automatically / "Installed when Lilo restarts." | toggle |
 | | Keyboard shortcuts / "Change any shortcut." | `sm` "Edit..." (sub-screen) |
 
@@ -1104,11 +1104,8 @@ No "Smoother scrolling" or refresh-rate option, ever: pages always render at the
 | | Scrollback per terminal / "10 MB is about 100,000 lines." | select "10 MB" |
 | | Option key | select "Left Option as Meta" |
 | Behavior (only when on) | Notify when a long command finishes | toggle |
-| | Keep the Mac awake during commands | segmented: No, Yes, Even with Lid Closed |
-| Lid closed (only with "Even with Lid Closed") | System helper | pill `--success-text` dot "Allowed" |
-| | Stop below battery level | select "20 %" |
+| | Keep the Mac awake during commands | segmented: No, Yes |
 | | Stop after | select "4 hours" |
-| | Pause other apps | toggle |
 
 **Agents** (note "Lilo ships no AI")
 
@@ -1135,9 +1132,6 @@ No "Smoother scrolling" or refresh-rate option, ever: pages always render at the
 | | Design system | `sm` "Open" |
 | | Load unpacked extension | `sm` "Choose a Folder..." |
 | | Replay the tour | `sm` "Replay" |
-| WebKit flags (hint "2 changed") | Changed flags | ghost "Reset All" |
-| | per flag: mono 12 name, a "Changed" pill when changed | toggle |
-| | a last row with the description only | |
 
 ### 10.5 Settings sub-screens
 
@@ -1244,7 +1238,7 @@ Actions are listed left to right; the last one is the default.
 | 6 | Connection failed (-1004) | plug | Connection Failed | The server refused the connection. It may be down or under maintenance. | Show Saved Copy, Try Again | Details: NSURLErrorDomain -1004 |
 | 7 | No saved copy (-1008) | box | No Saved Copy | This page isn't in the cache. Try again once the connection is back. | Go Back | (board: automatic retry note, not built) |
 | 8 | Blocked (104) | shield, red | Page Blocked | Lilo's existing copy for a dangerous or blocked site | Go Back | "A false positive?" + link "Open Without the Blocker" (if Lilo offers it) |
-| 9 | Could not load (WebKitErrorDomain 102) | warning triangle | Can't Load the Page | The server sent a response Lilo can't display. | Go Back, Try Again | Details: WebKitErrorDomain 102 |
+| 9 | Could not load (102) | warning triangle | Can't Load the Page | The server sent a response Lilo can't display. | Go Back, Try Again | Details: the engine's message |
 | 10 | Page not responding | pause circle | "<host> isn't responding" | You can wait or reload it. Your other tabs work normally. | Close Tab (left, apart), Wait, Reload | "Stuck for 12 s" from 5 s, with a 12 spinner |
 | 11 | Not responding again | pause circle | "<host> got stuck again" | Second time in a row. On some sites the content blocker is the cause. | Report (left, apart), Reload, Reload Without the Blocker | "Stuck for 31 s" |
 | 12 | Crash recovery | restore arrow | (toast) Previous session restored after an unexpected quit. | | Report (toast action) | |

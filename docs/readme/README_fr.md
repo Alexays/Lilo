@@ -127,8 +127,7 @@ barre latérale et change le reste.
   (`Cmd+D` à côté, `Cmd+Shift+D` en dessous), avec la branche et les modifications en attente
   dans la barre latérale.
 - **Vue des modifications** : tous les écarts du dépôt, images comprises.
-- **Éveillé pendant le travail** : une commande longue garde le Mac éveillé, même avec le capot
-  fermé, puis le laisse se mettre en veille.
+- **Éveillé pendant le travail** : une commande longue garde le Mac éveillé, puis le laisse se mettre en veille.
 - **Agents via MCP** : le serveur MCP intégré, voir [Pour les agents IA](#pour-les-agents-ia).
 
 ## Pour les agents IA

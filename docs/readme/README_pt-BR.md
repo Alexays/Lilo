@@ -127,8 +127,7 @@ lateral e muda o resto.
   páginas (`Cmd+D` ao lado, `Cmd+Shift+D` abaixo), com a branch e as alterações pendentes na
   barra lateral.
 - **Visualização de alterações**: todas as diferenças do repositório, incluindo imagens.
-- **Acordado enquanto trabalha**: um comando longo mantém o Mac acordado, mesmo com a tampa
-  fechada, e permite que volte a repousar quando termina.
+- **Acordado enquanto trabalha**: um comando longo mantém o Mac acordado, e permite que volte a repousar quando termina.
 - **Agentes via MCP**: o servidor MCP integrado; veja [Para agentes de IA](#para-agentes-de-ia).
 
 ## Para agentes de IA

@@ -95,11 +95,9 @@ The demo follows the production tab layout and agent bridge contracts. Tabs work
 
 Menus follow the native groups, submenus, availability and alternate commands. The build reads shortcut definitions and terminal presets from the app's Rust sources and both native translation catalogs. Keyboard customization updates both dispatch and menu hints. Closing saved tabs returns them to their saved home; split views retain their sidebar structure with up to four panes. Settings for website data, zoom, terminal appearance, extension profiles and agent approvals operate on the same local state as the visible pages.
 
-For a live native comparison on macOS, `make site-native-preview` builds and opens a disposable Debug session. Its preferences, WebKit storage, downloads and agent socket use a temporary directory; quitting removes that directory. It does not open personal profiles.
-
 `src/lib/demo-assets.ts` builds the demo's asset catalog with Astro. The alternate app icons are imported directly from `crates/lilo-app/resources/AppIcons/` and optimized for the native settings grid; the classic icon is exported from the built app's `AppIcon.icns`. The Lilo mark and interface glyphs reuse the existing website and native UI components. Extension icons use their original bundled PNG data, as required by the native bridge's image validation. The public password-manager directory links to `lilo-ui/public/password-managers/` and Astro copies its files into the demo build. Sample websites have local SVG favicons. No runtime requests go to icon services.
 
-To refresh the classic icon and the Codex desktop icon on macOS, build the app with `make xcode-build`, then run `make site-demo-icons`. `CODEX_ICON` can select the Codex app's `.icns` file; the default is the installed desktop app. Commit the exported PNGs in `src/assets/demo/`. These exports are inputs to the normal website build, which does not need macOS or an installed app. The static and browser tests check the native icon catalog, image loading, and setup assets in both languages.
+To refresh the classic icon and the Codex desktop icon on macOS, build the app with `make app`, then run `make site-demo-icons`. `CODEX_ICON` can select the Codex app's `.icns` file; the default is the installed desktop app. Commit the exported PNGs in `src/assets/demo/`. These exports are inputs to the normal website build, which does not need macOS or an installed app. The static and browser tests check the native icon catalog, image loading, and setup assets in both languages.
 
 ## Changelog
 

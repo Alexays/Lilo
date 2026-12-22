@@ -126,8 +126,7 @@ la barra lateral y cambia el resto.
 - **Pestañas de terminal**: terminales libghostty-vt junto a tus páginas
   (`Cmd+D` al lado, `Cmd+Shift+D` debajo), con la rama y los cambios pendientes en la barra lateral.
 - **Vista de cambios**: todas las diferencias del repositorio, incluidas las imágenes.
-- **Despierto mientras trabaja**: un comando largo mantiene el Mac despierto, incluso con la
-  tapa cerrada, y permite que vuelva a reposar cuando termina.
+- **Despierto mientras trabaja**: un comando largo mantiene el Mac despierto, y permite que vuelva a reposar cuando termina.
 - **Agentes mediante MCP**: el servidor MCP integrado; consulta [Para agentes de IA](#para-agentes-de-ia).
 
 ## Para agentes de IA

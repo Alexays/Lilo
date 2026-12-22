@@ -118,7 +118,7 @@ Most Arc alternatives are Chromium with a new sidebar. Lilo keeps the sidebar an
 - **Terminal tabs**: libghostty-vt terminals beside your pages
   (`Cmd+D` beside, `Cmd+Shift+D` below), with the branch and pending changes in the sidebar.
 - **Changes view**: every diff of the repository, images included.
-- **Stays awake while it works**: a long command keeps the Mac awake, even with the lid closed,
+- **Stays awake while it works**: a long command keeps the Mac awake,
   then lets it sleep.
 - **Agents over MCP**: the built-in MCP server, see [For AI agents](#for-ai-agents).
 
