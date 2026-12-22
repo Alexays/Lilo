@@ -27,7 +27,7 @@ pub(super) struct Status {
     ending: Cell<bool>,
 }
 
-/// `awake` lists the tabs at work, none when nothing holds the machine awake.
+/// `awake` lists the tabs and the agents at work, none when nothing holds the machine awake.
 fn menu(background: bool, awake: Option<Vec<MenuItem>>) -> Vec<MenuItem> {
     let mut menu = Vec::new();
     if background {
@@ -102,9 +102,18 @@ impl App {
     /// What a private space runs is not named outside its window.
     fn working_row(&self, id: Id) -> Option<MenuItem> {
         let (profile, space, _) = self.holder(id)?;
-        let (_, title) = profile.core.with_tabs(|tabs| shown(tabs, id))?;
-        let reveal = message("revealTerminal", &[("tabId", &format_id(id))]);
-        (!self.profiles.owns(space)).then(|| item(&title, reveal))
+        if self.profiles.owns(space) {
+            return None;
+        }
+        if let Some((_, title)) = profile.core.with_tabs(|tabs| shown(tabs, id)) {
+            let reveal = message("revealTerminal", &[("tabId", &format_id(id))]);
+            return Some(item(&title, reveal));
+        }
+        let task = profile.core.folder_in(id, space)?;
+        Some(item(
+            &task,
+            message("switchSpace", &[("id", &format_id(space))]),
+        ))
     }
 
     fn choose_status(&self, command: &str) {

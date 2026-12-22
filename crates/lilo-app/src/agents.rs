@@ -15,6 +15,7 @@ use lilo_core::{
         value::{self, Json, ToJson as _},
     },
     chrome,
+    conversations::State,
     handler::tabs::format_id,
     object,
 };
@@ -333,6 +334,7 @@ impl App {
         }
         self.end_isolated(member.isolated);
         self.mark_agents();
+        self.keep_awake().unwrap_or_else(Host::alert);
         // What the last agent did in the agents' profile is not kept for the next one.
         let members = self.agents.members.borrow();
         let last = !members
@@ -351,6 +353,36 @@ impl App {
                 member.session.stop();
             }
         }
+    }
+
+    /// The conversations whose turn runs and waits on no one, then the work of the other agents, by its folder, with how
+    /// long ago each last did something.
+    pub fn agents_at_work(&self) -> Vec<(Id, Duration)> {
+        let host = self.conversations.host();
+        let talks = host.iter().flat_map(|host| {
+            host.tabs().into_iter().filter(|&tab| {
+                let row = host.row(tab);
+                row.is_some_and(|row| row.state == State::Busy && !row.asks) && !self.asks_for(tab)
+            })
+        });
+        let mut work: Vec<_> = talks.map(|tab| (tab, Duration::ZERO)).collect();
+        for member in self.agents.members.borrow().iter() {
+            let place = member.folders.last().map(|&(_, folder)| folder);
+            if let Some(place) = place.or(member.isolated)
+                && member.conversation().is_none()
+            {
+                let still = member.session.calls().is_empty();
+                work.push((
+                    place,
+                    if still {
+                        member.active.elapsed()
+                    } else {
+                        Duration::ZERO
+                    },
+                ));
+            }
+        }
+        work
     }
 
     /// Whether an agent drives the tab.

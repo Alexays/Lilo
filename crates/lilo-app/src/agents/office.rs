@@ -1,6 +1,6 @@
 //! What the agents' server asks of the app, from its threads.
 use super::{
-    App, Rc, consent,
+    App, Host, Rc, consent,
     consent::{ask, declined, unanswered},
     format_id, on_main, post,
 };
@@ -275,6 +275,7 @@ impl App {
             let _ = profile.core.name_folder(folder, &name);
         }
         self.tell_agents();
+        self.keep_awake().unwrap_or_else(Host::alert);
         // The dots of its tabs go out once it stops.
         let app = Rc::downgrade(self);
         let after = move || {

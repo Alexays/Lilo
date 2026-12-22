@@ -149,6 +149,7 @@ impl App {
                     .borrow_mut()
                     .retain(|_, known| *known != tab);
                 withdraw(tab);
+                self.keep_awake().unwrap_or_else(super::Host::alert);
                 self.list_conversations();
             }
         }
@@ -254,7 +255,10 @@ impl App {
         };
         let asks = row.asks || self.asks_for(tab);
         let followed = profile.core.follow_conversation(tab, &row, asks);
-        followed.unwrap_or_else(super::Host::alert);
+        followed
+            .map_err(Into::into)
+            .and_then(|()| self.keep_awake())
+            .unwrap_or_else(super::Host::alert);
         self.list_conversations();
     }
 
