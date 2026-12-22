@@ -20,7 +20,7 @@
 (deny lsopen)
 (deny process-exec*)
 (allow process-exec* (literal (param "CHECK")))
+; They run from the names Stitch links them under, in the temporary folder.
 (allow process-exec* (with no-sandbox)
-    (literal (string-append (param "HELPERS") "/stitch-helper"))
-    (literal (string-append (param "HELPERS") "/stitch-media"))
-    (literal (string-append (param "HELPERS") "/stitch-gpu")))
+    (subpath (string-append (param "RUN") "/helpers"))
+    (subpath (string-append (param "RUN") "/tmp/stitch-programs")))

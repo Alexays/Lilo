@@ -39,8 +39,12 @@ for try in 1 2 3 4 5 6; do
 done
 
 [ ! -e "$real/Chromium" ] || echo "left out, read by neither app: the user data of a Chromium engine"
-mkdir "$run/home" "$run/tmp"
+mkdir "$run/home" "$run/tmp" "$run/helpers"
+# Stitch links its programs under other names. A file linked from elsewhere too could run under a path the sandbox denies.
+/bin/cp -c "$helpers"/{stitch-helper,stitch-media,stitch-gpu,icudtl.dat} "$run/helpers"
+# The one of calls is the only one that reaches the network by itself: nothing runs in its place.
+: >"$run/helpers/stitch-rtc"
 env -i PATH=/usr/bin:/bin HOME="$run/home" CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" LANG=en_US.UTF-8 \
-	LILO_HELPERS="$helpers" LILO_FOLDER_COPY="$run/copy" LILO_FOLDER_REAL="$real" \
+	LILO_HELPERS="$run/helpers" LILO_FOLDER_COPY="$run/copy" LILO_FOLDER_REAL="$real" \
 	/usr/bin/sandbox-exec -D RUN="$run" -D REAL="$real" -D KEYS="$HOME/Library/Keychains" \
-	-D CHECK="$check" -D HELPERS="$helpers" -f "$(dirname "$(realpath "$0")")/check-folder.sb" "$check"
+	-D CHECK="$check" -f "$(dirname "$(realpath "$0")")/check-folder.sb" "$check"
