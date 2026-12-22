@@ -229,11 +229,8 @@ impl App {
         });
         let weak = Rc::downgrade(self);
         runtime.on_reopen(move |_| {
-            if let Some(app) = weak.upgrade()
-                && app.leave_background()
-                && let Some(front) = app.front()
-            {
-                front.window.focus();
+            if let Some(app) = weak.upgrade().filter(|app| app.in_background()) {
+                app.show_lilo();
             }
             true
         });

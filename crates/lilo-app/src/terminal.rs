@@ -13,9 +13,10 @@ mod tint;
 use super::{
     App, Host, Id, Rc, Result, Value, ViewHandle,
     addons::{event, object, string},
+    agents::consent,
     changes,
     changes::git,
-    chrome, json, page, parse_id,
+    chrome, conversations, json, page, parse_id,
     profiles::Profile,
     served::{Served, empty, response},
     tabs,
@@ -91,15 +92,8 @@ pub(super) fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
     // Refused outside a bundle, where notifications are too.
     let _ = Notifications::on_click(|id, _| {
-        if let Some(app) = self::app()
-            && let Some(tab) = ["terminal.", super::conversations::NOTIFICATION]
-                .iter()
-                .find_map(|start| id.strip_prefix(start))
-                .and_then(parse_id)
-            && let Some(host) = app.window_of(tab)
-        {
-            host.window.focus();
-            host.go_to_tab(tab).unwrap_or_else(Host::alert);
+        if let Some(app) = self::app() {
+            app.open_notification(id);
         }
     });
 }
@@ -342,6 +336,20 @@ fn notification(id: Id) -> String {
 }
 
 impl App {
+    fn open_notification(&self, id: &str) {
+        if id.starts_with(consent::NOTIFICATION) {
+            return self.show_lilo();
+        }
+        let mut starts = ["terminal.", conversations::NOTIFICATION].into_iter();
+        let tab = starts.find_map(|start| id.strip_prefix(start));
+        if let Some(tab) = tab.and_then(parse_id)
+            && let Some(host) = self.window_of(tab)
+        {
+            host.window.focus();
+            host.go_to_tab(tab).unwrap_or_else(Host::alert);
+        }
+    }
+
     /// The windows show other tabs: what printed out of sight has been read.
     pub fn terminals_shown(&self) {
         for session in self.terminals.sessions() {

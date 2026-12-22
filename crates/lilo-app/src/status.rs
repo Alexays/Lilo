@@ -118,14 +118,23 @@ impl App {
 
     fn choose_status(&self, command: &str) {
         if command != "letSleep" {
-            self.leave_background();
-            if let Some(front) = self.front() {
-                front.window.focus();
-            }
+            self.show_lilo();
         }
         if command != "showLilo" {
             self.choose(command);
         }
+    }
+
+    /// Brings the front window back, and Lilo to the Dock.
+    pub fn show_lilo(&self) {
+        self.leave_background();
+        if let Some(front) = self.front() {
+            front.window.focus();
+        }
+    }
+
+    pub const fn in_background(&self) -> bool {
+        self.status.background.get()
     }
 
     /// Whether closing the last window leaves Lilo running, for the agents that come.
@@ -153,16 +162,14 @@ impl App {
         }
     }
 
-    /// Back in the Dock, as a window shows again. False when it was there.
-    pub fn leave_background(&self) -> bool {
-        let left = self.status.background.replace(false);
-        if left {
+    /// Back in the Dock, as a window shows again.
+    pub fn leave_background(&self) {
+        if self.status.background.replace(false) {
             if let Some(runtime) = self.runtime() {
                 runtime.set_activation_policy(ActivationPolicy::Regular);
             }
             self.show_status();
         }
-        left
     }
 }
 

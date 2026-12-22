@@ -26,7 +26,7 @@ use std::{
     sync::{Arc, mpsc},
     time::Duration,
 };
-use stitch_sdk::window::{Dialog, Notifications, WindowApp};
+use stitch_sdk::window::{Attention, Dialog, Notifications, WindowApp};
 
 /// Starts the identifier of a conversation's notification, which its tab ends.
 pub(super) const NOTIFICATION: &str = "lilo.conversation.";
@@ -39,6 +39,8 @@ pub(super) struct Conversations {
     /// The conversations on screen in each window.
     shown: RefCell<HashMap<u64, HashSet<Id>>>,
     telling: Cell<bool>,
+    /// The Dock's icon asks for the user until a conversation is answered or seen.
+    attention: RefCell<Option<Attention>>,
     /// The hidden terminals of the sign-ins that run, by conversation.
     hidden: RefCell<HashMap<Id, Arc<terminal::session::Session>>>,
     /// The terminal tabs a sign-in runs in, and who it is for.
@@ -195,9 +197,14 @@ impl App {
                     let asked = host.asks(tab).filter(|title| !title.is_empty());
                     let asked = asked.unwrap_or_else(|| say("Waiting for your answer"));
                     Self::notify_conversation(&host, tab, &asked, true);
+                    let attention = self.runtime().map(|runtime| runtime.request_attention());
+                    self.conversations.attention.replace(attention);
                 }
             }
-            News::Answered(tab) => withdraw(tab),
+            News::Answered(tab) => {
+                withdraw(tab);
+                self.conversations.attention.take();
+            }
             News::Done(tab, said) => {
                 if !self.sees(tab) {
                     host.mark_unread(tab);

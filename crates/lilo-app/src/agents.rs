@@ -1,7 +1,7 @@
 //! Local agents at work: who is connected, where each one's tabs are and what the user is asked about them. Their
 //! server's threads bring each step here, to the main thread, which owns the windows and the pages.
 mod clients;
-mod consent;
+pub(super) mod consent;
 mod desk;
 mod office;
 pub(super) mod pages;
