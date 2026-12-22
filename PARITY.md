@@ -1,6 +1,6 @@
 # Parity
 
-What lilo-app has to do before it replaces the Swift app. `crates/lilo-app/tests/parity.rs` checks the commands and events against the interface and the sources.
+What lilo-app has to do before it replaces the Swift app. `crates/lilo-app/tests/parity.rs` checks the commands, events and settings against the interface and the sources.
 
 States: `done` names the test that covers it, `untested` is written without one, `missing` is not written, with the Stitch API it waits for if there is one, `dropped` was given up with the maintainer's agreement.
 
@@ -397,6 +397,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | profileExtensionsLoaded | untested | |
 | profileStats | done | crates/lilo-app/tests/restore/stats.rs |
 | profileUpdated | done | crates/lilo-app/tests/support/events.rs |
+| quitHeld | done | crates/lilo-app/src/quit.rs |
 | reduceTransparencyChanged | done | crates/lilo-app/src/system.rs |
 | responsiveModeChanged | done | crates/lilo-app/tests/support/tools.rs |
 | runningApps | done | crates/lilo-app/src/system.rs |
@@ -453,6 +454,97 @@ States: `done` names the test that covers it, `untested` is written without one,
 | windowFullscreenChanged | untested | |
 | zoomChanged | done | crates/lilo-app/tests/support/events.rs |
 | zoomLevelsLoaded | done | crates/lilo-app/tests/support/events.rs |
+
+## Settings
+
+Every setting the interface writes. One is `missing` when neither the app nor the interface, past its settings and onboarding, reads it.
+
+| Name | State | Proof |
+| --- | --- | --- |
+| addressPlacement | done | lilo-ui/src/stores/tabLayout.test.ts |
+| agentActionLog | done | crates/lilo-core/src/agents/log.rs |
+| agentAlwaysAllowedSites | untested | |
+| agentAskBeforeActions | untested | |
+| agentBackgroundHost | untested | |
+| agentCommands | done | crates/lilo-app/tests/support/agents.rs |
+| agentControlEnabled | done | crates/lilo-app/tests/support/agents.rs |
+| agentConversationPlacement | done | crates/lilo-app/tests/support/agents.rs |
+| agentSystemPrompt | untested | |
+| agentSystemPromptText | untested | |
+| agentsEnabled | done | crates/lilo-app/tests/support/agents.rs |
+| agentsHidden | done | lilo-ui/e2e/agentList.spec.ts |
+| agentsLastAgent | done | lilo-ui/e2e/agentReadiness.spec.ts |
+| agentsLastProject | untested | |
+| agentsNotifyDone | untested | |
+| agentsProjectFolders | untested | |
+| appIcon | untested | |
+| askDownloadLocation | untested | |
+| autoDeviceSwitching | untested | |
+| autoUpdateExtensions | untested | |
+| autoplayPolicy | done | crates/lilo-app/tests/support/settings.rs |
+| blockerAnnoyances | untested | |
+| blockerBadware | untested | |
+| blockerCookieNotices | done | crates/lilo-app/src/filters.rs |
+| blockerRegional | untested | |
+| blockerTrackers | done | crates/lilo-app/src/filters.rs |
+| clearSiteDataOnQuit | done | crates/lilo-app/tests/support/quit.rs |
+| contentBlockerAllowedDomains | done | crates/lilo-app/src/filters.rs |
+| contentBlockerEnabled | done | crates/lilo-app/src/filters.rs |
+| defaultZoom | done | crates/lilo-app/tests/support/settings.rs |
+| emojiRecent | done | lilo-ui/e2e/spaceEditor.spec.ts |
+| emojiSkinTone | done | lilo-ui/e2e/spaceEditor.spec.ts |
+| emptyWindowOnLaunch | untested | |
+| externalLinkDefault | done | crates/lilo-app/tests/support/system.rs |
+| externalLinkRules | done | crates/lilo-app/src/links.rs |
+| folderAutoLockMinutes | missing | waits for Stitch to tell when the user leaves: `WindowApp::on_away(handler)` for the locked screen, sleep and another session, `WindowApp::idle_time() -> Duration` |
+| fullRefreshRate | missing | waits for a frame rate limit in Stitch: `full_refresh_rate: bool` in ProfileSettings, off to draw at 60 a second |
+| hiddenElements | done | crates/lilo-app/src/filters.rs |
+| hideSpaceNames | done | lilo-ui/e2e/spaceLabel.spec.ts |
+| holdToQuit | done | crates/lilo-app/src/quit.rs |
+| httpsOnly | untested | |
+| lifecyclePreset | untested | |
+| littleWindowHotKey | untested | |
+| locale | untested | |
+| meetingCard | untested | |
+| minimumFontSize | done | crates/lilo-app/tests/support/settings.rs |
+| onboardingUsage | untested | |
+| peekPinnedTabLinks | done | crates/lilo-app/tests/support/peek.rs |
+| permissionDefault.location | done | crates/lilo-app/tests/support/settings.rs |
+| permissionDefault.media | done | crates/lilo-app/tests/support/settings.rs |
+| permissionDefault.notifications | done | crates/lilo-app/tests/support/settings.rs |
+| pinnedExtensions | done | lilo-ui/src/stores/extensionPins.test.ts |
+| preloadTopHit | done | lilo-ui/src/stores/commandBarPreload.test.ts |
+| preventCrossSiteTracking | untested | |
+| searchEngine | done | lilo-ui/src/stores/commandBarSearch.test.ts |
+| searchEngines | untested | |
+| searchSuggestions | done | crates/lilo-app/tests/support/guard.rs |
+| seasonalAppIcon | untested | |
+| seenTips | done | lilo-ui/e2e/onboarding.spec.ts |
+| sendGPC | missing | waits for `global_privacy_control: bool` in ProfileSettings: Stitch always sends Sec-GPC |
+| showDevelopMenu | done | crates/lilo-app/src/menus/tests.rs |
+| sidebarFoldedTrays | untested | |
+| sidebarGroupByProject | untested | |
+| sidebarGroupByType | done | lilo-ui/e2e/tabStacks.spec.ts |
+| sidebarNeverStack | done | crates/lilo-app/tests/support/menus.rs |
+| sidebarStackTabs | done | lilo-ui/e2e/tabStacks.spec.ts |
+| singleWindow | done | crates/lilo-app/tests/support/settings.rs |
+| tabGlance | done | lilo-ui/src/stores/tabPreview.test.ts |
+| tabGlanceSize | done | lilo-ui/e2e/tabPreview.spec.ts |
+| tabPosition | done | lilo-ui/src/stores/tabLayout.test.ts |
+| terminalEnabled | untested | |
+| terminalFontFamily | untested | |
+| terminalFontSize | untested | |
+| terminalLidBatteryFloor | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
+| terminalLidClosed | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
+| terminalLidFreezeApps | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
+| terminalLidMaxHours | untested | |
+| terminalLidNeverFreeze | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
+| terminalNotifyLongCommands | untested | |
+| terminalOptionAsMeta | untested | |
+| terminalPreventSleep | untested | |
+| terminalScrollbackMB | untested | |
+| terminalTheme | untested | |
+| theme | untested | |
 
 ## Shortcuts
 
