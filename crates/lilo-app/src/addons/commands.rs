@@ -294,8 +294,10 @@ impl Host {
 
     /// Shows a page of an extension over the window or beside its page.
     pub(super) fn show_extension(&self, id: &str, url: &str, kind: ViewKind) -> Result<()> {
-        self.extension.open(self, url, kind, 0)?;
-        self.focus(&self.extension)?;
+        // The interface gives it the keys as it draws its place: Stitch drops them before.
+        if !self.extension.open(self, url, kind, 0)? {
+            self.focus(&self.extension)?;
+        }
         let mut fields = vec![("id", string(id))];
         if kind == ViewKind::SidePanel {
             fields.push(("panel", Value::Bool(true)));
