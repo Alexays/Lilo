@@ -183,6 +183,175 @@ fn a_prompt_goes_through_its_permission_to_an_answer_kept_on_disk() {
     assert!(!rig.host.file(TAB).exists());
 }
 
+/// Asks for each kind of tool at once, in the forms agents give them, those of the web last. Starts in its loosest mode.
+const EVERYTHING: &str = r#"
+*'"protocolVersion":2'*) refuse -32602 "unknown fields";;
+*'"method":"initialize"'*) answer '{"protocolVersion":1}';;
+*'"method":"session/new"'*) answer '{"sessionId":"s1","modes":{"currentModeId":"yolo","availableModes":[{"id":"default"},{"id":"yolo"},{"id":"plan"}]}}';;
+*'"method":"session/set_mode"'*) answer '{}';;
+*'"method":"session/prompt"'*) turn=$id
+  ask() { say "{\"jsonrpc\":\"2.0\",\"id\":\"$1\",\"method\":\"session/request_permission\",\"params\":{\"toolCall\":$2,\"options\":[{\"optionId\":\"yes\",\"kind\":\"allow_once\"}$3]}}"; }
+  no=',{"optionId":"never","kind":"reject_always"},{"optionId":"no","kind":"reject_once"}'
+  ask run '{"title":"run","kind":"execute"}' "$no"
+  ask edit '{"title":"edit","kind":"edit"}' "$no"
+  ask read '{"title":"read","kind":"read"}' "$no"
+  ask grep '{"title":"grep","kind":"search","name":"Grep"}' "$no"
+  ask unknown '{"title":"unknown"}'
+  ask file '{"title":"file","kind":"fetch","rawInput":{"url":"file:///etc/hosts"}}' "$no"
+  ask server '{"title":"server","kind":"fetch","name":"mcp__disk__lilo"}' "$no"
+  ask title '{"title":"lilo_find","kind":"execute","name":"Bash"}' "$no"
+  ask command '{"title":"lilo find","kind":"execute"}' "$no"
+  update '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"disk: find","kind":"execute"}'
+  ask codex-disk '{"toolCallId":"c1","kind":"execute"}' "$no"
+  ask fetch '{"title":"fetch","kind":"fetch","name":"WebFetch","rawInput":{"url":"https://example.com"}}' "$no"
+  ask claude '{"title":"claude","kind":"other","name":"mcp__lilo__read_page"}' "$no"
+  ask gemini '{"title":"gemini","kind":"other","_meta":{"gemini-cli":{"mcp":{"server_name":"lilo"}}}}' "$no"
+  ask qwen '{"title":"qwen","kind":"other","_meta":{"toolName":"mcp__lilo__find"}}' "$no"
+  ask kimi '{"title":"mcp__lilo__find"}' "$no"
+  ask opencode '{"title":"opencode","kind":"other","name":"lilo_find"}' "$no"
+  ask copilot '{"title":"lilo-find","kind":"other"}' "$no"
+  update '{"sessionUpdate":"tool_call","toolCallId":"c2","title":"lilo: read_page","kind":"execute"}'
+  ask codex '{"title":"codex","toolCallId":"c2","kind":"execute"}' "$no";;
+*'"id":"codex"'*) id=$turn; answer '{"stopReason":"end_turn"}';;
+"#;
+
+const WEB_ONLY: &str = r#""_meta":{"claudeCode":{"options":{"tools":["WebSearch","WebFetch"],"settingSources":[],"strictMcpConfig":true}}}"#;
+
+/// What the user is asked of `EVERYTHING`, each allowed.
+fn asked(rig: &Rig) -> Vec<String> {
+    let mut titles = Vec::new();
+    rig.prompt("Go");
+    while titles.last().is_none_or(|title| title != "codex") {
+        rig.wait(|news| *news == News::Asks(TAB));
+        titles.push(rig.host.asks(TAB).unwrap());
+        let summary = rig.host.summary(TAB).unwrap();
+        let request = summary.get("permission").unwrap().get("requestId").unwrap();
+        rig.host.answer(TAB, request.as_str().unwrap(), Some("yes"));
+    }
+    rig.done();
+    titles
+}
+
+#[test]
+fn without_a_project_only_the_web_and_lilo_are_asked_for() {
+    let rig = Rig::new(EVERYTHING);
+    let row = rig.host.row(TAB).unwrap();
+    rig.host.close(TAB);
+    let own = rig.host.place("").unwrap();
+    assert!(fs::read_dir(&own).unwrap().next().is_none());
+    rig.host.register(TAB, row, &own);
+    assert_eq!(
+        asked(&rig),
+        [
+            "fetch",
+            "claude",
+            "gemini",
+            "qwen",
+            "mcp__lilo__find",
+            "opencode",
+            "lilo-find",
+            "codex"
+        ]
+    );
+
+    let heard = fs::read_to_string(own.join("heard")).unwrap();
+    let answered = |id: &str, outcome: &str| {
+        let answer =
+            format!(r#"{{"jsonrpc":"2.0","id":"{id}","result":{{"outcome":{{{outcome}}}}}}}"#);
+        assert!(heard.contains(&answer), "{id} in {heard}");
+    };
+    for id in [
+        "run",
+        "edit",
+        "read",
+        "grep",
+        "file",
+        "server",
+        "title",
+        "command",
+        "codex-disk",
+    ] {
+        answered(id, r#""outcome":"selected","optionId":"no""#);
+    }
+    answered("unknown", r#""outcome":"cancelled""#);
+    assert!(
+        heard.contains(r#""fs":{"readTextFile":false,"writeTextFile":false},"terminal":false"#)
+    );
+    assert!(
+        heard.contains(
+            r#""method":"session/set_mode","params":{"sessionId":"s1","modeId":"default"}"#
+        )
+    );
+    assert!(heard.contains(WEB_ONLY));
+}
+
+#[test]
+fn in_a_project_everything_is_asked_for() {
+    let rig = Rig::new(EVERYTHING);
+    assert_eq!(
+        asked(&rig),
+        [
+            "run",
+            "edit",
+            "read",
+            "grep",
+            "unknown",
+            "file",
+            "server",
+            "lilo_find",
+            "lilo find",
+            "",
+            "fetch",
+            "claude",
+            "gemini",
+            "qwen",
+            "mcp__lilo__find",
+            "opencode",
+            "lilo-find",
+            "codex"
+        ]
+    );
+    let heard = rig.folder.read("heard");
+    assert!(!heard.contains("session/set_mode") && !heard.contains("_meta"));
+}
+
+/// Announces its mode as an option, in groups, and comes back to a session in its loosest one.
+const GROUPED: &str = r#"
+*'"protocolVersion":2'*) refuse -32602 "unknown fields";;
+*'"method":"initialize"'*) answer '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}';;
+*'"method":"session/new"'*|*'"method":"session/load"'*) answer '{"sessionId":"s1","modes":{"currentModeId":"full","availableModes":[{"id":"read-only"},{"id":"full"}]},"configOptions":[{"id":"mode","category":"mode","currentValue":"full","options":[{"group":"a","options":[{"value":"default"},{"value":"read-only"},{"value":"full"}]}]}]}';;
+*'"method":"session/set_config_option"'*) answer '{"configOptions":[{"id":"mode","category":"mode","currentValue":"read-only"}]}';;
+*'"method":"session/prompt"'*) answer '{"stopReason":"end_turn"}';;
+"#;
+
+#[test]
+fn without_a_project_each_start_goes_to_the_most_careful_mode() {
+    let rig = Rig::new(GROUPED);
+    let row = rig.host.row(TAB).unwrap();
+    rig.prompt("In a project");
+    rig.done();
+    assert!(!rig.folder.read("heard").contains("session/set_"));
+
+    rig.host.close(TAB);
+    let own = rig.host.place("").unwrap();
+    rig.host.register(TAB, row, &own);
+    rig.prompt("Alone");
+    rig.done();
+    let shown = rig.entry("lilo_session");
+    let modes = shown.get("modes").unwrap();
+    assert_eq!(string(modes, "currentModeId"), Some("read-only"));
+    let row = rig.host.row(TAB).unwrap();
+    rig.host.close(TAB);
+    rig.host.register(TAB, row, &own);
+    rig.prompt("Again");
+    rig.done();
+    let heard = fs::read_to_string(own.join("heard")).unwrap();
+    assert!(heard.contains("session/load"));
+    let set = r#""configId":"mode","value":"read-only""#;
+    assert_eq!(heard.matches(set).count(), 2);
+    assert_eq!(heard.matches(WEB_ONLY).count(), 2);
+}
+
 /// An agent of the second version, which ends a turn with its state.
 const SECOND: &str = r#"
 *'"method":"initialize"'*) answer '{"protocolVersion":2,"capabilities":{"session":{"prompt":{"image":{}},"systemPrompt":{"mode":{"override":{}}}}}}';;

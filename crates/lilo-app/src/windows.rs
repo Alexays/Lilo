@@ -24,19 +24,26 @@ use super::{
     spelling,
     spotlight::Spotlight,
     status::Status,
-    surfaces, tabs,
+    surfaces, system, tabs,
     terminal::{self, Terminals},
     tools,
     updates::Updates,
     usage::Usage,
     words,
 };
-use lilo_core::handler::{Opening, app::AppCore};
+use lilo_core::{
+    handler::{Opening, app::AppCore},
+    outside::outside,
+};
 use lilo_store::app;
-use std::{rc::Weak, sync::Arc, time::Duration};
+use std::{
+    rc::Weak,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use stitch_sdk::{
     Size,
-    window::{HotKey, Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
+    window::{HotKey, Rect, TitlebarStyle, WindowConfig, WindowEvent},
 };
 
 pub(super) type Create = fn(&WindowConfig) -> stitch_sdk::Result<Window>;
@@ -76,6 +83,7 @@ pub(super) struct App {
     pub sharing: RefCell<Vec<Id>>,
     pub usage: Usage,
     pub hot_key: RefCell<Option<HotKey>>,
+    pub keys: RefCell<Option<system::Keys>>,
     /// The quit shortcut, while it has to be held.
     pub hold: Cell<Keys>,
     /// The file of the icon shown, empty for the package's own.
@@ -84,6 +92,8 @@ pub(super) struct App {
     pub devices: Watched,
     pub meetings: Meetings,
     pub spotlight: Spotlight,
+    /// When the folders left open may lock.
+    pub guard: Cell<Option<Instant>>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -153,12 +163,14 @@ impl App {
             sharing: RefCell::default(),
             usage: Usage::default(),
             hot_key: RefCell::default(),
+            keys: RefCell::default(),
             hold: Cell::default(),
             icon: RefCell::default(),
             status: Status::default(),
             devices: Watched::default(),
             meetings: Meetings::default(),
             spotlight: Spotlight::default(),
+            guard: Cell::default(),
         });
         addons::listen(&app);
         tools::listen();
@@ -232,9 +244,19 @@ impl App {
                 app.choose(command);
             }
         });
-        super::system::follow(runtime);
+        system::follow(runtime);
+        let app = Rc::downgrade(self);
+        runtime.on_away(move |away| {
+            if let Some(app) = app.upgrade().filter(|_| away) {
+                app.lock_folders().unwrap_or_else(Host::alert);
+            }
+        });
         self.follow_intents(runtime);
         self.hear_keys(None);
+        let app = Rc::downgrade(self);
+        runtime.on_keys(Some(Box::new(move |event| {
+            app.upgrade().is_some_and(|app| app.press(event))
+        })));
         self.hear_anywhere();
         let app = Rc::downgrade(self);
         // Opening a window here would run inside the callback the system waits on.
@@ -398,7 +420,7 @@ impl App {
         let hints = String::from_utf8(self.shortcuts.borrow().hints())?;
         let boot = format!(
             r#"window.__liloBootstrapEvents=[{{"biometricsAvailable":{},{},{hints}];"#,
-            Secrets::biometrics_available(),
+            outside().has_biometrics(),
             initial.trim_start_matches('{'),
         );
         let window = (self.create)(&WindowConfig {
@@ -593,7 +615,7 @@ impl Host {
         }
     }
 
-    fn window_event(self: &Rc<Self>, event: WindowEvent) {
+    pub(super) fn window_event(self: &Rc<Self>, event: WindowEvent) {
         let notify = |event: &str, key: &str, value: bool| {
             let msg = format!(r#"{{"event":"{event}","{key}":{value}}}"#);
             chrome::send(self.id, msg.as_bytes());

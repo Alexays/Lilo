@@ -29,6 +29,7 @@ fn main() -> Result<()> {
         std::fs::create_dir(&root)?;
     }
     let dir = support::fixture::profile(&root);
+    let around = support::around::Around::install();
     let context: &Context = Box::leak(Box::new(Context::new()?));
     let (app, b) = support::fixture::open(context, &dir, support::fixture::offscreen)?;
     let key = |_: &_| panic!("a second Lilo opened the folder");
@@ -134,6 +135,21 @@ fn main() -> Result<()> {
     if runs("share") {
         support::share::exercise(&b, &app)?;
     }
+    if runs("locks") {
+        support::locks::exercise(&b, &app, &url, &around)?;
+    }
+    if runs("keys") {
+        support::keys::exercise(&b, &app, &url)?;
+    }
+    if runs("little") {
+        support::little::exercise(&b, &app, &url, &around)?;
+    }
+    if runs("shell") {
+        support::shell::exercise(&b, &app, &url, &root, &around)?;
+    }
+    if runs("extensions") {
+        support::extensions::exercise(&b, &app, &dir, &around)?;
+    }
     if runs("settings") {
         support::settings::exercise(&b, &app)?;
     }
@@ -146,12 +162,15 @@ fn main() -> Result<()> {
         if step.split(',').any(|step| step == "quit") {
             support::quit::check(&app, context, &root)?;
         }
-        stitch_sdk::wait_for_profile_writes();
+        if step.split(',').any(|step| step == "crash") {
+            support::shell::after_crash(context, &app, &dir)?;
+        }
         return Ok(std::fs::remove_dir_all(root)?);
     }
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
     support::editor::check(context, &app, &dir)?;
+    support::shell::after_crash(context, &app, &dir)?;
     support::quit::check(&app, context, &root)?;
     std::fs::remove_dir_all(root)?;
     Ok(())

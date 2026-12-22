@@ -175,7 +175,7 @@ fn every_text_has_its_words_in_every_catalog() {
                 texts(&path, out);
                 continue;
             }
-            if path.ends_with("tests.rs") {
+            if path.extension().is_none_or(|kind| kind != "rs") || path.ends_with("tests.rs") {
                 continue;
             }
             let source = std::fs::read_to_string(path).unwrap();

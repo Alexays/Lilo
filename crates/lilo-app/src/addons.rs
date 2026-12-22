@@ -84,6 +84,8 @@ struct Addon {
     manifest: Option<Manifest>,
     /// Why it cannot run; it is not tried again until the user acts on it.
     error: String,
+    /// Whether the diagnostics lack `error`.
+    unlogged: bool,
     /// Its copy was changed for WebKit, and does not run here.
     prepared: bool,
     /// What its load ends: an action of the user's, or a "reinstall" of Lilo's own.
@@ -109,6 +111,7 @@ impl Addon {
             access,
             manifest: None,
             error: String::new(),
+            unlogged: false,
             prepared: false,
             pending: None,
             available: String::new(),
@@ -136,6 +139,7 @@ impl Addon {
             Ok(manifest) => self.manifest = Some(manifest),
             Err(error) => self.error = error.to_string(),
         }
+        self.unlogged = !self.error.is_empty();
         self.prepared = prepared;
         if prepared {
             self.error = say("Couldn't load extension");
@@ -443,6 +447,7 @@ impl Catalog {
         self.log.drain(..extra);
         if let Some(item) = self.get_mut(id) {
             item.error = error;
+            item.unlogged = false;
         }
     }
 
@@ -573,10 +578,17 @@ impl Profiles {
             item.wanted(false, false).is_some()
                 && extensions::stitch_id(regular, &item.id).is_none()
         };
-        let refused = catalog.items.iter().filter(refused);
-        let refused: Vec<_> = refused.map(|item| item.id.clone()).collect();
-        for id in refused {
-            catalog.fail(&id, say("Couldn't load extension"));
+        let failure = |item: &Addon| {
+            let error = if refused(&item) {
+                say("Couldn't load extension")
+            } else {
+                item.unlogged.then(|| item.error.clone())?
+            };
+            Some((item.id.clone(), error))
+        };
+        let failed: Vec<_> = catalog.items.iter().filter_map(failure).collect();
+        for (id, error) in failed {
+            catalog.fail(&id, error);
         }
     }
 

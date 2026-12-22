@@ -132,7 +132,7 @@ fn the_list_says_what_the_app_handles() {
                 "Settings" => {
                     all.contains(&format!("\"{name}\"")) || settings.get(name) == Some(&true)
                 }
-                _ => state != "missing",
+                _ => !matches!(state, "missing" | "dropped"),
             };
             let known = match state {
                 "missing" | "dropped" => !handled,

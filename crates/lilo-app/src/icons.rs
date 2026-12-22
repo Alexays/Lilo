@@ -2,7 +2,7 @@
 //! AppIcons/ and at 128 pixels in the interface's app-icons/ (scripts/package-app-rs.sh).
 use super::{App, Host, chrome};
 use lilo_store::history::local_date;
-use std::fmt::Write as _;
+use std::{fmt::Write as _, path::Path};
 
 const VARIANTS: [&str; 11] = [
     "classic",
@@ -87,22 +87,8 @@ impl App {
 impl Host {
     /// `appIconsLoaded`, with those the package has.
     pub(super) fn list_icons(&self) {
-        let folder = self
-            .app
-            .package
-            .resource("build/chrome-ui")
-            .join("app-icons");
-        let mut out = String::from(r#"{"event":"appIconsLoaded","icons":["#);
-        let shipped = |variant: &&&str| folder.join(format!("{variant}.png")).exists();
-        for (at, variant) in VARIANTS.iter().filter(shipped).enumerate() {
-            let comma = if at > 0 { "," } else { "" };
-            let _ = write!(
-                out,
-                r#"{comma}{{"id":"{variant}","dataURL":"./app-icons/{variant}.png","seasonalDataURL":"./app-icons/{variant}-seasonal.png"}}"#
-            );
-        }
-        out.push_str("]}");
-        chrome::send(self.id, out.as_bytes());
+        let interface = self.app.package.resource("build/chrome-ui");
+        chrome::send(self.id, listed(&interface.join("app-icons")).as_bytes());
     }
 }
 
@@ -113,9 +99,42 @@ impl super::Browser {
     }
 }
 
+fn listed(folder: &Path) -> String {
+    let mut out = String::from(r#"{"event":"appIconsLoaded","icons":["#);
+    let shipped = |variant: &&&str| folder.join(format!("{variant}.png")).exists();
+    for (at, variant) in VARIANTS.iter().filter(shipped).enumerate() {
+        let comma = if at > 0 { "," } else { "" };
+        let _ = write!(
+            out,
+            r#"{comma}{{"id":"{variant}","dataURL":"./app-icons/{variant}.png","seasonalDataURL":"./app-icons/{variant}-seasonal.png"}}"#
+        );
+    }
+    out.push_str("]}");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icons_offered_are_those_the_package_has() {
+        let folder = std::env::temp_dir().join(format!("lilo-icons-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in ["night.png", "classic.png", "other.png"] {
+            std::fs::write(folder.join(file), "").unwrap();
+        }
+        let event = listed(&folder);
+        std::fs::remove_dir_all(folder).unwrap();
+        let icon = |id| {
+            format!(
+                r#"{{"id":"{id}","dataURL":"./app-icons/{id}.png","seasonalDataURL":"./app-icons/{id}-seasonal.png"}}"#
+            )
+        };
+        let (classic, night) = (icon("classic"), icon("night"));
+        let expected = format!(r#"{{"event":"appIconsLoaded","icons":[{classic},{night}]}}"#);
+        assert_eq!(event, expected);
+    }
 
     #[test]
     fn a_season_dresses_the_icon_on_its_days() {
@@ -147,8 +166,7 @@ mod tests {
 
     #[test]
     fn app_icons_loaded_and_shown_come_from_files_that_exist() {
-        let images =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Lilo/Resources/AppIcons");
+        let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Lilo/Resources/AppIcons");
         assert_eq!(file("classic", None), "");
         for variant in VARIANTS {
             for season in [None, Some("halloween"), Some("lunar"), Some("easter")] {

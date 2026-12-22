@@ -38,6 +38,8 @@ struct Agent<'a> {
     app: &'a WindowApp,
     out: UnixStream,
     told: mpsc::Receiver<String>,
+    /// What Lilo calls its tab.
+    tab: u32,
 }
 
 impl<'a> Agent<'a> {
@@ -52,7 +54,12 @@ impl<'a> Agent<'a> {
                 }
             }
         });
-        Ok(Self { app, out, told })
+        Ok(Self {
+            app,
+            out,
+            told,
+            tab: 0,
+        })
     }
 
     fn ask(&mut self, method: &str, params: &str) -> Result<String> {
@@ -74,7 +81,8 @@ impl<'a> Agent<'a> {
     }
 
     fn hover(&mut self, x: u32, y: u32) -> Result<()> {
-        let at = format!(r#"{{"tabId":1,"action":"hover","coordinate":[{x},{y}]}}"#);
+        let tab = self.tab;
+        let at = format!(r#"{{"tabId":{tab},"action":"hover","coordinate":[{x},{y}]}}"#);
         let said = self.call("computer", &at)?;
         assert!(said.contains("Hovered "), "{said}");
         Ok(())
@@ -115,10 +123,14 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str, root: &Path) -> Result<
     let mut made = String::new();
     let welcomed = (0..20).any(|_| {
         made = agent.call("tabs_create_mcp", "{}").unwrap();
-        made.contains("Tab ID: 1")
+        let number = made.split_once("Tab ID: ").map(|(_, rest)| {
+            let end = rest.find(|c: char| !c.is_ascii_digit());
+            rest[..end.unwrap_or(rest.len())].parse()
+        });
+        number.is_some_and(|number| number.map(|number| agent.tab = number).is_ok())
     });
     assert!(welcomed, "{made}");
-    let page = format!(r#"{{"tabId":1,"url":"{url}driven"}}"#);
+    let page = format!(r#"{{"tabId":{},"url":"{url}driven"}}"#, agent.tab);
     agent.call("navigate", &page)?;
 
     agent.hover(40, 50)?;

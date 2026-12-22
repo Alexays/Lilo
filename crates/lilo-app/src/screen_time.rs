@@ -34,17 +34,23 @@ impl Host {
     /// Tells the page of each pane. The browsing of an agent is not the user's. From the source tree nothing is told:
     /// the pages of tests never reach the user's record.
     pub(super) fn tell_screen_time(&self) {
-        if !self.app.package.shipped {
-            return;
+        if self.app.package.shipped {
+            for (name, page) in self.usage() {
+                // Refused for a malformed address, and where the system has no such record.
+                let _ = self.window.report_usage(self.child, name, page.as_ref());
+            }
         }
+    }
+
+    /// Each pane on screen, with the page the user browses there.
+    pub(super) fn usage(&self) -> Vec<(&'static str, Option<UsagePage>)> {
         let private = self.private_space().is_some();
-        for (name, tab) in self.panes.shown() {
+        let panes = self.panes.shown().map(|(name, tab)| {
             let state = page::view(tab).and_then(|view| view.state().ok());
             let private = private || self.app.drives(tab);
-            let page = state.and_then(|state| told(state.url(), private));
-            // Refused for a malformed address, and where the system has no such record.
-            let _ = self.window.report_usage(self.child, name, page.as_ref());
-        }
+            (name, state.and_then(|state| told(state.url(), private)))
+        });
+        panes.collect()
     }
 
     /// A page the system covers goes silent.
@@ -57,7 +63,7 @@ impl Host {
         });
     }
 
-    fn silence(&self, name: &str) -> Result<()> {
+    pub(super) fn silence(&self, name: &str) -> Result<()> {
         let mut shown = self.panes.shown();
         if let Some((_, tab)) = shown.find(|&(pane, _)| pane == name) {
             self.core().pause_media(tab)?;
