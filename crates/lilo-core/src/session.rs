@@ -12,7 +12,8 @@ use stitch_sdk::{
 };
 
 /// The keys of the site policies.
-const POLICY_KEYS: [&str; 4] = [
+const POLICY_KEYS: [&str; 5] = [
+    "autoplayPolicy",
     "httpsOnly",
     "defaultZoom",
     "preventCrossSiteTracking",
@@ -231,6 +232,12 @@ fn apply_policies(settings: &Settings, profile: u64, session: &mut Session) -> b
             CookiePolicy::Allow
         },
         zoom_percent: default_zoom(settings),
+        // Stitch never stops a silent one, so "all" stops as much as "audio".
+        autoplay: if settings.get("autoplayPolicy", |v| v == Some("none")) {
+            PolicyToggle::On
+        } else {
+            PolicyToggle::Off
+        },
         ..SitePolicy::default()
     };
     let sites = &mut session.sites;

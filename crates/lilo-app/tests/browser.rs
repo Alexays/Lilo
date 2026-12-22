@@ -109,6 +109,9 @@ fn main() -> Result<()> {
     if runs("share") {
         support::share::exercise(&b, &app)?;
     }
+    if runs("settings") {
+        support::settings::exercise(&b, &app)?;
+    }
     if step.is_some() {
         return Ok(std::fs::remove_dir_all(root)?);
     }
