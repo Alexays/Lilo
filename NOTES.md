@@ -956,6 +956,18 @@ macOS may ask before giving a differently signed build the Swift app's key. Not 
 The cookie file has one format since Stitch 3109ac6831. Site storage does not: this engine rewrites localStorage, IndexedDB and service worker files as version 2, and Cache API files as version 3, which an older engine takes for damaged. Before going back to a Lilo whose engine predates them, keep a copy of the folder.
 Extensions installed by the Swift app are not read. Folders of the Swift tests (LILO_APP_SUPPORT_DIR) keep their key in a file, which lilo-app does not read.
 
+## Import and onboarding
+
+lilo_store::import::scan lists the installed browsers of a home folder and what each profile has. Its readers turn one kind of one profile into JSON: Bookmarks and session.rs (the SNSS log) for Chromium, arc.rs for Arc's sidebar, sessionstore for Firefox and Zen, plists for Safari. Core::bring puts that kind into a profile. lilo-app's imports.rs only queues the steps and tells the interface.
+A page the space already has is skipped, and spaces and profiles are found by name, so importing twice adds nothing. The first browser profile chosen goes to the window's space, each other one to a Lilo profile named after it.
+The steps run on the main loop, one kind at a time with a turn between two: the window does not answer while a big History is read. Stitch has no way back to the main loop from another thread. The duration was not measured on a real profile. Closing Lilo stops the import after the step under way, and a later one completes it.
+Not imported: Chromium's cookies, whose key is in the Keychain and whose values are AES-128-CBC, and extensions, which wait for the Web Store installs. Neither is offered. A browser is found by its app's name in ~/Applications and /Applications, so Beta and Nightly builds are not. Browser icons are empty, the interface draws its own.
+Safari and the browsers macOS protects are offered locked. They are looked at again when the window takes the focus, for as long as the offer is open.
+A folder without a space gets the onboarding, one with spaces never does. onboarding.rs keeps the step, the last version whose news were shown and whether the last run ended, in settings.log. The Swift app keeps the last two in its user defaults, so a folder moved from it shows the news of its version once. The refresh rate choice is always offered.
+diagnostics.rs times the launch from App::open, not from the start of the process, and keeps the interface's errors in memory. A broken page's report names its host, never its path.
+Settings says updates are not available: there is no updater. Missing until Stitch offers it: the default browser, updates, the app's icon, other apps' names and icons, the running apps, displays and media devices, and a relaunch (Re-import from Lilo).
+Not checked on screen: the onboarding, the import panel, What's New, the diagnostics screen, the crash banner, opening System Settings and Passwords. tests/support/onboarding.rs is written and was not run.
+
 ## Private spaces
 
 Each private space owns one in-memory incognito Stitch profile, shared by its tabs, Peek and glances, and ended after its views when the space is deleted or Lilo quits. The journey opens the same site in the regular space and two private ones and checks cookies, localStorage, Peek, switching and deletion, then that no file of the profile names a private page.

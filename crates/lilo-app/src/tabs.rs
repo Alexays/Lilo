@@ -552,6 +552,7 @@ impl Host {
                 }));
                 core.pane_beside(self.id, command).is_some()
             }
+            "reportBrokenPage" => self.reportable().is_some(),
             "editSpace" => self.private_space().is_none(),
             _ => return None,
         };

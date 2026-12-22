@@ -5,6 +5,7 @@
 mod address;
 pub mod app;
 mod bookmarks;
+mod browsers;
 pub(crate) mod copy;
 mod downloads;
 mod favicons;

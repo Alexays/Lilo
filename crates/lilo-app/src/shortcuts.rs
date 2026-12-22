@@ -110,7 +110,7 @@ pub(super) struct Action {
 
 #[derive(Debug)]
 pub(super) struct Shortcuts {
-    settings: Arc<Settings>,
+    pub settings: Arc<Settings>,
     /// In the menus' order; the first of two actions on one combo has it.
     actions: Vec<Action>,
     /// What the user changed. An empty list leaves the action without keys.

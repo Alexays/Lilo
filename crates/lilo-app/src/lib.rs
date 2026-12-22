@@ -2,10 +2,13 @@
 mod addons;
 mod address;
 mod context;
+mod diagnostics;
 mod downloads;
 mod folder;
 mod history;
+mod imports;
 mod menus;
+mod onboarding;
 mod overlays;
 mod pages;
 mod profiles;
@@ -33,7 +36,7 @@ use page::web_url;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-use stitch_sdk::window::{ChildId, ItemState, MenuAction, MenuItem, Window, WindowApp};
+use stitch_sdk::window::{ChildId, ItemState, MenuAction, MenuItem, Shell, Window, WindowApp};
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
     ViewHandle, ViewKind,
@@ -141,6 +144,10 @@ impl Browser {
     }
     pub fn command(&self, action: &str, payload: &Value<'_>) -> Result<()> {
         self.front().run(action, payload)
+    }
+    /// Looks for other browsers in `home`, not in the user's folder.
+    pub fn import_from(&self, home: &Path) {
+        home.clone_into(&mut self.app.imports.home.borrow_mut());
     }
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
@@ -256,6 +263,7 @@ impl Host {
         }
         match action {
             "chromeVisualReady" if !self.ready.replace(true) => {
+                self.diagnose(action, payload)?;
                 if !self.app.started.replace(true) {
                     for profile in self.app.profiles.opened() {
                         profile.addons().resume(profile.web.raw());
@@ -477,6 +485,29 @@ impl Host {
                         chrome::send(self.id, &self.core().zoom_levels());
                     }
                 }
+            }
+            "scanImportSources" | "runImport" | "closeImport" | "openFullDiskAccessSettings" => {
+                self.import(action, payload)?;
+            }
+            "getOnboardingState"
+            | "setOnboardingStep"
+            | "completeOnboarding"
+            | "dismissDefaultBrowserInvite" => self.onboard(action, payload),
+            "requestWhatsNew" | "showWhatsNew" | "whatsNewPresented" | "dismissWhatsNew" => {
+                self.whats_new(action, payload)?;
+            }
+            "getUpdaterStatus" => self.updater_status(),
+            "ready"
+            | "initialStateApplied"
+            | "startupMark"
+            | "reportChromeError"
+            | "getStartupMetrics"
+            | "copyDiagnosticsReport"
+            | "reportIssue"
+            | "reportBrokenPage"
+            | "unlockDeveloperTools" => self.diagnose(action, payload)?,
+            "openPasswordsApp" => {
+                Shell::open_external("file:///System/Applications/Passwords.app")?;
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
             _ if self.tab_action(action, payload)? => {}

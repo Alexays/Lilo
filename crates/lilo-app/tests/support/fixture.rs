@@ -38,12 +38,29 @@ pub fn copy_root(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A folder in use: no onboarding, news or crash banner covers the page under test.
+fn settle(root: &Path) -> Result<()> {
+    std::fs::create_dir_all(root)?;
+    let home = AppCore::open(root)?;
+    for (key, value) in [
+        ("onboardingCompleted", "true"),
+        ("whatsNewVersion", "9999.0.0"),
+        ("sessionCleanShutdown", "true"),
+    ] {
+        home.settings.set(key, Some(value));
+    }
+    drop(home);
+    lilo_store::drain();
+    Ok(())
+}
+
 // Launching a regular app can switch desktops and suspend the page under test.
 pub fn open(
     context: &'static Context,
     dir: &Path,
     create: fn(&WindowConfig) -> stitch_sdk::Result<Window>,
 ) -> Result<(Rc<WindowApp>, Browser)> {
+    settle(root(dir))?;
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
     let browser = Browser::open(&app, context, root(dir), create, |_| Ok([42; 32]))?;
     assert!(

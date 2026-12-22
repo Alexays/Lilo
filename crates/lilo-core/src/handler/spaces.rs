@@ -142,6 +142,21 @@ impl Core {
         })
     }
 
+    /// Adds a space of this profile and returns the chrome's `spaceCreated`.
+    pub(super) fn add_space(&self, tabs: &mut Tabs, id: Id, props: SpaceProps) -> Vec<u8> {
+        self.home.index().put_space(IndexedSpace {
+            id,
+            profile: self.profile,
+            props,
+        });
+        self.sync_spaces(tabs);
+        let props = &tabs.space(id).expect("indexed space").props;
+        let mut created = br#"{"event":"spaceCreated","#.to_vec();
+        space_fields(&mut created, id, Some(tabs.profile), props);
+        created.push(b'}');
+        created
+    }
+
     pub fn change_space(
         &self,
         window: u64,
@@ -161,16 +176,7 @@ impl Core {
             let id = match action {
                 "createSpace" => {
                     let id = private.unwrap_or_else(|| tabs.fresh_id());
-                    self.home.index().put_space(IndexedSpace {
-                        id,
-                        profile: self.profile,
-                        props: new_props(payload, now),
-                    });
-                    self.sync_spaces(tabs);
-                    let props = &tabs.space(id).expect("indexed space").props;
-                    created.extend_from_slice(br#"{"event":"spaceCreated","#);
-                    space_fields(&mut created, id, Some(tabs.profile), props);
-                    created.push(b'}');
+                    created = self.add_space(tabs, id, new_props(payload, now));
                     id
                 }
                 "switchSpace" => match text(payload, "id").and_then(parse_id) {

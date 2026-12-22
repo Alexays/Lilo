@@ -1,0 +1,24 @@
+{"sidebar": {"containers": [{"global": {}}, {
+  "topAppsContainerIDs": ["fav", {"default": true}, "fav", {"custom": {"_0": {"directoryBasename": "Profile 1"}}}, "fav1"],
+  "spaces": [
+    "s1", {"id": "s1", "title": "Work", "profile": {"default": true}, "containerIDs": ["pinned", "p1", "unpinned", "u1"],
+           "customInfo": {"iconType": {"emoji_v2": "💼"},
+                          "windowTheme": {"primaryColorPalette": {"midTone": {"red": 1.2, "green": 0.503, "blue": -0.1}}}}},
+    "s2", {"id": "s2", "title": "Home", "profile": {"custom": {"_0": {"directoryBasename": "Profile 1"}}}, "containerIDs": []},
+    "s3", {"id": "s3", "title": "Work", "profile": {"custom": {"_0": {"directoryBasename": "Profile 9"}}}, "containerIDs": ["pinned"],
+           "customInfo": {"iconType": {"emoji": 127807}}}],
+  "items": [
+    "fav", {"id": "fav", "childrenIds": ["f1"], "data": {"itemContainer": {}}},
+    "f1", {"id": "f1", "title": null, "data": {"tab": {"savedURL": "https://mail.example/", "savedTitle": "Mail"}}},
+    "fav1", {"id": "fav1", "childrenIds": ["f2"], "data": {"itemContainer": {}}},
+    "f2", {"id": "f2", "title": "Chat", "data": {"tab": {"savedURL": "https://chat.example/"}}},
+    "p1", {"id": "p1", "childrenIds": ["folder", "t1", "internal"], "data": {"itemContainer": {}}},
+    "folder", {"id": "folder", "title": "Docs", "childrenIds": ["t2", "folder"], "data": {"list": {}}},
+    "t1", {"id": "t1", "title": "Board", "data": {"tab": {"savedURL": "https://board.example/"}}},
+    "t2", {"id": "t2", "title": "Spec", "data": {"tab": {"savedURL": "https://spec.example/"}}},
+    "internal", {"id": "internal", "title": "Settings", "data": {"tab": {"savedURL": "arc://settings"}}},
+    "u1", {"id": "u1", "childrenIds": ["split"], "data": {"itemContainer": {}}},
+    "split", {"id": "split", "childrenIds": ["t3", "t4"], "data": {"splitView": {"layoutOrientation": "vertical"}}},
+    "t3", {"id": "t3", "title": "Left", "data": {"tab": {"savedURL": "https://left.example/"}}},
+    "t4", {"id": "t4", "title": "Right", "data": {"tab": {"savedURL": "https://right.example/"}}}
+  ]}]}}

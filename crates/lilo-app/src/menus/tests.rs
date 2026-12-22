@@ -61,3 +61,22 @@ fn an_action_has_one_id() {
     }
     assert!(ids.len() > 50);
 }
+
+#[test]
+fn unlocked_developer_tools_add_the_develop_menu() {
+    let (dir, shortcuts) = open("developer");
+    let sends = |event: &str| {
+        let mut found = false;
+        let event = MenuAction::Command(format!(r#"{{"event":"{event}"}}"#));
+        walk(&bar(&shortcuts), &mut |item| {
+            found |= matches!(item, MenuItem::Item { action, .. } if *action == event);
+        });
+        found
+    };
+    assert!(sends("startOnboarding") && sends("openDiagnostics"));
+    assert!(!sends("openDesignSystem"));
+    let settings = &shortcuts.settings;
+    settings.set("developerToolsUnlocked", Some("true"));
+    assert!(sends("openDesignSystem"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
