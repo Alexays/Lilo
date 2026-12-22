@@ -1000,6 +1000,7 @@
 		"replace": "Tauschen"
 	},
 	"tabSection": {
+		"maximizePane": "Geteilten Bereich maximieren",
 		"splitView": "Geteilte Ansicht",
 		"folderEmpty": "Ordner leer",
 		"newTab": "Neuer Tab",

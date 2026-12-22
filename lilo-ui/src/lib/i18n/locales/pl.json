@@ -1000,6 +1000,7 @@
 		"replace": "Zamień"
 	},
 	"tabSection": {
+		"maximizePane": "Maksymalizuj panel podziału",
 		"splitView": "Widok podzielony",
 		"folderEmpty": "Pusty folder",
 		"newTab": "Nowa karta",

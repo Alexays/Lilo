@@ -1000,6 +1000,7 @@
 		"replace": "Trocar"
 	},
 	"tabSection": {
+		"maximizePane": "Maximizar painel dividido",
 		"splitView": "Visualização dividida",
 		"folderEmpty": "Pasta vazia",
 		"newTab": "Nova aba",

@@ -31,6 +31,13 @@
   {#each getDividers() as cut, i (cut.before + ":" + cut.after)}
     <SplitDivider {cut} number={i + 1} />
   {/each}
+  {#if panes.length}
+    {#await import("./SplitPaneHandle.svelte") then handle}
+      {#each panes as pane (pane.tabId)}
+        <handle.default {pane} title={tabDisplayTitle(getTabsById().get(pane.tabId)?.title ?? "")} />
+      {/each}
+    {/await}
+  {/if}
 </div>
 <ExtensionSurface />
 <Peek />

@@ -1000,6 +1000,7 @@
 		"replace": "交换"
 	},
 	"tabSection": {
+		"maximizePane": "最大化拆分窗格",
 		"splitView": "分屏浏览",
 		"folderEmpty": "文件夹为空",
 		"newTab": "新建标签页",

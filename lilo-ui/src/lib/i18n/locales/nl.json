@@ -1000,6 +1000,7 @@
 		"replace": "Wissel"
 	},
 	"tabSection": {
+		"maximizePane": "Gesplitst deelvenster maximaliseren",
 		"splitView": "Gesplitste weergave",
 		"folderEmpty": "Map leeg",
 		"newTab": "Nieuw tabblad",

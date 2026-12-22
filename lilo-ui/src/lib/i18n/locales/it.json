@@ -1000,6 +1000,7 @@
 		"replace": "Scambia"
 	},
 	"tabSection": {
+		"maximizePane": "Ingrandisci riquadro diviso",
 		"splitView": "Vista divisa",
 		"folderEmpty": "Cartella vuota",
 		"newTab": "Nuova scheda",

@@ -1000,6 +1000,7 @@
 		"replace": "교체"
 	},
 	"tabSection": {
+		"maximizePane": "분할 창 최대화",
 		"splitView": "분할 보기",
 		"folderEmpty": "폴더가 비어 있음",
 		"newTab": "새 탭",
