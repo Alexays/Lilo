@@ -96,7 +96,8 @@ fn terminals(b: &Browser, app: &WindowApp, desk: &Desk<'_>, root: &Path) -> Resu
     around.daemon.set(Some(LoginItem::Off));
     desk.set("terminalLidClosed", "true");
     daemon("enabled");
-    assert_eq!(lids(), Some(true));
+    // The command starts when its shell gets to it.
+    assert!(app.run_until(WAIT, || lids() == Some(true)));
     around.power.set(Power {
         battery: Some(15),
         critically_hot: false,
