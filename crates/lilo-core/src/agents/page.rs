@@ -168,7 +168,9 @@ fn trim<T>(list: &mut Vec<T>) {
 }
 
 fn thrown(details: &Json) -> String {
-    let said = details.get("exception").and_then(|e| string(e, "description"));
+    let said = details
+        .get("exception")
+        .and_then(|e| string(e, "description"));
     let said = said.or_else(|| string(details, "text"));
     said.unwrap_or("The script threw").to_owned()
 }
@@ -212,8 +214,16 @@ impl Page {
     pub fn start(&self) {
         let (domains, emulated, ruled) = {
             let notes = self.notes();
-            let domains: Vec<_> = notes.domains.iter().map(|d| format!("{d}.enable")).collect();
-            (domains, !notes.emulation.is_empty(), !notes.rules.is_empty())
+            let domains: Vec<_> = notes
+                .domains
+                .iter()
+                .map(|d| format!("{d}.enable"))
+                .collect();
+            (
+                domains,
+                !notes.emulation.is_empty(),
+                !notes.rules.is_empty(),
+            )
         };
         let own = ["Runtime.enable", "Network.enable", "Log.enable"].map(str::to_owned);
         for method in own.into_iter().chain(domains) {
@@ -439,7 +449,10 @@ impl Page {
     pub fn drain(&self, counts: impl Fn(&Request) -> bool, until: Instant) -> Vec<Request> {
         let mut notes = self.notes();
         loop {
-            let running = notes.requests.iter().filter(|r| r.ended.is_none() && counts(r));
+            let running = notes
+                .requests
+                .iter()
+                .filter(|r| r.ended.is_none() && counts(r));
             let running: Vec<_> = running.cloned().collect();
             let left = until.saturating_duration_since(Instant::now());
             if running.is_empty() || left.is_zero() || notes.closed {
@@ -466,7 +479,8 @@ impl Page {
                 thread::sleep(Duration::from_millis(50));
                 continue;
             }
-            let cap = *cap.get_or_insert_with(|| until.min(Instant::now() + Duration::from_secs(5)));
+            let cap =
+                *cap.get_or_insert_with(|| until.min(Instant::now() + Duration::from_secs(5)));
             let left = cap.saturating_duration_since(Instant::now());
             if left.is_zero() || !self.drain(|_| true, cap).is_empty() {
                 return false;
@@ -579,11 +593,8 @@ impl Page {
     fn mocked(&self, paused: &Json, id: &str, stage: &str) -> Result<bool, ToolError> {
         let none = Json::Null;
         let request = paused.get("request").unwrap_or(&none);
-        let rules: Vec<Rule> = {
-            let notes = self.notes();
-            let rules = notes.rules.iter().filter(|rule| rule.stage() == stage);
-            rules.cloned().collect()
-        };
+        let mut rules = self.notes().rules.clone();
+        rules.retain(|rule| rule.stage() == stage);
         let mut fields = Vec::new();
         for rule in &rules {
             let mut given = rule.fields.clone();
@@ -651,7 +662,9 @@ fn headers(fields: Option<&Json>) -> Vec<Json> {
     let fields = fields.and_then(Value::as_object).unwrap_or_default();
     let header = |(name, value): &(_, Json)| {
         let name: &std::borrow::Cow<'_, str> = name;
-        let value = value.as_str().map_or_else(|| value::text(value), str::to_owned);
+        let value = value
+            .as_str()
+            .map_or_else(|| value::text(value), str::to_owned);
         object! { "name" => name.as_ref(), "value" => value }
     };
     fields.iter().map(header).collect()
@@ -727,7 +740,11 @@ fn serve(served: &str, path: &str) -> Option<Vec<u8>> {
 }
 
 pub fn mime_of(path: &str) -> &'static str {
-    let end = path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    let end = path
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     match end.as_str() {
         "html" | "htm" => "text/html",
         "css" => "text/css",
@@ -867,7 +884,10 @@ impl Notes {
             method: string(request, "method").unwrap_or("GET").to_owned(),
             url,
             kind: string(params, "type").unwrap_or_default().to_owned(),
-            started: params.get("timestamp").and_then(Value::as_f64).unwrap_or_default(),
+            started: params
+                .get("timestamp")
+                .and_then(Value::as_f64)
+                .unwrap_or_default(),
             request_headers: request.get("headers").cloned(),
             body: string(request, "postData").map(str::to_owned),
             ..Request::default()
@@ -882,17 +902,20 @@ impl Request {
         self.status_text = text("statusText");
         self.mime = text("mimeType").filter(|mime| !mime.is_empty());
         self.response_headers = response.get("headers").cloned();
-        let timing = response.get("timing").and_then(|t| t.get("receiveHeadersEnd"));
+        let timing = response
+            .get("timing")
+            .and_then(|t| t.get("receiveHeadersEnd"));
         self.headers_ms = timing.and_then(Value::as_f64);
     }
 
     pub fn took_ms(&self) -> Option<i64> {
-        self.ended.map(|ended| rounded((ended - self.started) * 1000.))
+        self.ended
+            .map(|ended| rounded((ended - self.started) * 1000.))
     }
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "milliseconds")]
-pub fn rounded(value: f64) -> i64 {
+pub const fn rounded(value: f64) -> i64 {
     value.round() as i64
 }
 

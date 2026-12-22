@@ -147,6 +147,9 @@ pub fn set(value: &mut Json, key: &'static str, item: impl ToJson) {
 fn a_value_writes_whole_numbers_without_a_point() {
     let value = object! { "id" => 5_000_000_000_i64, "half" => 0.5, "none" => None::<bool>, "list" => vec!["a\n"] };
     let wrote = text(&value);
-    assert_eq!(wrote, r#"{"id":5000000000,"half":0.5,"none":null,"list":["a\n"]}"#);
+    assert_eq!(
+        wrote,
+        r#"{"id":5000000000,"half":0.5,"none":null,"list":["a\n"]}"#
+    );
     assert_eq!(read(wrote.as_bytes()), Some(value));
 }

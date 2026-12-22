@@ -54,8 +54,14 @@ impl AppCore {
 }
 
 fn open_tabs(tabs: &Tabs, space: Id, folder: Option<Id>) -> Vec<Id> {
-    let within = tabs.children(space, folder, Section::Unpinned).iter().copied();
-    let open = |id: &Id| tabs.node(*id).is_some_and(|node| node.space == space && node.open_tab());
+    let within = tabs
+        .children(space, folder, Section::Unpinned)
+        .iter()
+        .copied();
+    let open = |id: &Id| {
+        tabs.node(*id)
+            .is_some_and(|node| node.space == space && node.open_tab())
+    };
     within.filter(open).collect()
 }
 
@@ -107,7 +113,10 @@ impl Core {
                     tab.get(Field::Kind).is_none_or(|kind| kind == "web")
                         && tab.get(Field::Url).is_none_or(str::is_empty)
                 };
-                if node.folder().is_some_and(|f| f.agent_owned && f.lock.is_none()) {
+                if node
+                    .folder()
+                    .is_some_and(|f| f.agent_owned && f.lock.is_none())
+                {
                     gone.extend(open_tabs(tabs, space, Some(id)));
                     tabs.delete_folder(id, true, now)?;
                 } else if !shown && node.tab().is_some_and(blank) {
@@ -122,7 +131,8 @@ impl Core {
     }
 
     fn forget_all(&self, space: Id, tabs: &[Id]) -> io::Result<()> {
-        tabs.iter().try_for_each(|&tab| self.forget_history(space, tab))
+        tabs.iter()
+            .try_for_each(|&tab| self.forget_history(space, tab))
     }
 
     /// Adds an agent's folder; its folders outlive no run.
@@ -170,7 +180,13 @@ impl Core {
                 if open_tabs(tabs, space, Some(folder)).iter().all(agent) {
                     tabs.edit_folder(folder, |folder| folder.collapsed = false)?;
                 }
-                tabs.move_item(id, Some(folder), Section::Unpinned, Insert::Index(usize::MAX), now)?;
+                tabs.move_item(
+                    id,
+                    Some(folder),
+                    Section::Unpinned,
+                    Insert::Index(usize::MAX),
+                    now,
+                )?;
             }
             Ok(id)
         })
@@ -180,7 +196,10 @@ impl Core {
     pub fn end_agent_tabs(&self, space: Id, ids: &[Id]) -> io::Result<()> {
         self.edit_tabs(|tabs, now| {
             for &id in ids {
-                if tabs.node(id).is_some_and(|node| node.space == space && node.open_tab()) {
+                if tabs
+                    .node(id)
+                    .is_some_and(|node| node.space == space && node.open_tab())
+                {
                     tabs.close(id, false, &[], now)?;
                 }
             }
@@ -277,10 +296,20 @@ mod tests {
         let second = own.add_agent_tab(space, Some(task)).unwrap();
         assert_eq!(own.open_tabs_in(space, Some(task)), [first, second]);
         own.set_agent_controlled(first, true);
-        assert!(own.runtime.lock().unwrap().get(first).unwrap().is_agent_controlled);
+        assert!(
+            own.runtime
+                .lock()
+                .unwrap()
+                .get(first)
+                .unwrap()
+                .is_agent_controlled
+        );
 
         let theirs = core.make_agents_space("Agents").unwrap();
-        assert_eq!(own.hand_folder(&core, task, theirs).unwrap(), [first, second]);
+        assert_eq!(
+            own.hand_folder(&core, task, theirs).unwrap(),
+            [first, second]
+        );
         assert_eq!(own.folder_in(task, space), None);
         assert_eq!(core.folder_in(task, theirs).as_deref(), Some("Signup"));
         assert_eq!(core.open_tabs_in(theirs, Some(task)).len(), 2);

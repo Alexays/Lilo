@@ -1,9 +1,9 @@
 //! What the page's requests carried, the cookies its sites get, and what the agent makes of them.
 use super::{
-    Action, Answer, Content, Json, ToJson as _, ToolError, Value, Work, count, joined, number,
-    object,
+    Action, Answer, Content, Json, ToolError, Value, Work, count, joined, number, object,
     page::{self, ANSWER, FAILURES, Request, Rule},
-    pick, save, string, value,
+    pick, save, string,
+    value::{self, ToJson as _},
 };
 use lilo_store::import::host;
 use std::{path::Path, time::Duration, time::SystemTime};
@@ -17,7 +17,9 @@ impl Work<'_> {
         let reads = matches!(method.as_str(), "GET" | "HEAD");
         if self.personal && !reads {
             let quoted = value::text(&url.json());
-            let target = format!("(u => [u.href, u.origin === location.origin])(new URL({quoted}, document.baseURI))");
+            let target = format!(
+                "(u => [u.href, u.origin === location.origin])(new URL({quoted}, document.baseURI))"
+            );
             let target = self.page.evaluate(&target, ANSWER)?;
             let target = target.as_array().unwrap_or_default();
             let address = target.first().and_then(Value::as_str).unwrap_or(url);
@@ -36,15 +38,23 @@ impl Work<'_> {
         value::set(&mut options, "method", &method);
         let most = count(&call.arguments, "maxBytes", 1 << 20, 10 << 20).max(1);
         value::set(&mut options, "maxBytes", most);
-        if let Some(body) = call.arguments.get("body").filter(|b| !matches!(b, Value::Null)) {
-            let body = body.as_str().map_or_else(|| value::text(body), str::to_owned);
+        if let Some(body) = call
+            .arguments
+            .get("body")
+            .filter(|b| !matches!(b, Value::Null))
+        {
+            let body = body
+                .as_str()
+                .map_or_else(|| value::text(body), str::to_owned);
             value::set(&mut options, "body", body);
         }
         if !reads && method != "OPTIONS" {
             self.sends();
         }
         let limit = call.number("timeout").unwrap_or(55.).clamp(1., 600.);
-        let answer = self.page.run("request", &options, Duration::from_secs_f64(limit))?;
+        let answer = self
+            .page
+            .run("request", &options, Duration::from_secs_f64(limit))?;
         Content::text(value::text(&answer))
     }
 
@@ -66,11 +76,22 @@ impl Work<'_> {
         let arguments = &self.call.arguments;
         let pattern = self.call.text("urlPattern").unwrap_or_default();
         let excluded = arguments.get("exclude").and_then(Value::as_array);
-        let excluded: Vec<_> = excluded.unwrap_or_default().iter().filter_map(Value::as_str).collect();
-        let excluded = |url: &str| excluded.iter().any(|part| !part.is_empty() && url.contains(part));
+        let excluded: Vec<_> = excluded
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let excluded = |url: &str| {
+            excluded
+                .iter()
+                .any(|part| !part.is_empty() && url.contains(part))
+        };
         let mut requests = self.page.notes().requests.clone();
         requests.retain(|request| request.url.contains(pattern) && !excluded(&request.url));
-        if let Some(id) = arguments.get("requestId").filter(|id| !matches!(id, Value::Null)) {
+        if let Some(id) = arguments
+            .get("requestId")
+            .filter(|id| !matches!(id, Value::Null))
+        {
             let id = id.as_str().map_or_else(|| value::text(id), str::to_owned);
             let Some(request) = requests.into_iter().find(|request| request.id == id) else {
                 return Content::text(format!("No request {id}"));
@@ -90,7 +111,9 @@ impl Work<'_> {
         }
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let now = now.unwrap_or_default().as_secs_f64();
-        let extra = requests.len().saturating_sub(count(arguments, "limit", 50, 1000));
+        let extra = requests
+            .len()
+            .saturating_sub(count(arguments, "limit", 50, 1000));
         let line = |request: &Request| {
             let status = match (&request.failure, request.status) {
                 (Some(_), _) => "failed".to_owned(),
@@ -100,7 +123,10 @@ impl Work<'_> {
             let mut details = vec![
                 request.kind.clone(),
                 request.mime.clone().unwrap_or_default(),
-                request.size.map(|size| format!("{size} B")).unwrap_or_default(),
+                request
+                    .size
+                    .map(|size| format!("{size} B"))
+                    .unwrap_or_default(),
             ];
             details.retain(|detail| !detail.is_empty());
             if let Some(ms) = request.headers_ms {
@@ -108,11 +134,19 @@ impl Work<'_> {
             }
             details.extend(request.failure.clone());
             details.push(request.took_ms().map_or_else(
-                || format!("{} ms so far", page::rounded((now - request.started) * 1000.)),
+                || {
+                    format!(
+                        "{} ms so far",
+                        page::rounded((now - request.started) * 1000.)
+                    )
+                },
                 |ms| format!("{ms} ms"),
             ));
             let details = details.join(", ");
-            format!("{} {} {status} {} ({details})", request.id, request.method, request.url)
+            format!(
+                "{} {} {status} {} ({details})",
+                request.id, request.method, request.url
+            )
         };
         let lines: Vec<_> = requests[extra..].iter().map(line).collect();
         joined(&lines, "No requests captured")
@@ -123,12 +157,17 @@ impl Work<'_> {
         let call = self.call;
         let url = call.text("url").unwrap_or_default();
         let method = call.text("method").map(str::to_uppercase);
-        let id = call.arguments.get("requestId").filter(|id| !matches!(id, Value::Null));
+        let id = call
+            .arguments
+            .get("requestId")
+            .filter(|id| !matches!(id, Value::Null));
         let id = id.map(|id| id.as_str().map_or_else(|| value::text(id), str::to_owned));
         let mut requests = self.page.notes().requests.clone();
         requests.retain(|request| {
             request.url.contains(url)
-                && method.as_ref().is_none_or(|method| request.method == *method)
+                && method
+                    .as_ref()
+                    .is_none_or(|method| request.method == *method)
                 && id.as_ref().is_none_or(|id| request.id == *id)
         });
         let har = call.flag("har");
@@ -136,7 +175,9 @@ impl Work<'_> {
         if all {
             requests.drain(..requests.len().saturating_sub(200));
         } else {
-            let exact = requests.iter().rposition(|r| !url.is_empty() && r.url == url);
+            let exact = requests
+                .iter()
+                .rposition(|r| !url.is_empty() && r.url == url);
             let at = exact.or_else(|| requests.len().checked_sub(1));
             requests = at.map(|at| requests.swap_remove(at)).into_iter().collect();
         }
@@ -148,7 +189,12 @@ impl Work<'_> {
         let most = if har {
             usize::MAX
         } else {
-            count(&call.arguments, "max_chars", if all { 2000 } else { 5000 }, usize::MAX)
+            count(
+                &call.arguments,
+                "max_chars",
+                if all { 2000 } else { 5000 },
+                usize::MAX,
+            )
         };
         let bodies = call.arguments.get("responseBody").is_none_or(Value::truthy);
         let entries = requests.iter().map(|request| {
@@ -157,7 +203,11 @@ impl Work<'_> {
         });
         let mut entries: Vec<_> = entries.collect();
         if !har {
-            let answer = if all { Json::Array(entries) } else { entries.swap_remove(0) };
+            let answer = if all {
+                Json::Array(entries)
+            } else {
+                entries.swap_remove(0)
+            };
             return Content::text(value::text(&answer));
         }
         let entries: Vec<_> = entries.iter().map(har_entry).collect();
@@ -173,8 +223,15 @@ impl Work<'_> {
         match call.text("action") {
             Some("add") => {
                 let keys = [
-                    "urlPattern", "methods", "bodyPattern", "bodyJson", "stage", "response", "error",
-                    "modify", "delayMs",
+                    "urlPattern",
+                    "methods",
+                    "bodyPattern",
+                    "bodyJson",
+                    "stage",
+                    "response",
+                    "error",
+                    "modify",
+                    "delayMs",
                 ];
                 let fields = pick(&call.arguments, &keys.map(|key| (key, key)));
                 for key in ["urlPattern", "bodyPattern"] {
@@ -212,7 +269,10 @@ impl Work<'_> {
                 let mut notes = page.notes();
                 let at = notes.rules.iter().position(|rule| Some(rule.id) == id);
                 let Some(at) = at else {
-                    return Err(ToolError::new(format!("No rule {}", id.unwrap_or_default())));
+                    return Err(ToolError::new(format!(
+                        "No rule {}",
+                        id.unwrap_or_default()
+                    )));
                 };
                 let removed = notes.rules.remove(at).id;
                 drop(notes);
@@ -245,8 +305,8 @@ impl Work<'_> {
             return Err(ToolError::new(format!("path must be absolute: {path}")));
         }
         let fixed = path.split('$').next().unwrap_or_default();
-        let folder = (fixed.len() < path.len())
-            .then(|| &fixed[..=fixed.rfind('/').unwrap_or_default()]);
+        let folder =
+            (fixed.len() < path.len()).then(|| &fixed[..=fixed.rfind('/').unwrap_or_default()]);
         let root = folder.unwrap_or(path);
         if !Path::new(root).exists() {
             return Err(ToolError::new(format!("No file at {root}")));
@@ -261,7 +321,8 @@ impl Work<'_> {
         let mut hosts = self.desk.hosts(call);
         hosts.extend(host(&page.state()?.url));
         let domain = call.text("domain").map(bare);
-        let domain_of = |cookie: &Json| bare(string(cookie, "domain").unwrap_or_default()).to_owned();
+        let domain_of =
+            |cookie: &Json| bare(string(cookie, "domain").unwrap_or_default()).to_owned();
         let all = || {
             let mut reply = page.ask("Network.getAllCookies", object! {})?;
             let Json::Array(mut cookies) = page::take(&mut reply, "cookies") else {
@@ -300,8 +361,8 @@ impl Work<'_> {
             }
             "set" => self.set_cookie(),
             "delete" | "clear" => {
-                let domain = domain
-                    .ok_or_else(|| ToolError::new(format!("{action} needs a domain")))?;
+                let domain =
+                    domain.ok_or_else(|| ToolError::new(format!("{action} needs a domain")))?;
                 // "com" would take every .com cookie of the profile.
                 if !domain.contains('.') && domain != "localhost" {
                     return Err(ToolError::new(format!("{domain} is not a site's domain")));
@@ -328,7 +389,11 @@ impl Work<'_> {
     fn set_cookie(&self) -> Answer {
         let none = Json::Null;
         let given = self.call.arguments.get("cookie").unwrap_or(&none);
-        let fields = (string(given, "name"), string(given, "value"), string(given, "domain"));
+        let fields = (
+            string(given, "name"),
+            string(given, "value"),
+            string(given, "domain"),
+        );
         let (Some(name), Some(content), Some(domain)) = fields else {
             return Err(ToolError::new("cookie needs name, value and domain"));
         };
@@ -338,7 +403,9 @@ impl Work<'_> {
             "secure" => flag("secure"), "httpOnly" => flag("httpOnly"),
         };
         // An IP address takes no domain cookie: the cookie is its host's alone, as Chrome makes it.
-        let numeric = domain.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.');
+        let numeric = domain
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b'.');
         if domain.contains(':') {
             value::set(&mut cookie, "url", format!("http://[{domain}]/"));
         } else if numeric {
@@ -350,7 +417,9 @@ impl Work<'_> {
             value::set(&mut cookie, "expires", expires.clone());
         }
         let same = string(given, "sameSite").unwrap_or_default().to_lowercase();
-        let same = ["Lax", "Strict", "None"].into_iter().find(|known| known.to_lowercase() == same);
+        let same = ["Lax", "Strict", "None"]
+            .into_iter()
+            .find(|known| known.to_lowercase() == same);
         if let Some(same) = same {
             value::set(&mut cookie, "sameSite", same);
         }
@@ -408,7 +477,10 @@ fn har_entry(entry: &Json) -> Json {
     let text = |key| field(key).unwrap_or_else(|| "".json());
     let zero = |key| field(key).unwrap_or(Json::Int(0));
     let headers = |key| {
-        let headers = entry.get(key).and_then(Value::as_object).unwrap_or_default();
+        let headers = entry
+            .get(key)
+            .and_then(Value::as_object)
+            .unwrap_or_default();
         let header = |(name, value): &(std::borrow::Cow<'_, str>, Json)| object! { "name" => name.as_ref(), "value" => value.clone() };
         headers.iter().map(header).collect::<Vec<_>>()
     };

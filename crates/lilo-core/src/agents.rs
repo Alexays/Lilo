@@ -12,6 +12,7 @@ pub mod server;
 pub mod sha256;
 pub mod tools;
 pub mod value;
+use crate::object;
 use value::Json;
 
 /// A reason the user reads: a key of the native strings, with what fills its `%@`s.
@@ -126,7 +127,11 @@ pub fn display_name(client: &str) -> String {
             }
         }
     }
-    if out.is_empty() { client.to_owned() } else { out }
+    if out.is_empty() {
+        client.to_owned()
+    } else {
+        out
+    }
 }
 
 #[test]

@@ -10,11 +10,13 @@ use std::{
 const FRAMES: usize = 300;
 
 /// The frames of each tab, and whether it still records.
+type Tabs = HashMap<i64, (bool, Vec<Vec<u8>>)>;
+
 #[derive(Debug, Default)]
-pub struct Recordings(Mutex<HashMap<i64, (bool, Vec<Vec<u8>>)>>);
+pub struct Recordings(Mutex<Tabs>);
 
 impl Recordings {
-    fn tabs(&self) -> MutexGuard<'_, HashMap<i64, (bool, Vec<Vec<u8>>)>> {
+    fn tabs(&self) -> MutexGuard<'_, Tabs> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -62,9 +64,9 @@ impl Recordings {
             }
             Some("export") => {
                 let frames = self.tabs().remove(&tab).map(|(_, frames)| frames);
-                let frames = frames.filter(|frames| !frames.is_empty()).ok_or_else(|| {
-                    ToolError::new("Nothing recorded: start_recording first")
-                })?;
+                let frames = frames
+                    .filter(|frames| !frames.is_empty())
+                    .ok_or_else(|| ToolError::new("Nothing recorded: start_recording first"))?;
                 let given = work.call.text("filename").unwrap_or("lilo-recording.gif");
                 let name = given.rsplit('/').next().unwrap_or_default();
                 let name = name.strip_suffix(".gif").unwrap_or(name);
@@ -127,8 +129,14 @@ fn chunks(png: &[u8]) -> Vec<(&[u8], &[u8])> {
 /// Two frames a second, over and over. A frame of another size or format than the first is left out: one file holds one.
 fn animated(frames: &[Vec<u8>]) -> Vec<u8> {
     let header = |frame: &[u8]| frame.get(16..29).map(<[u8]>::to_vec);
-    let first = frames.first().and_then(|frame| header(frame)).unwrap_or_default();
-    let frames: Vec<_> = frames.iter().filter(|frame| header(frame).as_deref() == Some(&first)).collect();
+    let first = frames
+        .first()
+        .and_then(|frame| header(frame))
+        .unwrap_or_default();
+    let frames: Vec<_> = frames
+        .iter()
+        .filter(|frame| header(frame).as_deref() == Some(&first))
+        .collect();
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     chunk(&mut out, b"IHDR", &first);
     let count = u32::try_from(frames.len()).unwrap_or(u32::MAX);
@@ -141,9 +149,7 @@ fn animated(frames: &[Vec<u8>]) -> Vec<u8> {
         chunk(&mut out, b"fcTL", &control);
         order += 1;
         for (kind, data) in chunks(frame) {
-            if kind == b"PLTE" && at == 0 {
-                chunk(&mut out, kind, data);
-            } else if kind == b"IDAT" && at == 0 {
+            if at == 0 && (kind == b"PLTE" || kind == b"IDAT") {
                 chunk(&mut out, kind, data);
             } else if kind == b"IDAT" {
                 chunk(&mut out, b"fdAT", &[&order.to_be_bytes(), data].concat());
@@ -159,15 +165,25 @@ fn animated(frames: &[Vec<u8>]) -> Vec<u8> {
 fn frames_of_one_size_make_one_animated_png() {
     let png = |size: u8, data: &[u8]| {
         let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-        chunk(&mut out, b"IHDR", &[0, 0, 0, size, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+        chunk(
+            &mut out,
+            b"IHDR",
+            &[0, 0, 0, size, 0, 0, 0, 1, 8, 6, 0, 0, 0],
+        );
         chunk(&mut out, b"IDAT", data);
         chunk(&mut out, b"IEND", b"");
         out
     };
     let made = animated(&[png(2, b"a"), png(3, b"b"), png(2, b"c")]);
     let made = chunks(&made);
-    let kinds: Vec<_> = made.iter().map(|(kind, _)| String::from_utf8_lossy(kind)).collect();
-    assert_eq!(kinds, ["IHDR", "acTL", "fcTL", "IDAT", "fcTL", "fdAT", "IEND"]);
+    let kinds: Vec<_> = made
+        .iter()
+        .map(|(kind, _)| String::from_utf8_lossy(kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        ["IHDR", "acTL", "fcTL", "IDAT", "fcTL", "fdAT", "IEND"]
+    );
     assert_eq!(made[1].1, [0, 0, 0, 2, 0, 0, 0, 0]);
     assert_eq!(made[4].1.len(), 26);
     assert_eq!(made[5].1, b"\0\0\0\x02c");

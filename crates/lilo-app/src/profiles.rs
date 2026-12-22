@@ -4,7 +4,13 @@ use super::{
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
 use std::sync::Arc;
-use std::{cell::RefCell, collections::HashMap, io, path::{Path, PathBuf}, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    io,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 use stitch_sdk::ProfileEvent;
 
 pub(super) type Key = Box<dyn Fn(&Path) -> io::Result<[u8; 32]>>;
@@ -152,7 +158,11 @@ impl Profiles {
     }
 
     /// The session of `profile`, or of its private space.
-    pub fn session(&self, profile: &Profile, private: Option<Id>) -> stitch_sdk::Result<ProfileHandle> {
+    pub fn session(
+        &self,
+        profile: &Profile,
+        private: Option<Id>,
+    ) -> stitch_sdk::Result<ProfileHandle> {
         let Some(space) = private else {
             return Ok(profile.web.handle());
         };

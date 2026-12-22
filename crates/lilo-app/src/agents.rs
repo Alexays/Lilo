@@ -82,7 +82,11 @@ struct Member {
 
 impl Member {
     fn conversation(&self) -> Option<Id> {
-        self.session.info().conversation.as_deref().and_then(parse_id)
+        self.session
+            .info()
+            .conversation
+            .as_deref()
+            .and_then(parse_id)
     }
 
     fn folder(&self) -> Option<Id> {
@@ -135,13 +139,14 @@ pub(super) struct Agents {
 }
 
 impl Agents {
-    fn number(&self, tab: Id) -> usize {
+    fn number(&self, tab: Id) -> i64 {
         let mut numbers = self.numbers.borrow_mut();
         let known = numbers.iter().position(|known| *known == tab);
-        1 + known.unwrap_or_else(|| {
+        let at = known.unwrap_or_else(|| {
             numbers.push(tab);
             numbers.len() - 1
-        })
+        });
+        i64::try_from(at + 1).unwrap_or(i64::MAX)
     }
 
     fn numbered(&self, number: i64) -> Option<Id> {
@@ -151,7 +156,9 @@ impl Agents {
 
     fn with<T>(&self, session: u64, work: impl FnOnce(&mut Member) -> T) -> Option<T> {
         let mut members = self.members.borrow_mut();
-        let member = members.iter_mut().find(|member| member.session.id == session);
+        let member = members
+            .iter_mut()
+            .find(|member| member.session.id == session);
         member.map(work)
     }
 }
@@ -161,7 +168,11 @@ impl App {
     pub fn follow_agents(self: &Rc<Self>) -> Result<()> {
         APP.set(Rc::downgrade(self));
         let agents = &self.agents;
-        let on = self.profiles.home.settings.get(ENABLED, |on| on == Some("true"));
+        let on = self
+            .profiles
+            .home
+            .settings
+            .get(ENABLED, |on| on == Some("true"));
         if on == agents.open.borrow().is_some() {
             return Ok(());
         }
@@ -171,7 +182,8 @@ impl App {
         }
         let home = &self.profiles.home;
         let office = Arc::new(Office::new(home.folder(), Arc::clone(&home.settings)));
-        let server = Server::start(home.folder(), Arc::clone(&office) as Arc<_>)?;
+        let desk: Arc<Office> = Arc::clone(&office);
+        let server = Server::start(home.folder(), desk)?;
         *agents.open.borrow_mut() = Some((server, office));
         let registry = self.registry();
         std::thread::spawn(move || registry.repair());
@@ -184,7 +196,13 @@ impl App {
             return;
         };
         drop(server);
-        let sessions: Vec<_> = self.agents.members.borrow().iter().map(|member| Arc::clone(&member.session)).collect();
+        let sessions: Vec<_> = self
+            .agents
+            .members
+            .borrow()
+            .iter()
+            .map(|member| Arc::clone(&member.session))
+            .collect();
         for session in sessions {
             session.close();
             self.end_agent(session.id);
@@ -194,7 +212,11 @@ impl App {
     }
 
     fn office(&self) -> Option<Arc<Office>> {
-        self.agents.open.borrow().as_ref().map(|(_, office)| Arc::clone(office))
+        self.agents
+            .open
+            .borrow()
+            .as_ref()
+            .map(|(_, office)| Arc::clone(office))
     }
 
     /// Lets `session` in, back to the tabs of the one it resumes.
@@ -252,13 +274,22 @@ impl App {
         match keeps {
             Some(true) => {
                 let end = || {
-                    if let Some(app) = APP.with_borrow(Weak::upgrade).filter(|app| !app.closed.get()) {
-                        let due = |member: &mut Member| member.left.is_some_and(|left| left.elapsed() >= GRACE);
+                    if let Some(app) = APP
+                        .with_borrow(Weak::upgrade)
+                        .filter(|app| !app.closed.get())
+                    {
+                        let due = |member: &mut Member| {
+                            member.left.is_some_and(|left| left.elapsed() >= GRACE)
+                        };
                         let mut members = app.agents.members.borrow_mut();
-                        let gone = members.iter_mut().filter_map(|member| due(member).then_some(member.session.id));
+                        let gone = members
+                            .iter_mut()
+                            .filter_map(|member| due(member).then_some(member.session.id));
                         let gone: Vec<_> = gone.collect();
                         drop(members);
-                        gone.into_iter().for_each(|id| app.end_agent(id));
+                        for id in gone {
+                            app.end_agent(id);
+                        }
                     }
                 };
                 let _ = WindowApp::after(GRACE, end);
@@ -284,7 +315,9 @@ impl App {
             permissions::seen(&self.profiles.home.settings, &client, now_s());
             let place = self.agent_space(member.profile);
             for &(_, folder) in &member.folders {
-                let Some((profile, space)) = &place else { continue };
+                let Some((profile, space)) = &place else {
+                    continue;
+                };
                 if let Ok(gone) = profile.core.end_agent_folder(*space, folder) {
                     self.agents.ended.borrow_mut().extend(&gone);
                     self.release(&gone).unwrap_or_else(Host::alert);
@@ -295,7 +328,9 @@ impl App {
         self.mark_agents();
         // What the last agent did in the agents' profile is not kept for the next one.
         let members = self.agents.members.borrow();
-        let last = !members.iter().any(|member| member.profile.is_none() && !member.folders.is_empty());
+        let last = !members
+            .iter()
+            .any(|member| member.profile.is_none() && !member.folders.is_empty());
         drop(members);
         if last && member.profile.is_none() && !member.folders.is_empty() {
             self.wipe_agents();
@@ -314,13 +349,18 @@ impl App {
         let profile = profile.or_else(|| home.agents_profile())?;
         let space = home.agents_space(profile)?;
         let mut opened = self.profiles.opened().into_iter();
-        Some((opened.find(|known| known.core.profile_id() == profile)?, space))
+        Some((
+            opened.find(|known| known.core.profile_id() == profile)?,
+            space,
+        ))
     }
 
     /// The open profile that holds `tab`, with its node's space and parent.
     pub fn holder(&self, tab: Id) -> Option<(Rc<super::profiles::Profile>, Id, Option<Id>)> {
         self.profiles.opened().into_iter().find_map(|profile| {
-            let at = profile.core.with_tabs(|tabs| tabs.node(tab).map(|node| (node.space, node.parent)));
+            let at = profile
+                .core
+                .with_tabs(|tabs| tabs.node(tab).map(|node| (node.space, node.parent)));
             at.map(|(space, parent)| (profile, space, parent))
         })
     }
@@ -328,18 +368,24 @@ impl App {
     /// The tabs `member` drives, none of them an agent's own conversation.
     fn agent_tabs(&self, member: &Member) -> Vec<Place> {
         let mut found = Vec::new();
-        let mut add = |profile: &super::profiles::Profile, space: Id, folder: Option<Id>, isolated: bool| {
-            let core = &profile.core;
-            for tab in core.open_tabs_in(space, folder) {
-                let agent = core.with_tabs(|tabs| {
-                    let tab = tabs.node(tab).and_then(lilo_store::tabs::Node::tab);
-                    tab.and_then(|tab| tab.get(Field::Kind)) == Some("agent")
-                });
-                if !agent {
-                    found.push(Place { tab, profile: core.profile_id(), space, isolated });
+        let mut add =
+            |profile: &super::profiles::Profile, space: Id, folder: Option<Id>, isolated: bool| {
+                let core = &profile.core;
+                for tab in core.open_tabs_in(space, folder) {
+                    let agent = core.with_tabs(|tabs| {
+                        let tab = tabs.node(tab).and_then(lilo_store::tabs::Node::tab);
+                        tab.and_then(|tab| tab.get(Field::Kind)) == Some("agent")
+                    });
+                    if !agent {
+                        found.push(Place {
+                            tab,
+                            profile: core.profile_id(),
+                            space,
+                            isolated,
+                        });
+                    }
                 }
-            }
-        };
+            };
         if let Some(conversation) = member.conversation() {
             if let Some((profile, space, Some(folder))) = self.holder(conversation) {
                 add(&profile, space, Some(folder), false);
@@ -373,7 +419,7 @@ impl App {
             if !on {
                 self.agents.pages.forget(tab);
                 if let Some(office) = self.office() {
-                    office.recordings.forget(self.agents.number(tab) as i64);
+                    office.recordings.forget(self.agents.number(tab));
                 }
             }
         }
@@ -384,7 +430,10 @@ impl App {
     fn tell_activity(&self) {
         if !self.agents.telling.replace(true) {
             let tell = || {
-                if let Some(app) = APP.with_borrow(Weak::upgrade).filter(|app| !app.closed.get()) {
+                if let Some(app) = APP
+                    .with_borrow(Weak::upgrade)
+                    .filter(|app| !app.closed.get())
+                {
                     app.agents.telling.set(false);
                     let activity = value::text(&app.agent_activity());
                     if app.agents.told.replace(activity.clone()) != activity {
@@ -399,14 +448,23 @@ impl App {
     fn agent_activity(&self) -> Json {
         let home = &self.profiles.home;
         let members = self.agents.members.borrow();
-        let mut clients: BTreeMap<String, (bool, BTreeSet<String>, BTreeSet<String>)> = BTreeMap::new();
+        let mut clients: BTreeMap<String, (bool, BTreeSet<String>, BTreeSet<String>)> =
+            BTreeMap::new();
         let mut moods: BTreeMap<Id, (Instant, &str)> = BTreeMap::new();
         for member in members.iter() {
-            let entry = clients.entry(member.session.info().client.clone()).or_default();
+            let entry = clients
+                .entry(member.session.info().client.clone())
+                .or_default();
             let calls = member.session.calls();
             entry.0 |= !calls.is_empty();
-            let acting = member.acted.iter().filter(|(_, at)| at.elapsed() < LINGER).map(|(tab, _)| *tab);
-            let running = calls.iter().filter_map(|call| self.agents.numbered(call.tab()?));
+            let acting = member
+                .acted
+                .iter()
+                .filter(|(_, at)| at.elapsed() < LINGER)
+                .map(|(tab, _)| *tab);
+            let running = calls
+                .iter()
+                .filter_map(|call| self.agents.numbered(call.tab()?));
             entry.1.extend(acting.chain(running).map(format_id));
             let space = match member.conversation() {
                 Some(tab) => self.holder(tab).map(|(_, space, _)| space),
@@ -432,12 +490,20 @@ impl App {
                 }
             })
             .collect();
-        let isolated: Vec<_> = members.iter().filter_map(|m| m.isolated.map(format_id)).collect();
+        let isolated: Vec<_> = members
+            .iter()
+            .filter_map(|m| m.isolated.map(format_id))
+            .collect();
         drop(members);
         let spaces = home.agents_spaces();
-        let hidden = spaces.iter().copied().filter(|space| self.idle_space(*space)).map(format_id);
+        let hidden = spaces
+            .iter()
+            .copied()
+            .filter(|space| self.idle_space(*space))
+            .map(format_id);
         let hidden: Vec<_> = hidden.collect();
-        let mood = |(space, (_, mood)): (Id, (Instant, &str))| (format_id(space).into(), mood.json());
+        let mood =
+            |(space, (_, mood)): (Id, (Instant, &str))| (format_id(space).into(), mood.json());
         object! {
             "event" => "agentActivity",
             "clients" => clients,
@@ -462,7 +528,8 @@ impl App {
                 let page = |tab: &lilo_store::tabs::Tab| {
                     !tab.closed() && tab.get(Field::Url).is_some_and(|url| !url.is_empty())
                 };
-                idle &= !node.tab().is_some_and(page) && !node.folder().is_some_and(|f| f.agent_owned);
+                idle &=
+                    !node.tab().is_some_and(page) && !node.folder().is_some_and(|f| f.agent_owned);
             });
         });
         idle
@@ -476,10 +543,21 @@ fn mood(call: &Call) -> &'static str {
     }
     let action = call.text("action").unwrap_or_default();
     match (call.tool.as_str(), action) {
-        ("read_page" | "get_page_text" | "find" | "read_console_messages" | "read_network_requests", _) => "reading",
-        ("javascript_tool" | "run" | "devtools_command" | "devtools_events" | "performance" | "network_mock"
-        | "network_response" | "emulate" | "cookies", _) => "scripting",
-        ("form_input" | "file_upload" | "upload_image", _) | ("computer", "type" | "insert_text" | "key") => "typing",
+        (
+            "read_page"
+            | "get_page_text"
+            | "find"
+            | "read_console_messages"
+            | "read_network_requests",
+            _,
+        ) => "reading",
+        (
+            "javascript_tool" | "run" | "devtools_command" | "devtools_events" | "performance"
+            | "network_mock" | "network_response" | "emulate" | "cookies",
+            _,
+        ) => "scripting",
+        ("form_input" | "file_upload" | "upload_image", _)
+        | ("computer", "type" | "insert_text" | "key") => "typing",
         ("gif_creator", _) | ("computer", "screenshot" | "zoom") => "capturing",
         ("navigate" | "wait_for" | "fetch", _) | ("computer", "wait") => "loading",
         _ => "working",
@@ -504,7 +582,10 @@ impl Host {
             "agentControlResponse" => {
                 let granted = payload.get("granted").is_some_and(Value::truthy);
                 if self.app.answer_agent(text("requestId"), granted) && granted {
-                    permissions::allow_site(&self.app.profiles.home.settings, text("alwaysAllowSite"));
+                    permissions::allow_site(
+                        &self.app.profiles.home.settings,
+                        text("alwaysAllowSite"),
+                    );
                 }
             }
             _ => self.agent_clients(action, payload)?,

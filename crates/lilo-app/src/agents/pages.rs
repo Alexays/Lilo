@@ -1,5 +1,5 @@
 //! The pages agents see: each tab's own, reached over its DevTools protocol, and the blank ones their programs run in.
-use super::{App, Id, Rc, on_main, post};
+use super::{App, Id, on_main, post};
 use lilo_core::{
     agents::{
         ToolError,
@@ -15,6 +15,7 @@ use std::{
     collections::HashMap,
     sync::{Arc, Weak},
 };
+use stitch_sdk::PageStateExt as _;
 use stitch_sdk::{InspectorSession, Navigate, ViewConfig, ViewHandle, ViewState, ViewVisibility};
 
 /// What a page no window shows lays out in.
@@ -59,13 +60,21 @@ impl Pages {
 
     /// The session on `view`, the page of `id`; one on a page that went leaves what its agent set to the next.
     fn open(&self, id: Id, view: ViewHandle, own: Option<Hosted>) -> stitch_sdk::Result<Arc<Page>> {
-        let known = self.0.borrow().get(&id).filter(|seen| seen.view == view).and_then(|seen| seen.page.upgrade());
+        let known = self
+            .0
+            .borrow()
+            .get(&id)
+            .filter(|seen| seen.view == view)
+            .and_then(|seen| seen.page.upgrade());
         if let Some(page) = known {
             return Ok(page);
         }
         let before = self.0.borrow_mut().remove(&id);
         let last = before.as_ref().and_then(|seen| seen.page.upgrade());
-        let surface = Shown { id, blank: own.is_some() };
+        let surface = Shown {
+            id,
+            blank: own.is_some(),
+        };
         let page = Page::open(Box::new(surface), last.as_deref());
         if let Some(before) = before {
             before.close();
@@ -90,8 +99,13 @@ impl Pages {
 
     fn send(&self, id: Id, message: &str) {
         let mut pages = self.0.borrow_mut();
-        let Some(seen) = pages.get_mut(&id) else { return };
-        let sent = seen.inspector.as_ref().map(|inspector| inspector.send(message));
+        let Some(seen) = pages.get_mut(&id) else {
+            return;
+        };
+        let sent = seen
+            .inspector
+            .as_ref()
+            .map(|inspector| inspector.send(message));
         if !matches!(sent, Some(Ok(()))) {
             seen.inspector = None;
             let page = seen.page.upgrade();
@@ -145,15 +159,23 @@ impl Surface for Shown {
     fn go(&self, go: Go) -> Result<(), ToolError> {
         let id = self.id;
         let went = on_main(move |app| {
-            let view = app.agents.pages.view(id).ok_or_else(|| "The tab's page went away".to_owned())?;
+            let view = app
+                .agents
+                .pages
+                .view(id)
+                .ok_or_else(|| "The tab's page went away".to_owned())?;
             let went = match &go {
                 Go::Back => view.navigate(Navigate::Go(-1)),
                 Go::Forward => view.navigate(Navigate::Go(1)),
                 Go::Reload => view.navigate(Navigate::Reload),
                 Go::Load(url) => page::load(id, url).and_then(|pending| {
                     let holder = app.holder(id);
-                    let kept = holder.map(|(profile, ..)| profile.core.edit_tabs(|tabs, _| tabs.update(id, &pending)));
-                    kept.transpose().map(|_| ()).map_err(|_| stitch_sdk::Error::Invalid)
+                    let kept = holder.map(|(profile, ..)| {
+                        profile.core.edit_tabs(|tabs, _| tabs.update(id, &pending))
+                    });
+                    kept.transpose()
+                        .map(|_| ())
+                        .map_err(|_| stitch_sdk::Error::Invalid)
                 }),
             };
             went.map_err(|error| error.to_string())
@@ -165,7 +187,9 @@ impl Surface for Shown {
 
 impl App {
     fn agent_view(&self) -> ViewState {
-        let scale = self.front().map_or(2., |front| front.window.backing_scale());
+        let scale = self
+            .front()
+            .map_or(2., |front| front.window.backing_scale());
         #[expect(clippy::cast_possible_truncation, reason = "a screen's scale")]
         let mut state = ViewState::new(VIEWPORT.0, VIEWPORT.1, scale as f32);
         // It runs though no window shows it.
@@ -180,23 +204,27 @@ impl App {
     pub(super) fn agent_page(&self, core: &Arc<Core>, tab: Id) -> super::Result<(Arc<Page>, bool)> {
         let known = page::view(tab);
         let made = known.is_none();
-        let view = match known {
-            Some(view) => {
-                if chrome::displaying(tab).is_none() {
-                    view.set_state(self.agent_view())?;
+        let view = if let Some(view) = known {
+            if chrome::displaying(tab).is_none() {
+                view.set_state(self.agent_view())?;
+            }
+            view
+        } else {
+            core.edit_tabs(|tabs, _| {
+                let blank = tabs
+                    .node(tab)
+                    .and_then(|node| node.tab()?.get(Field::Url))
+                    .is_none_or(str::is_empty);
+                if blank {
+                    tabs.update(tab, &[(Field::Url, Some("about:blank"))])
+                } else {
+                    Ok(())
                 }
-                view
-            }
-            None => {
-                core.edit_tabs(|tabs, _| {
-                    let blank = tabs.node(tab).and_then(|node| node.tab()?.get(Field::Url)).is_none_or(str::is_empty);
-                    if blank { tabs.update(tab, &[(Field::Url, Some("about:blank"))]) } else { Ok(()) }
-                })?;
-                let profile = self.profiles.load(core.profile_id(), true)?;
-                let context = |private| Ok((self.profiles.session(&profile, private)?, self.agent_view()));
-                let view = core.view_for(tab, context)?.ok_or("The tab is locked")?;
-                view
-            }
+            })?;
+            let profile = self.profiles.load(core.profile_id(), true)?;
+            let context =
+                |private| Ok((self.profiles.session(&profile, private)?, self.agent_view()));
+            core.view_for(tab, context)?.ok_or("The tab is locked")?
         };
         // An agent's coordinates are CSS pixels, whatever the site's zoom.
         view.set_zoom(1.)?;
@@ -205,8 +233,14 @@ impl App {
 
     /// A blank page in no tab, gone once dropped.
     pub(super) fn blank_page(&self) -> super::Result<Arc<Page>> {
-        let profile = self.profiles.load(self.profiles.home.make_agents_profile(), true)?;
-        let config = ViewConfig::new(self.profiles.session(&profile, None)?, "about:blank", self.agent_view());
+        let profile = self
+            .profiles
+            .load(self.profiles.home.make_agents_profile(), true)?;
+        let config = ViewConfig::new(
+            self.profiles.session(&profile, None)?,
+            "about:blank",
+            self.agent_view(),
+        );
         let own = Hosted::new(&profile.core, &config)?;
         let id = profile.core.with_tabs(lilo_store::tabs::Tabs::fresh_id);
         Ok(self.agents.pages.open(id, own.handle(), Some(own))?)

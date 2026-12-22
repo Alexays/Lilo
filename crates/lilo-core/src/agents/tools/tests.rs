@@ -5,7 +5,7 @@ use crate::agents::{
     scratch::Scratch,
     server::{Greeting, Session},
 };
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::AtomicUsize};
 
 /// An app of one tab, whose user answers `allows`.
 struct App {
@@ -128,7 +128,10 @@ fn a_click_that_pays_waits_for_the_user() {
     assert!(sent);
     assert_eq!(*app.asked.lock().unwrap(), ["click Pay now true"]);
     let events = page_side.of("Input.dispatchMouseEvent");
-    let kinds: Vec<_> = events.iter().filter_map(|event| string(event, "type")).collect();
+    let kinds: Vec<_> = events
+        .iter()
+        .filter_map(|event| string(event, "type"))
+        .collect();
     assert_eq!(kinds, ["mouseMoved", "mousePressed", "mouseReleased"]);
     app.allows = false;
     let (said, sent) = ask(&app, &session, "computer", click());
@@ -141,11 +144,17 @@ fn a_flow_keeps_locators_and_never_a_secret() {
     let (_, page) = fake("https://example.com/", |_, params| {
         let script = script(params);
         if script.contains("[\"locate\"]") {
-            valued(object! { "role" => "textbox", "name" => "One-time code", "nth" => 0, "sensitive" => true })
+            valued(
+                object! { "role" => "textbox", "name" => "One-time code", "nth" => 0, "sensitive" => true },
+            )
         } else if script.contains("[\"resolveTarget\"]") {
             valued(object! { "ref" => "ref_9" })
         } else if script.contains("[\"setValue\"]") {
-            valued(if script.contains("ref_9") && script.contains("654321") { "replayed" } else { "set" })
+            valued(if script.contains("ref_9") && script.contains("654321") {
+                "replayed"
+            } else {
+                "set"
+            })
         } else {
             valued("")
         }
@@ -153,40 +162,67 @@ fn a_flow_keeps_locators_and_never_a_secret() {
     let folder = Scratch::new();
     let app = app(page, &folder);
     let session = Session::for_test();
-    ask(&app, &session, "flow_start", object! { "name" => "Sign In!" });
+    ask(
+        &app,
+        &session,
+        "flow_start",
+        object! { "name" => "Sign In!" },
+    );
     let typed = object! { "ref" => "ref_1", "value" => "123456" };
     ask(&app, &session, "form_input", typed);
     ask(&app, &session, "read_page", object! {});
     let click = object! { "action" => "left_click", "coordinate" => vec![1, 2] };
     ask(&app, &session, "computer", click);
     let (said, _) = ask(&app, &session, "flow_save", object! {});
-    assert!(said.starts_with("Saved flow \"sign-in\" with 2 steps; parameters: one-time-code"), "{said}");
+    assert!(
+        said.starts_with("Saved flow \"sign-in\" with 2 steps; parameters: one-time-code"),
+        "{said}"
+    );
     assert!(said.contains("1. form_input textbox \"One-time code\" = {param one-time-code}"));
     let file = folder.read("Flows/sign-in.jsonl");
     assert!(!file.contains("123456"));
-    let run = |params: Json| ask(&app, &session, "flow_run", object! { "name" => "sign-in", "params" => params }).0;
-    assert_eq!(run(object! {}), "error: Flow \"sign-in\" needs parameters: one-time-code");
+    let run = |params: Json| {
+        ask(
+            &app,
+            &session,
+            "flow_run",
+            object! { "name" => "sign-in", "params" => params },
+        )
+        .0
+    };
+    assert_eq!(
+        run(object! {}),
+        "error: Flow \"sign-in\" needs parameters: one-time-code"
+    );
     let stopped = run(object! { "one-time-code" => "654321" });
-    assert!(stopped.starts_with(r#"{"completed":1,"failedStep":2,"flow":"sign-in""#), "{stopped}");
+    assert!(
+        stopped.starts_with(r#"{"completed":1,"failedStep":2,"flow":"sign-in""#),
+        "{stopped}"
+    );
     folder.write("Flows/sign-in.jsonl", &file.replace("textbox", "button"));
     assert!(run(object! {}).contains("changed on disk"));
 }
 
 #[test]
 fn a_program_and_a_batch_make_their_calls_in_turn() {
-    let turn = Mutex::new(0);
+    let turn = AtomicUsize::new(0);
     let (_, page) = fake("https://example.com/", move |_, params| {
         let script = script(params);
         if script == "next()" {
-            let mut turn = turn.lock().unwrap();
-            *turn += 1;
-            return valued(match *turn {
-                1 => object! { "id" => 1, "name" => "get_page_text", "input" => object! { "tabId" => 1 } },
-                2 => object! { "id" => 2, "name" => "run" },
+            let turn = turn.fetch_add(1, Ordering::Relaxed);
+            return valued(match turn {
+                0 => {
+                    object! { "id" => 1, "name" => "get_page_text", "input" => object! { "tabId" => 1 } }
+                }
+                1 => object! { "id" => 2, "name" => "run" },
                 _ => object! { "said" => "done" },
             });
         }
-        valued(if script.contains("[\"text\"]") { "the text" } else { "" })
+        valued(if script.contains("[\"text\"]") {
+            "the text"
+        } else {
+            ""
+        })
     });
     let folder = Scratch::new();
     let app = app(page, &folder);
@@ -196,7 +232,10 @@ fn a_program_and_a_batch_make_their_calls_in_turn() {
     let step = |name: &str| object! { "name" => name, "input" => object! { "tabId" => 1 } };
     let steps = object! { "actions" => vec![step("get_page_text"), step("nothing")] };
     let (said, _) = ask(&app, &session, "browser_batch", steps);
-    assert_eq!(said, "error: the text\nAction 2 (nothing) failed: Unknown tool: nothing");
+    assert_eq!(
+        said,
+        "error: the text\nAction 2 (nothing) failed: Unknown tool: nothing"
+    );
 }
 
 #[test]
@@ -208,7 +247,11 @@ fn cookies_stay_with_the_agents_own_sites() {
         let cookie = |name: &str, domain: &str| {
             object! { "name" => name, "value" => "v", "domain" => domain, "path" => "/", "session" => true }
         };
-        let cookies = vec![cookie("a", ".example.com"), cookie("b", "bank.example"), cookie("c", "shop.example.com")];
+        let cookies = vec![
+            cookie("a", ".example.com"),
+            cookie("b", "bank.example"),
+            cookie("c", "shop.example.com"),
+        ];
         object! { "cookies" => cookies }
     });
     let folder = Scratch::new();
@@ -217,7 +260,10 @@ fn cookies_stay_with_the_agents_own_sites() {
     let cookies = |arguments| ask(&app, &session, "cookies", arguments).0;
     let read = cookies(object! { "action" => "get" });
     assert!(read.contains("\"a\"") && read.contains("\"c\"") && !read.contains("bank"));
-    assert!(cookies(object! { "action" => "clear", "domain" => "com" }).contains("is not a site's domain"));
+    assert!(
+        cookies(object! { "action" => "clear", "domain" => "com" })
+            .contains("is not a site's domain")
+    );
     let cleared = cookies(object! { "action" => "clear", "domain" => "example.com" });
     assert_eq!(cleared, "Deleted 2 cookies");
     assert_eq!(page_side.of("Network.deleteCookies").len(), 2);
@@ -228,7 +274,10 @@ fn an_address_is_read_as_agents_write_it() {
     let load = |url: &str| Ok(Go::Load(url.to_owned()));
     assert_eq!(destination("example.com/a"), load("https://example.com/a"));
     assert_eq!(destination("localhost:3000"), load("http://localhost:3000"));
-    assert_eq!(destination("data:text/html,a b"), load("data:text/html,a b"));
+    assert_eq!(
+        destination("data:text/html,a b"),
+        load("data:text/html,a b")
+    );
     assert_eq!(destination("back"), Ok(Go::Back));
     assert!(destination("two words").is_err());
     assert!(matches("*example.com/*/done", "https://example.com/a/done"));

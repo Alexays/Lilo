@@ -104,9 +104,13 @@ impl Work<'_> {
                     (!errors || level == "error") && text.to_lowercase().contains(&pattern)
                 };
                 let lines = notes.console.iter().filter(wanted);
-                let mut lines: Vec<_> = lines.map(|(level, text)| format!("[{level}] {text}")).collect();
+                let mut lines: Vec<_> = lines
+                    .map(|(level, text)| format!("[{level}] {text}"))
+                    .collect();
                 drop(notes);
-                let extra = lines.len().saturating_sub(count(arguments, "limit", 50, 200));
+                let extra = lines
+                    .len()
+                    .saturating_sub(count(arguments, "limit", 50, 200));
                 lines.drain(..extra);
                 joined(&lines, "No console messages")
             }
@@ -132,12 +136,16 @@ impl Work<'_> {
                 joined(&found, &format!("No element matches \"{query}\""))
             }
             "get_page_text" => {
-                let most = arguments.get("max_chars").cloned().unwrap_or(Json::Int(50_000));
+                let most = arguments
+                    .get("max_chars")
+                    .cloned()
+                    .unwrap_or(Json::Int(50_000));
                 Content::text(page.text("text", &object! { "maxChars" => most })?)
             }
             "form_input" => {
                 let value = arguments.get("value").cloned().unwrap_or_else(|| "".json());
-                let set = object! { "ref" => call.text("ref").unwrap_or_default(), "value" => value };
+                let set =
+                    object! { "ref" => call.text("ref").unwrap_or_default(), "value" => value };
                 self.with_delta(|| page.text("setValue", &set))
             }
             "wait_for" => self.wait_for(),
@@ -157,13 +165,18 @@ impl Work<'_> {
             "devtools_events" => {
                 let prefix = format!("{{\"method\":\"{}", call.text("prefix").unwrap_or_default());
                 let mut notes = page.notes();
-                let events = notes.events.iter().filter(|event| event.starts_with(&prefix));
+                let events = notes
+                    .events
+                    .iter()
+                    .filter(|event| event.starts_with(&prefix));
                 let mut lines: Vec<_> = events.cloned().collect();
                 if call.flag("clear") {
                     notes.events.clear();
                 }
                 drop(notes);
-                let extra = lines.len().saturating_sub(count(arguments, "limit", 50, 1000));
+                let extra = lines
+                    .len()
+                    .saturating_sub(count(arguments, "limit", 50, 1000));
                 lines.drain(..extra);
                 joined(&lines, "No events")
             }
@@ -175,7 +188,9 @@ impl Work<'_> {
                 // The page's own viewport, shown or not: the window keeps its size.
                 let (width, height) = (page::rounded(width), page::rounded(height));
                 let mut notes = page.notes();
-                notes.emulation.retain(|(key, _)| key != "width" && key != "height");
+                notes
+                    .emulation
+                    .retain(|(key, _)| key != "width" && key != "height");
                 notes.emulation.push(("width".to_owned(), width.json()));
                 notes.emulation.push(("height".to_owned(), height.json()));
                 drop(notes);
@@ -251,7 +266,9 @@ impl Work<'_> {
         let same = |url: &String| url.trim_end_matches('/') == before.trim_end_matches('/');
         let stays = asked == Go::Reload || matches!(&asked, Go::Load(url) if same(url));
         if state.url == before && !stays {
-            said.push_str("\nWarning: the URL did not change, the tab still shows the page it showed before");
+            said.push_str(
+                "\nWarning: the URL did not change, the tab still shows the page it showed before",
+            );
         }
         // The engine's own timings of the document's navigation, from its start.
         let timings = "(() => {
@@ -330,7 +347,9 @@ impl Work<'_> {
         let mut options = pick(&call.arguments, &keys);
         value::set(&mut options, "state", state);
         value::set(&mut options, "timeoutMs", seconds * 1000.);
-        let seen = self.page.run("waitFor", &options, limit + Duration::from_secs(5))?;
+        let seen = self
+            .page
+            .run("waitFor", &options, limit + Duration::from_secs(5))?;
         if let Some(seen) = seen.as_str() {
             return Content::text(seen);
         }
@@ -380,7 +399,7 @@ impl Work<'_> {
                     let error = "No profile is recording: start one first";
                     return Err(ToolError::new(error));
                 }
-                let mut reply = page.call("Profiler.stop", object! {}, Duration::from_secs(60))?;
+                let mut reply = page.call("Profiler.stop", object! {}, Duration::from_mins(1))?;
                 let _ = page.ask("Profiler.disable", object! {});
                 let profile = page::take(&mut reply, "profile");
                 let file = save(value::text(&profile).as_bytes(), "profile", "cpuprofile")?;
@@ -402,7 +421,9 @@ impl Work<'_> {
         } else {
             self.page.notes().emulation.clone()
         };
-        let media = page::MEDIA.iter().map(|(field, _, values)| (*field, &values[..]));
+        let media = page::MEDIA
+            .iter()
+            .map(|(field, _, values)| (*field, &values[..]));
         let fields = [
             ("userAgent", &[][..]),
             ("deviceScaleFactor", &[]),
@@ -418,7 +439,9 @@ impl Work<'_> {
             }
             if !values.is_empty() && !given.as_str().is_some_and(|text| values.contains(&text)) {
                 let values = values.join(", ");
-                return Err(ToolError::new(format!("{field} is one of {values} or null")));
+                return Err(ToolError::new(format!(
+                    "{field} is one of {values} or null"
+                )));
             }
             if field == "userAgent" && given.as_str().is_none() {
                 return Err(ToolError::new("userAgent is a string or null"));
@@ -449,8 +472,8 @@ impl Work<'_> {
     /// Asks the user before a page receives one of their files, whatever the settings: an agent could otherwise hand any
     /// file it can name to any site. Its links are resolved first.
     fn approve_file(&self, path: &str) -> Result<PathBuf, ToolError> {
-        let file = fs::canonicalize(path)
-            .map_err(|_| ToolError::new(format!("No file at {path}")))?;
+        let file =
+            fs::canonicalize(path).map_err(|_| ToolError::new(format!("No file at {path}")))?;
         let action = Action {
             kind: "upload",
             label: file.display().to_string(),
@@ -487,7 +510,11 @@ impl Work<'_> {
 
     fn upload(&self) -> Answer {
         let paths = self.call.arguments.get("paths").and_then(Value::as_array);
-        let paths: Vec<_> = paths.unwrap_or_default().iter().filter_map(Value::as_str).collect();
+        let paths: Vec<_> = paths
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
         if paths.is_empty() {
             return Err(ToolError::new("paths is required"));
         }
@@ -503,7 +530,10 @@ impl Work<'_> {
         if let Some(id) = self.call.text("imageId") {
             return Err(ToolError::new(format!("No screenshot {id}")));
         }
-        let path = self.call.text("path").filter(|path| Path::new(path).exists());
+        let path = self
+            .call
+            .text("path")
+            .filter(|path| Path::new(path).exists());
         let path = path.ok_or_else(|| ToolError::new("Pass imageId or a readable path"))?;
         let file = self.file(path, self.call.text("filename"))?;
         self.drop_files(vec![file], false)
@@ -558,7 +588,7 @@ fn save(contents: &[u8], prefix: &str, end: &str) -> Result<PathBuf, ToolError> 
     let write = || {
         let folder = std::env::temp_dir().join("lilo-agent");
         super::log::private_folder(&folder)?;
-        let day = Duration::from_secs(86_400);
+        let day = Duration::from_hours(24);
         for entry in fs::read_dir(&folder)?.flatten() {
             let modified = entry.metadata().and_then(|file| file.modified());
             if modified.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > day)) {
@@ -576,7 +606,12 @@ fn save(contents: &[u8], prefix: &str, end: &str) -> Result<PathBuf, ToolError> 
 
 /// The profile's 20 functions of most self time, and its time by script.
 fn profile_summary(profile: &Json) -> String {
-    let list = |key| profile.get(key).and_then(Value::as_array).unwrap_or_default();
+    let list = |key| {
+        profile
+            .get(key)
+            .and_then(Value::as_array)
+            .unwrap_or_default()
+    };
     // A sample's time is the gap to the next one.
     let gaps = list("timeDeltas").iter().skip(1).filter_map(Value::as_i64);
     let samples = list("samples").iter().filter_map(Value::as_i64);
@@ -594,7 +629,11 @@ fn profile_summary(profile: &Json) -> String {
         let given = |key| string(frame, key).filter(|text| !text.is_empty());
         let function = given("functionName").unwrap_or("(anonymous)");
         let script = given("url").unwrap_or("(no script)");
-        let line = frame.get("lineNumber").and_then(Value::as_i64).unwrap_or(-1) + 1;
+        let line = frame
+            .get("lineNumber")
+            .and_then(Value::as_i64)
+            .unwrap_or(-1)
+            + 1;
         let place = if line > 0 {
             format!("{function} {script}:{line}")
         } else {
@@ -612,7 +651,11 @@ fn profile_summary(profile: &Json) -> String {
         let mut times: Vec<_> = times.into_iter().collect();
         times.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
         times.truncate(limit);
-        lines.extend(times.iter().map(|(name, time)| format!("  {}  {name}", ms(*time))));
+        lines.extend(
+            times
+                .iter()
+                .map(|(name, time)| format!("  {}  {name}", ms(*time))),
+        );
         lines.push("By script:".to_owned());
     };
     most(functions, 20);

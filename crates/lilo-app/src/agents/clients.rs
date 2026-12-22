@@ -19,7 +19,12 @@ impl App {
         let nightly = folder.is_some_and(|name| name == "Lilo-Nightly");
         Registry {
             home: self.imports.home.borrow().clone(),
-            helper: self.profiles.helpers.join("lilo-mcp").to_string_lossy().into_owned(),
+            helper: self
+                .profiles
+                .helpers
+                .join("lilo-mcp")
+                .to_string_lossy()
+                .into_owned(),
             name: if nightly { "lilo-nightly" } else { "lilo" },
         }
     }
@@ -38,8 +43,12 @@ impl App {
     fn revoke_agent(&self, name: &str) {
         permissions::revoke(&self.profiles.home.settings, name);
         let members = self.agents.members.borrow();
-        let known = members.iter().filter(|member| member.session.info().client == name);
-        let known: Vec<_> = known.map(|member| std::sync::Arc::clone(&member.session)).collect();
+        let known = members
+            .iter()
+            .filter(|member| member.session.info().client == name);
+        let known: Vec<_> = known
+            .map(|member| std::sync::Arc::clone(&member.session))
+            .collect();
         drop(members);
         for session in known {
             session.close();
@@ -96,7 +105,8 @@ impl Host {
                             Ok(done) => (say(done), "info"),
                             Err(failure) => (failure.say(say), "error"),
                         };
-                        if let Some(host) = app.windows().into_iter().find(|host| host.id == window) {
+                        if let Some(host) = app.windows().into_iter().find(|host| host.id == window)
+                        {
                             host.agent_said("connectAgentClient", said, level);
                             host.list_agent_clients(&registry);
                         }
@@ -129,13 +139,21 @@ impl Host {
             }
             ("revealAgentClientConfig", Some(harness)) => {
                 let file = registry.home.join(harness.path());
-                Shell::reveal(if file.exists() { &file } else { file.parent().unwrap_or(&file) })?;
+                Shell::reveal(if file.exists() {
+                    &file
+                } else {
+                    file.parent().unwrap_or(&file)
+                })?;
                 return Ok(());
             }
             ("revokeAgentClient", _) => self.app.revoke_agent(text("name")),
-            ("setAgentClientPermission", _) => permissions::set_client(settings, text("key"), payload),
+            ("setAgentClientPermission", _) => {
+                permissions::set_client(settings, text("key"), payload);
+            }
             ("getAgentActionLog", _) => {
-                let log = lilo_core::agents::log::Log::new(self.app.profiles.home.folder().join("Agents/Actions"));
+                let log = lilo_core::agents::log::Log::new(
+                    self.app.profiles.home.folder().join("Agents/Actions"),
+                );
                 self.agent_event(&log.tail(&permissions::allowed_clients(settings)));
                 return Ok(());
             }

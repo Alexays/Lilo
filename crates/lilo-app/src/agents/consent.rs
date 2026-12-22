@@ -15,8 +15,8 @@ use std::{
 };
 
 /// Long enough to come back to the computer: the client is told of the wait meanwhile.
-pub(super) const CONNECTION: Duration = Duration::from_secs(600);
-pub(super) const PROFILE: Duration = Duration::from_secs(120);
+pub(super) const CONNECTION: Duration = Duration::from_mins(10);
+pub(super) const PROFILE: Duration = Duration::from_mins(2);
 /// Inside a tool call's own deadline, so that its agent learns the user is needed.
 const ACTION: Duration = Duration::from_secs(45);
 
@@ -56,7 +56,9 @@ impl App {
     /// Takes back the questions `which` picks: whoever waits on them hears no answer.
     pub(super) fn withdraw(&self, which: impl Fn(&Question) -> bool) {
         let mut questions = self.agents.questions.borrow_mut();
-        let gone: Vec<_> = questions.extract_if(.., |question| which(question)).collect();
+        let gone: Vec<_> = questions
+            .extract_if(.., |question| which(question))
+            .collect();
         drop(questions);
         gone.iter().for_each(Question::close);
     }
@@ -100,6 +102,7 @@ pub(super) fn ask(
             "clientName" => display_name(&info.client), "executable" => &info.executable,
             "profileName" => profile, "action" => action,
         };
+        drop(info);
         (value::text(&event), session.id)
     };
     let (answer, answered) = mpsc::channel();

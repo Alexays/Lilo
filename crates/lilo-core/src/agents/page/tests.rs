@@ -67,9 +67,9 @@ pub fn fake(
 
 impl Fake {
     pub fn of(&self, method: &str) -> Vec<Json> {
-        let sent = self.sent.lock().unwrap();
-        let sent = sent.iter().filter(|(known, _)| known == method);
-        sent.map(|(_, params)| params.clone()).collect()
+        let mut sent = self.sent.lock().unwrap().clone();
+        sent.retain(|(known, _)| known == method);
+        sent.into_iter().map(|(_, params)| params).collect()
     }
 }
 
@@ -83,10 +83,16 @@ fn scripts_run_in_a_world_made_once_per_document() {
         assert_eq!(page.evaluate("1+1", ANSWER), Ok(Json::Int(3)));
     }
     assert_eq!(fake.of("Page.createIsolatedWorld").len(), 1);
-    assert_eq!(fake.of("Runtime.evaluate")[0].get("contextId"), Some(&Json::Int(7)));
+    assert_eq!(
+        fake.of("Runtime.evaluate")[0].get("contextId"),
+        Some(&Json::Int(7))
+    );
     page.notes().note("log", "old".to_owned());
     page.receive(r#"{"method":"Runtime.executionContextsCleared","params":{}}"#);
-    assert!(page.notes().console.is_empty(), "a document's console is its own");
+    assert!(
+        page.notes().console.is_empty(),
+        "a document's console is its own"
+    );
     page.evaluate("1", ANSWER).unwrap();
     assert_eq!(fake.of("Page.createIsolatedWorld").len(), 2);
 }
@@ -105,7 +111,10 @@ fn a_page_that_goes_ends_the_calls_that_wait_on_it() {
     }
     let page = Page::open(Box::new(Silent), None);
     let late = page.call("DOM.enable", object! {}, Duration::from_millis(5));
-    assert_eq!(late.unwrap_err().message, "The page did not answer DOM.enable in time");
+    assert_eq!(
+        late.unwrap_err().message,
+        "The page did not answer DOM.enable in time"
+    );
     let waits = Arc::clone(&page);
     let waits = thread::spawn(move || waits.ask("DOM.enable", object! {}));
     while page.notes().waiting.is_empty() {
@@ -113,7 +122,10 @@ fn a_page_that_goes_ends_the_calls_that_wait_on_it() {
     }
     page.close();
     assert_eq!(waits.join().unwrap().unwrap_err().message, GONE);
-    assert_eq!(page.ask("DOM.enable", object! {}).unwrap_err().message, GONE);
+    assert_eq!(
+        page.ask("DOM.enable", object! {}).unwrap_err().message,
+        GONE
+    );
 }
 
 #[test]
@@ -125,7 +137,10 @@ fn the_network_is_kept_with_its_times() {
     page.receive(r#"{"method":"Network.responseReceived","params":{"requestId":"1","response":{"status":201,"mimeType":"text/html","timing":{"receiveHeadersEnd":12.4}}}}"#);
     page.receive(r#"{"method":"Network.loadingFinished","params":{"requestId":"1","timestamp":10.75,"encodedDataLength":42}}"#);
     let request = page.notes().requests[0].clone();
-    assert_eq!((request.status, request.size, request.took_ms()), (Some(201), Some(42), Some(250)));
+    assert_eq!(
+        (request.status, request.size, request.took_ms()),
+        (Some(201), Some(42), Some(250))
+    );
     assert!(page.drain(|_| true, Instant::now() + ANSWER).is_empty());
 }
 
@@ -155,7 +170,10 @@ fn a_rule_answers_the_request_it_takes_and_lets_the_others_go() {
     let answer = &fake.of("Fetch.fulfillRequest")[0];
     assert_eq!(answer.get("responseCode"), Some(&Json::Int(503)));
     assert_eq!(string(answer, "body"), Some("bm8="));
-    assert_eq!(string(&fake.of("Fetch.continueRequest")[0], "requestId"), Some("other"));
+    assert_eq!(
+        string(&fake.of("Fetch.continueRequest")[0], "requestId"),
+        Some("other")
+    );
     assert_eq!(page.notes().rules[0].hits, 1);
     page.notes().rules.clear();
     page.hold().unwrap();

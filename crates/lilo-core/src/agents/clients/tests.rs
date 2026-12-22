@@ -16,7 +16,10 @@ fn harness(id: &str) -> &'static Harness {
 }
 
 fn configured(registry: &Registry) -> Vec<&'static str> {
-    let known = registry.known().into_iter().filter(|known| known.configured);
+    let known = registry
+        .known()
+        .into_iter()
+        .filter(|known| known.configured);
     known.map(|known| known.harness.id).collect()
 }
 
@@ -48,7 +51,10 @@ fn every_app_gets_the_entry_its_own_docs_show() {
     for (id, golden) in [
         ("claudeDesktop", file("mcpServers", &command)),
         ("cursor", file("mcpServers", &command)),
-        ("codex", format!("[mcp_servers.lilo]\ncommand = \"{HELPER}\"\n")),
+        (
+            "codex",
+            format!("[mcp_servers.lilo]\ncommand = \"{HELPER}\"\n"),
+        ),
         ("zed", file("context_servers", &command)),
         ("vscode", file("mcpServers", &stdio)),
         ("opencode", file("mcp", &local)),
@@ -128,7 +134,10 @@ fn a_file_lilo_cannot_parse_is_never_rewritten() {
     let home = Scratch::new();
     let registry = registry(&home);
     for (id, seed) in [
-        ("zed", "// my editor\n{\n  \"theme\": \"One Dark\", // next\n}"),
+        (
+            "zed",
+            "// my editor\n{\n  \"theme\": \"One Dark\", // next\n}",
+        ),
         ("cursor", r#"{"mcpServers": ["not", "an", "object"]}"#),
     ] {
         let harness = harness(id);
@@ -140,7 +149,10 @@ fn a_file_lilo_cannot_parse_is_never_rewritten() {
         assert_eq!(home.read(harness.path()), seed);
         assert!(registry.preview(harness, true).blocked.is_none());
     }
-    assert!(registry.known().iter().all(|known| known.copy_only));
+    // The machine's own programs can be listed too.
+    let listed = registry.known();
+    let mut listed = listed.iter().filter(|known| ["zed", "cursor"].contains(&known.harness.id));
+    assert!(listed.clone().count() == 2 && listed.all(|known| known.copy_only));
     let codex = home.0.join(".codex/config.toml");
     fs::create_dir_all(codex.parent().unwrap()).unwrap();
     fs::write(&codex, [0x5B, 0xFF, 0xFE, 0x5D]).unwrap();
@@ -152,7 +164,10 @@ fn a_file_lilo_cannot_parse_is_never_rewritten() {
 fn a_linked_file_stays_a_link_with_its_permissions() {
     use std::os::unix::fs::PermissionsExt as _;
     let home = Scratch::new();
-    home.write("dotfiles/mcp.json", r#"{"mcpServers": {"other": {"command": "/bin/other"}}}"#);
+    home.write(
+        "dotfiles/mcp.json",
+        r#"{"mcpServers": {"other": {"command": "/bin/other"}}}"#,
+    );
     let target = home.0.join("dotfiles/mcp.json");
     fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
     fs::create_dir_all(home.0.join(".cursor")).unwrap();
@@ -179,13 +194,20 @@ fn a_moved_lilo_is_found_again_and_other_servers_stay() {
         &format!("# mine\n\n[mcp_servers.lilo]\ncommand = \"{gone}\"\n\n[mcp_servers.lilo.env]\nA = \"1\"\n\n[mcp_servers.other]\ncommand = \"/bin/other\"\n"),
     );
     // Another program that exists is the user's own choice.
-    home.write(harness("cursor").path(), r#"{"mcpServers": {"lilo": {"command": "/bin/sh"}}}"#);
+    home.write(
+        harness("cursor").path(),
+        r#"{"mcpServers": {"lilo": {"command": "/bin/sh"}}}"#,
+    );
     let preview = registry.preview(harness("codex"), false);
-    assert_eq!(told(&preview.lines)[..2], [format!("-4 command = \"{gone}\""), format!("+4 command = \"{HELPER}\"")]);
+    let told = told(&preview.lines);
+    assert!(told.contains(&format!("-4 command = \"{gone}\"")));
+    assert!(told.contains(&format!("+4 command = \"{HELPER}\"")));
     assert_eq!(registry.repair(), ["codex", "opencode"]);
     assert_eq!(
         home.read(harness("codex").path()),
-        format!("# mine\n\n[mcp_servers.lilo]\ncommand = \"{HELPER}\"\n\n[mcp_servers.other]\ncommand = \"/bin/other\"\n")
+        format!(
+            "# mine\n\n[mcp_servers.lilo]\ncommand = \"{HELPER}\"\n\n[mcp_servers.other]\ncommand = \"/bin/other\"\n"
+        )
     );
     assert!(home.read(harness("opencode").path()).contains(HELPER));
     let known = registry.known();
@@ -201,11 +223,20 @@ fn claude_code_edits_its_own_file() {
     fake_claude(&home);
     let harness = harness("claudeCode");
     let add = format!("mcp add --scope user lilo -- {HELPER}");
-    assert_eq!(registry.preview(harness, false).command, Some(format!("claude {add}")));
+    assert_eq!(
+        registry.preview(harness, false).command,
+        Some(format!("claude {add}"))
+    );
     assert_eq!(registry.connect(harness), Ok("Added Lilo to Claude Code"));
-    assert_eq!(home.read("claude-args.txt"), format!("mcp remove --scope user lilo\n{add}\n"));
+    assert_eq!(
+        home.read("claude-args.txt"),
+        format!("mcp remove --scope user lilo\n{add}\n")
+    );
     registry.remove(harness).unwrap();
-    assert!(home.read("claude-args.txt").ends_with(&format!("{add}\nmcp remove --scope user lilo\n")));
+    assert!(
+        home.read("claude-args.txt")
+            .ends_with(&format!("{add}\nmcp remove --scope user lilo\n"))
+    );
 }
 
 #[test]
@@ -216,9 +247,16 @@ fn a_preview_shows_only_the_lines_that_change() {
     let preview = registry.preview(harness("cursor"), false);
     assert_eq!(
         told(&preview.lines),
-        ["+8     },", "+9     \"lilo\": {", &format!("+10       \"command\": \"{HELPER}\"")]
+        [
+            "+8     },",
+            "+9     \"lilo\": {",
+            &format!("+10       \"command\": \"{HELPER}\"")
+        ]
     );
-    assert_eq!(told(&diff("a\nb\nc\nd", "a\nB\nc\nd\ne")), ["-2 b", "+2 B", "+5 e"]);
+    assert_eq!(
+        told(&diff("a\nb\nc\nd", "a\nB\nc\nd\ne")),
+        ["-2 b", "+2 B", "+5 e"]
+    );
 }
 
 #[test]

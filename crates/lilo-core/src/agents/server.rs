@@ -35,7 +35,7 @@ const MAX_MESSAGE: u64 = 4 << 20;
 const DEADLINE: Duration = Duration::from_secs(55);
 const PROGRESS: Duration = Duration::from_secs(10);
 /// No call outlives this, the profile tools' own waits included.
-const LONGEST: Duration = Duration::from_secs(900);
+const LONGEST: Duration = Duration::from_mins(15);
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
@@ -242,6 +242,7 @@ impl Call {
     }
 
     /// The same call for another tool: a batch's or a flow's step.
+    #[must_use]
     pub fn step(&self, tool: &str, arguments: Json) -> Self {
         Self {
             session: Arc::clone(&self.session),
@@ -396,7 +397,10 @@ fn handle(session: &Arc<Session>, desk: &Arc<dyn Desk>, message: Option<Json>) -
         }
         if method == "notifications/cancelled" {
             let id = value::text(params.get("requestId")?);
-            for (_, call) in lock(&session.calls).iter().filter(|(known, _)| *known == id) {
+            for (_, call) in lock(&session.calls)
+                .iter()
+                .filter(|(known, _)| *known == id)
+            {
                 call.cancel();
             }
         }
@@ -507,7 +511,12 @@ fn name_project(session: &Arc<Session>, desk: &Arc<dyn Desk>, reply: &Json) {
     let Some(root) = roots.and_then(<[_]>::first) else {
         return;
     };
-    let folder = |uri: &str| uri.trim_end_matches('/').rsplit('/').next().map(str::to_owned);
+    let folder = |uri: &str| {
+        uri.trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .map(str::to_owned)
+    };
     let name = string(root, "name").map(str::to_owned);
     let name = name.or_else(|| string(root, "uri").and_then(folder));
     let Some(name) = name.filter(|name| !name.is_empty()) else {
@@ -521,7 +530,9 @@ fn call(session: &Arc<Session>, desk: &Arc<dyn Desk>, id: Json, params: &Json) {
     let tool = string(params, "name").unwrap_or_default().to_owned();
     let arguments = params.get("arguments").cloned();
     let arguments = arguments.unwrap_or_else(|| object! {});
-    let progress = params.get("_meta").and_then(|meta| meta.get("progressToken"));
+    let progress = params
+        .get("_meta")
+        .and_then(|meta| meta.get("progressToken"));
     let progress = progress.cloned();
     // The profile tools bound their own waits; a script may ask for its own.
     let takes_timeout = matches!(tool.as_str(), "javascript_tool" | "run");
@@ -560,7 +571,9 @@ fn call(session: &Arc<Session>, desk: &Arc<dyn Desk>, id: Json, params: &Json) {
             worker.changed(&work.session);
             let _ = work.end.send(Outcome::Done(answer));
         };
-        let _ = thread::Builder::new().name("agent tool".to_owned()).spawn(work);
+        let _ = thread::Builder::new()
+            .name("agent tool".to_owned())
+            .spawn(work);
         let outcome = supervise(&call, &ended, progress.as_ref(), limit);
         let sent = call.sent.load(Ordering::Acquire);
         let answer = match outcome {
@@ -573,11 +586,11 @@ fn call(session: &Arc<Session>, desk: &Arc<dyn Desk>, id: Json, params: &Json) {
             }
         };
         if let Some(log) = desk.log().filter(|_| tools::known(&call.tool)) {
-            let name = {
-                let info = call.session.info();
-                let conversation = info.conversation.as_deref();
-                conversation.map_or_else(|| log::client_file(&info.client), log::conversation_file)
-            };
+            let conversation = call.session.info().conversation.clone();
+            let name = conversation.map_or_else(
+                || log::client_file(&call.session.info().client),
+                |tab| log::conversation_file(&tab),
+            );
             let noted = log::Call {
                 tool: &call.tool,
                 arguments: &call.arguments,
@@ -589,9 +602,12 @@ fn call(session: &Arc<Session>, desk: &Arc<dyn Desk>, id: Json, params: &Json) {
             };
             log.record(&name, &noted);
         }
-        call.session.send(&result(&id, reply(answer, overlaps, sent)));
+        call.session
+            .send(&result(&id, reply(answer, overlaps, sent)));
     };
-    let _ = thread::Builder::new().name("agent call".to_owned()).spawn(supervise);
+    let _ = thread::Builder::new()
+        .name("agent call".to_owned())
+        .spawn(supervise);
 }
 
 /// The calls still running on the same tab, which this one runs beside.

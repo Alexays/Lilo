@@ -1,8 +1,8 @@
 //! What the agents' server asks of the app, from its threads.
 use super::{
-    App, Id, Rc, Result, consent,
+    App, Rc, consent,
     consent::{ask, declined, unanswered},
-    display_name, format_id, on_main, post,
+    format_id, on_main, post,
 };
 use lilo_core::{
     agents::{
@@ -44,8 +44,8 @@ impl Office {
     /// Runs a step of `call` on the main thread.
     fn step<T: Send + 'static>(
         call: &Call,
-        work: impl FnOnce(&Rc<App>, u64) -> std::result::Result<T, ToolError> + Send + 'static,
-    ) -> std::result::Result<T, ToolError> {
+        work: impl FnOnce(&Rc<App>, u64) -> Result<T, ToolError> + Send + 'static,
+    ) -> Result<T, ToolError> {
         call.check()?;
         let session = call.session.id;
         let done = on_main(move |app| work(app, session));
@@ -53,7 +53,7 @@ impl Office {
     }
 
     /// The page of the call's tab, and whether its requests carry the user's own sign-ins.
-    fn page(call: &Call) -> std::result::Result<(Arc<Page>, bool), ToolError> {
+    fn page(call: &Call) -> Result<(Arc<Page>, bool), ToolError> {
         let number = call.arguments.get("tabId").cloned();
         let (page, made, personal) = Self::step(call, move |app, session| {
             let (number, place) = app.agent_tab(session, number.as_ref())?;
@@ -108,7 +108,9 @@ impl Office {
             Ok(profile.map(|id| app.profiles.home.profile_name(id)))
         })?;
         let on = |key| self.settings.get(key, |value| value != Some("false"));
-        let zoom = self.settings.get("defaultZoom", |zoom| zoom.and_then(|z| z.parse::<f64>().ok()));
+        let zoom = self.settings.get("defaultZoom", |zoom| {
+            zoom.and_then(|z| z.parse::<f64>().ok())
+        });
         Content::text(text(&object! {
             "agent" => object! {
                 "actionLog" => on(permissions::LOG), "askBeforeActions" => on("agentAskBeforeActions"),
@@ -126,7 +128,8 @@ impl Desk for Office {
         let conversation = greeting.conversation.map(str::to_owned);
         let resumes = greeting.resumes.map(str::to_owned);
         let admitted = on_main(move |app| {
-            let tab = conversation.and_then(|token| app.agents.hosted.borrow().get(&token).copied());
+            let tab =
+                conversation.and_then(|token| app.agents.hosted.borrow().get(&token).copied());
             session.info().conversation = tab.map(format_id);
             app.admit_agent(&session, resumes.as_deref())
         });
@@ -167,14 +170,19 @@ impl Desk for Office {
             }
             "tabs_close_mcp" => {
                 let number = call.arguments.get("tabId").cloned();
-                Self::step(call, move |app, session| app.close_agent_tab(session, number.as_ref()))
-                    .and_then(Content::text)
+                Self::step(call, move |app, session| {
+                    app.close_agent_tab(session, number.as_ref())
+                })
+                .and_then(Content::text)
             }
-            "list_profiles" => Self::step(call, |app, session| Ok(app.agent_profiles(session))).and_then(Content::text),
+            "list_profiles" => Self::step(call, |app, session| Ok(app.agent_profiles(session)))
+                .and_then(Content::text),
             "switch_profile" => Self::switch_profile(call),
             "reset_profile" => Self::reset_profile(call),
             "browser_config" => self.config(call),
-            "list_connected_browsers" => Content::text(r#"[{"deviceId":"lilo","isCurrent":true,"name":"Lilo"}]"#),
+            "list_connected_browsers" => {
+                Content::text(r#"[{"deviceId":"lilo","isCurrent":true,"name":"Lilo"}]"#)
+            }
             "select_browser" | "switch_browser" => Content::text("Connected to Lilo"),
             "browser_batch" => tools::batch(call, self),
             "run" => tools::program(call, self),
@@ -185,7 +193,12 @@ impl Desk for Office {
                     return Err(ToolError::new(format!("Unknown tool: {tool}")));
                 }
                 let (page, personal) = Self::page(call)?;
-                let work = Work { call, page: &page, desk: self, personal };
+                let work = Work {
+                    call,
+                    page: &page,
+                    desk: self,
+                    personal,
+                };
                 let answer = match tool {
                     "flow_run" => self.flows.run(&work, self),
                     "gif_creator" => {
@@ -203,7 +216,7 @@ impl Desk for Office {
         }
     }
 
-    fn approve(&self, call: &Call, action: &Action) -> std::result::Result<bool, ToolError> {
+    fn approve(&self, call: &Call, action: &Action) -> Result<bool, ToolError> {
         self.consent(call, action)
     }
 
@@ -212,7 +225,7 @@ impl Desk for Office {
         found.unwrap_or_default()
     }
 
-    fn blank(&self) -> std::result::Result<Arc<Page>, ToolError> {
+    fn blank(&self) -> Result<Arc<Page>, ToolError> {
         let made = on_main(|app| app.blank_page().map_err(|error| error.to_string()));
         let made = made.unwrap_or_else(|| Err("Lilo is quitting".to_owned()));
         made.map_err(ToolError::new)
@@ -227,7 +240,9 @@ impl Desk for Office {
     }
 
     fn log(&self) -> Option<&Log> {
-        let on = self.settings.get(permissions::LOG, |on| on != Some("false"));
+        let on = self
+            .settings
+            .get(permissions::LOG, |on| on != Some("false"));
         on.then_some(&self.log)
     }
 
@@ -252,7 +267,10 @@ impl App {
         });
         if let Some((folder, name)) = named.flatten()
             && let Some((profile, space, _)) = self.holder(folder)
-            && profile.core.folder_in(folder, space).is_some_and(|known| known != name)
+            && profile
+                .core
+                .folder_in(folder, space)
+                .is_some_and(|known| known != name)
         {
             let _ = profile.core.name_folder(folder, &name);
         }
@@ -268,7 +286,9 @@ impl App {
     }
 
     fn agent_downloads(&self) -> std::path::PathBuf {
-        let front = self.front().and_then(|front| front.core().downloads_folder(None));
+        let front = self
+            .front()
+            .and_then(|front| front.core().downloads_folder(None));
         front.unwrap_or_else(std::env::temp_dir)
     }
 }

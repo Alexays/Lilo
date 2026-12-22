@@ -136,7 +136,11 @@ pub fn revoke(settings: &Settings, client: &str) {
     replace(settings, CLIENTS, permission_key(client), None);
     let grant = format!("{client}|");
     if let Json::Array(mut grants) = list(settings, GRANTS) {
-        grants.retain(|known| known.as_str().is_none_or(|known| !known.starts_with(&grant)));
+        grants.retain(|known| {
+            known
+                .as_str()
+                .is_none_or(|known| !known.starts_with(&grant))
+        });
         save(settings, GRANTS, &Json::Array(grants));
     }
 }
@@ -200,7 +204,11 @@ mod tests {
         let settings = Settings::default();
         let asks = |site, sensitive| asks(&settings, "claude-code", site, sensitive);
         assert!(asks("example.com", false));
-        set_client(&settings, "claudeCode", &permission("sites", vec!["example.com"]));
+        set_client(
+            &settings,
+            "claudeCode",
+            &permission("sites", vec!["example.com"]),
+        );
         assert!(!asks("shop.example.com", false) && asks("notexample.com", false));
         assert!(asks("example.com", true));
         set_client(&settings, "claudeCode", &permission("always", vec![]));
@@ -215,14 +223,20 @@ mod tests {
     fn an_approval_binds_to_the_program_and_goes_whole() {
         let settings = Settings::default();
         allow(&settings, "goose", "");
-        assert!(!allowed(&settings, "goose", ""), "an unnamed program asks again");
+        assert!(
+            !allowed(&settings, "goose", ""),
+            "an unnamed program asks again"
+        );
         allow(&settings, "goose", "team.goose");
         assert!(allowed(&settings, "goose", "team.goose"));
         assert!(!allowed(&settings, "goose", "/tmp/goose"));
         grant_profile(&settings, "goose", "team.goose", "P");
         set_client(&settings, "goose", &permission("always", vec![]));
         assert!(profile_granted(&settings, "goose", "team.goose", "P"));
-        assert_eq!(value::text(&describe(&settings).0), r#"[{"displayName":"goose","lastSeen":null,"client":null,"name":"goose"}]"#);
+        assert_eq!(
+            value::text(&describe(&settings).0),
+            r#"[{"displayName":"goose","lastSeen":null,"client":null,"name":"goose"}]"#
+        );
         revoke(&settings, "goose");
         assert!(!allowed(&settings, "goose", "team.goose"));
         assert!(!profile_granted(&settings, "goose", "team.goose", "P"));

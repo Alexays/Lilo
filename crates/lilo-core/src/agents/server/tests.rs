@@ -19,10 +19,11 @@ impl Desk for Fake {
         known(&session.info().client) || greeting.resumes.is_some_and(known)
     }
     fn ask(&self, _: &Arc<Session>) -> Option<bool> {
-        let answer = lock(&self.answer);
         let wait = Duration::from_secs(5);
-        let answer = self.asked.wait_timeout_while(answer, wait, |answer| answer.is_none());
-        *answer.unwrap().0
+        let waited = self
+            .asked
+            .wait_timeout_while(lock(&self.answer), wait, |answer| answer.is_none());
+        waited.map(|(answer, _)| *answer).unwrap()
     }
     fn welcome(&self, session: &Arc<Session>) {
         lock(&self.known).push(session.token.clone());
@@ -113,7 +114,7 @@ fn code(reply: &Json) -> Option<i64> {
 
 fn started(folder: &Scratch, fake: Fake) -> (Arc<Fake>, Server) {
     let fake = Arc::new(fake);
-    let desk = Arc::clone(&fake) as Arc<dyn Desk>;
+    let desk: Arc<Fake> = Arc::clone(&fake);
     let server = Server::start(&folder.0, desk).unwrap();
     (fake, server)
 }
@@ -126,7 +127,10 @@ fn the_socket_is_the_users_alone_and_goes_with_its_server() {
     drop(UnixListener::bind(&path).unwrap());
     let (fake, server) = started(&folder, Fake::default());
     assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
-    assert!(Server::start(&folder.0, fake).is_err(), "one Lilo per folder");
+    assert!(
+        Server::start(&folder.0, fake).is_err(),
+        "one Lilo per folder"
+    );
     drop(server);
     assert!(!path.exists());
 }
@@ -157,7 +161,10 @@ fn an_agent_waits_for_the_user_then_works_and_comes_back() {
     *lock(&fake.answer) = Some(false);
     let mut back = Client::new(&folder);
     back.greet("goose", &format!(r#"{{"lilo/session":"{token}"}}"#));
-    assert_eq!(said(&back.call(2, "tabs_context_mcp")), "did tabs_context_mcp");
+    assert_eq!(
+        said(&back.call(2, "tabs_context_mcp")),
+        "did tabs_context_mcp"
+    );
     let mut other = Client::new(&folder);
     other.greet("goose", r#"{"lilo/session":"0000"}"#);
     thread::sleep(Duration::from_millis(50));
@@ -188,11 +195,18 @@ fn a_call_ends_with_its_reply_its_stop_or_its_client() {
     client.send(&call_line(4, "navigate"));
     client.send(&call_line(5, "find"));
     let beside = client.read();
-    assert_eq!(beside.get("id").and_then(Value::as_i64), Some(5), "the cancelled call says nothing");
+    assert_eq!(
+        beside.get("id").and_then(Value::as_i64),
+        Some(5),
+        "the cancelled call says nothing"
+    );
     assert!(said(&beside).starts_with("Warning: navigate, called 0 s ago"));
     client.send("not json");
     assert_eq!(code(&client.read()), Some(-32700));
-    assert_eq!(code(&client.ask(r#"{"id":6,"method":"resources/list"}"#)), Some(-32601));
+    assert_eq!(
+        code(&client.ask(r#"{"id":6,"method":"resources/list"}"#)),
+        Some(-32601)
+    );
     drop(client);
     let gone = (0..500).any(|_| {
         thread::sleep(Duration::from_millis(5));

@@ -160,7 +160,7 @@ impl Harness {
         })
     }
 
-    const fn path(&self) -> &'static str {
+    pub const fn path(&self) -> &'static str {
         match self.config {
             Config::Cli(path) | Config::Json(path, _, _) | Config::Toml(path) => path,
         }
@@ -400,7 +400,7 @@ impl Registry {
 
     fn installed(&self, harness: &Harness) -> bool {
         let found = |folder: &&str| self.home.join(folder).exists();
-        harness.folders.iter().any(|folder| found(&folder)) || self.binary(harness).is_some()
+        harness.folders.iter().any(found) || self.binary(harness).is_some()
     }
 
     fn configured(&self, harness: &Harness) -> bool {
@@ -464,8 +464,12 @@ impl Registry {
     /// this makes, so it is what gets written.
     fn edit(&self, harness: &Harness, remove: bool) -> Result<Option<Change>, Failure> {
         let file = self.home.join(harness.path());
-        let unreadable =
-            || Failure::new(UNREADABLE, &[&file.to_string_lossy(), &self.snippet(harness)]);
+        let unreadable = || {
+            Failure::new(
+                UNREADABLE,
+                &[&file.to_string_lossy(), &self.snippet(harness)],
+            )
+        };
         let before = match fs::read(&file) {
             Ok(before) => before,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -526,7 +530,15 @@ impl Registry {
         let ends_line = text[range.clone()].last() == Some(&b'\n');
         if !remove {
             let end = if ends_line { newline } else { "" };
-            return Some([&text[..range.start], table.as_bytes(), end.as_bytes(), &text[range.end..]].concat());
+            return Some(
+                [
+                    &text[..range.start],
+                    table.as_bytes(),
+                    end.as_bytes(),
+                    &text[range.end..],
+                ]
+                .concat(),
+            );
         }
         let mut start = range.start;
         // At the end of the file, the blank line Connect put before the table goes too.
@@ -654,7 +666,9 @@ impl Object {
             let start = skip_space(text, skip_space(text, key_end) + 1);
             let end = value_end(text, start);
             members.push(Member {
-                key: key.and_then(|k| Some(k.as_str()?.to_owned())).unwrap_or_default(),
+                key: key
+                    .and_then(|k| Some(k.as_str()?.to_owned()))
+                    .unwrap_or_default(),
                 start: at,
                 key_end,
                 value: start..end,
@@ -808,9 +822,7 @@ fn diff(before: &str, after: &str) -> Vec<Line> {
             continue;
         }
         let removed = i < a.len()
-            && (!fits
-                || j == b.len()
-                || common[(i + 1) * width + j] >= common[i * width + j + 1]);
+            && (!fits || j == b.len() || common[(i + 1) * width + j] >= common[i * width + j + 1]);
         let (at, text) = if removed { (&mut i, a) } else { (&mut j, b) };
         lines.push(Line {
             number: head + *at + 1,

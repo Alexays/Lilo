@@ -1,10 +1,6 @@
 //! Several calls in one: a list of them, or a program that makes them.
-use super::{
-    Answer, Content, ToolError, Value, object,
-    page::take,
-    server::{Call, Desk},
-    string, value,
-};
+use super::{Answer, Content, ToolError, Value, object, page::take, string, value};
+use crate::agents::server::{Call, Desk};
 use std::time::Instant;
 
 const MOST: usize = 200;

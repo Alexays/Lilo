@@ -1,12 +1,13 @@
 //! Input as the user's: trusted, with their activation. Coordinates are CSS pixels of the viewport, as screenshots show
 //! them.
 use super::{
-    Action, Answer, Content, Json, ToJson as _, ToolError, Value, Work, count, number, object,
+    Action, Answer, Content, Json, ToolError, Value, Work, count, number, object,
     page::{self, ANSWER},
     string, value,
 };
 use std::{
     collections::HashSet,
+    fmt::Write as _,
     fs,
     path::Path,
     time::{Duration, Instant},
@@ -66,24 +67,120 @@ struct Press {
 const NAMED: &[(&str, &str, &str, &str, &str)] = &[
     ("return", "Enter", "Enter", "insertNewline", "insertNewline"),
     ("enter", "Enter", "Enter", "insertNewline", "insertNewline"),
-    ("kp_enter", "Enter", "NumpadEnter", "insertNewline", "insertNewline"),
+    (
+        "kp_enter",
+        "Enter",
+        "NumpadEnter",
+        "insertNewline",
+        "insertNewline",
+    ),
     ("tab", "Tab", "Tab", "", ""),
-    ("escape", "Escape", "Escape", "cancelOperation", "cancelOperation"),
-    ("esc", "Escape", "Escape", "cancelOperation", "cancelOperation"),
-    ("backspace", "Backspace", "Backspace", "deleteBackward", "deleteBackward"),
-    ("delete", "Delete", "Delete", "deleteForward", "deleteForward"),
-    ("arrowleft", "ArrowLeft", "ArrowLeft", "moveLeft", "moveLeftAndModifySelection"),
-    ("left", "ArrowLeft", "ArrowLeft", "moveLeft", "moveLeftAndModifySelection"),
-    ("arrowright", "ArrowRight", "ArrowRight", "moveRight", "moveRightAndModifySelection"),
-    ("right", "ArrowRight", "ArrowRight", "moveRight", "moveRightAndModifySelection"),
-    ("arrowdown", "ArrowDown", "ArrowDown", "moveDown", "moveDownAndModifySelection"),
-    ("down", "ArrowDown", "ArrowDown", "moveDown", "moveDownAndModifySelection"),
-    ("arrowup", "ArrowUp", "ArrowUp", "moveUp", "moveUpAndModifySelection"),
-    ("up", "ArrowUp", "ArrowUp", "moveUp", "moveUpAndModifySelection"),
-    ("home", "Home", "Home", "", "moveToBeginningOfDocumentAndModifySelection"),
-    ("end", "End", "End", "", "moveToEndOfDocumentAndModifySelection"),
+    (
+        "escape",
+        "Escape",
+        "Escape",
+        "cancelOperation",
+        "cancelOperation",
+    ),
+    (
+        "esc",
+        "Escape",
+        "Escape",
+        "cancelOperation",
+        "cancelOperation",
+    ),
+    (
+        "backspace",
+        "Backspace",
+        "Backspace",
+        "deleteBackward",
+        "deleteBackward",
+    ),
+    (
+        "delete",
+        "Delete",
+        "Delete",
+        "deleteForward",
+        "deleteForward",
+    ),
+    (
+        "arrowleft",
+        "ArrowLeft",
+        "ArrowLeft",
+        "moveLeft",
+        "moveLeftAndModifySelection",
+    ),
+    (
+        "left",
+        "ArrowLeft",
+        "ArrowLeft",
+        "moveLeft",
+        "moveLeftAndModifySelection",
+    ),
+    (
+        "arrowright",
+        "ArrowRight",
+        "ArrowRight",
+        "moveRight",
+        "moveRightAndModifySelection",
+    ),
+    (
+        "right",
+        "ArrowRight",
+        "ArrowRight",
+        "moveRight",
+        "moveRightAndModifySelection",
+    ),
+    (
+        "arrowdown",
+        "ArrowDown",
+        "ArrowDown",
+        "moveDown",
+        "moveDownAndModifySelection",
+    ),
+    (
+        "down",
+        "ArrowDown",
+        "ArrowDown",
+        "moveDown",
+        "moveDownAndModifySelection",
+    ),
+    (
+        "arrowup",
+        "ArrowUp",
+        "ArrowUp",
+        "moveUp",
+        "moveUpAndModifySelection",
+    ),
+    (
+        "up",
+        "ArrowUp",
+        "ArrowUp",
+        "moveUp",
+        "moveUpAndModifySelection",
+    ),
+    (
+        "home",
+        "Home",
+        "Home",
+        "",
+        "moveToBeginningOfDocumentAndModifySelection",
+    ),
+    (
+        "end",
+        "End",
+        "End",
+        "",
+        "moveToEndOfDocumentAndModifySelection",
+    ),
     ("pageup", "PageUp", "PageUp", "", "pageUpAndModifySelection"),
-    ("pagedown", "PageDown", "PageDown", "", "pageDownAndModifySelection"),
+    (
+        "pagedown",
+        "PageDown",
+        "PageDown",
+        "",
+        "pageDownAndModifySelection",
+    ),
 ];
 
 /// The code of the key that types `base` on an ANSI keyboard.
@@ -149,7 +246,11 @@ fn chord(token: &str) -> Option<Press> {
         return None;
     }
     let command = modifiers & META != 0;
-    let typed = if shift && !command { base.to_uppercase() } else { base.to_owned() };
+    let typed = if shift && !command {
+        base.to_uppercase()
+    } else {
+        base.to_owned()
+    };
     // The Edit menu's commands, as its key equivalents run them.
     let edits = match base {
         _ if modifiers & !SHIFT != META => "",
@@ -201,7 +302,15 @@ impl Work<'_> {
             "type" => "keyUp", "key" => &press.key, "code" => &press.code, "modifiers" => press.modifiers,
         };
         let up = event.clone();
-        value::set(&mut event, "type", if press.text.is_some() { "keyDown" } else { "rawKeyDown" });
+        value::set(
+            &mut event,
+            "type",
+            if press.text.is_some() {
+                "keyDown"
+            } else {
+                "rawKeyDown"
+            },
+        );
         if let Some(text) = &press.text {
             value::set(&mut event, "text", text);
         }
@@ -214,7 +323,11 @@ impl Work<'_> {
     }
 
     fn mouse(&self, kind: &str, (x, y): (f64, f64), mouse: Mouse) -> Result<(), ToolError> {
-        let button = if mouse.button.is_empty() { "none" } else { mouse.button };
+        let button = if mouse.button.is_empty() {
+            "none"
+        } else {
+            mouse.button
+        };
         let event = object! {
             "type" => kind, "x" => x, "y" => y, "button" => button, "buttons" => mouse.held,
             "clickCount" => mouse.clicks, "modifiers" => mouse.modifiers,
@@ -239,7 +352,10 @@ impl Work<'_> {
     /// What is under a point, with a space after it.
     fn hit(&self, (x, y): (f64, f64)) -> String {
         let hit = self.page.text("hitAt", &object! { "x" => x, "y" => y });
-        hit.ok().filter(|hit| !hit.is_empty()).map(|hit| hit + " ").unwrap_or_default()
+        hit.ok()
+            .filter(|hit| !hit.is_empty())
+            .map(|hit| hit + " ")
+            .unwrap_or_default()
     }
 
     /// Asks before a click or Enter on a control that signs in, pays, deletes, publishes or sends.
@@ -312,7 +428,10 @@ impl Work<'_> {
             if loading() {
                 page.settle(call.deadline);
             }
-            let left = page.drain(|r| !known.contains(&r.id), call.deadline.min(start + REQUESTS));
+            let left = page.drain(
+                |r| !known.contains(&r.id),
+                call.deadline.min(start + REQUESTS),
+            );
             if !left.is_empty() {
                 let shown = left.iter().take(3).map(|r| {
                     let url: String = r.url.chars().take(120).collect();
@@ -320,11 +439,12 @@ impl Work<'_> {
                 });
                 let shown: Vec<_> = shown.collect();
                 let many = if left.len() == 1 { "" } else { "s" };
-                said.push_str(&format!(
+                let _ = write!(
+                    said,
                     ". {} request{many} it started still running ({}): leaving or reloading the page now may cancel them",
                     left.len(),
                     shown.join(", ")
-                ));
+                );
             }
         }
         self.tell_delta(&mut said, &before);
@@ -395,7 +515,8 @@ impl Work<'_> {
                 "Typed".to_owned()
             }
             "insert_text" => {
-                self.page.ask("Input.insertText", object! { "text" => text })?;
+                self.page
+                    .ask("Input.insertText", object! { "text" => text })?;
                 "Inserted".to_owned()
             }
             "key" => {
@@ -414,7 +535,9 @@ impl Work<'_> {
             }
             "scroll" => {
                 let middle = || {
-                    let size = self.page.evaluate("[innerWidth / 2, innerHeight / 2]", ANSWER)?;
+                    let size = self
+                        .page
+                        .evaluate("[innerWidth / 2, innerHeight / 2]", ANSWER)?;
                     let size = object! { "at" => size };
                     Ok(coordinate(&size, "at").unwrap_or_default())
                 };
@@ -457,8 +580,14 @@ impl Work<'_> {
     }
 
     /// The viewport as a PNG in base64: one pixel per CSS pixel, or the screen's own.
-    pub(super) fn capture(&self, full: bool, region: Option<[f64; 4]>) -> Result<String, ToolError> {
-        let size = self.page.evaluate("[innerWidth, innerHeight, devicePixelRatio]", ANSWER)?;
+    pub(super) fn capture(
+        &self,
+        full: bool,
+        region: Option<[f64; 4]>,
+    ) -> Result<String, ToolError> {
+        let size = self
+            .page
+            .evaluate("[innerWidth, innerHeight, devicePixelRatio]", ANSWER)?;
         let side = |at: usize| size.as_array().and_then(|s| s.get(at)?.as_f64());
         let ratio = side(2).filter(|ratio| *ratio > 0.).unwrap_or(1.);
         let mut params = object! { "format" => "png" };
@@ -503,7 +632,9 @@ impl Work<'_> {
             end.eq_ignore_ascii_case("png") && path.starts_with('/')
         };
         if path.is_some_and(|path| !png(path)) {
-            return Err(ToolError::new("savePath is an absolute path ending in .png"));
+            return Err(ToolError::new(
+                "savePath is an absolute path ending in .png",
+            ));
         }
         let shot = self.capture(call.flag("fullResolution"), None)?;
         let Some(path) = path else {
@@ -552,12 +683,30 @@ pub(super) fn unbase64(text: &str) -> Vec<u8> {
 fn a_chord_names_the_key_a_keyboard_sends() {
     let press = |token| chord(token).map(|p| (p.key, p.code, p.modifiers, p.text, p.command));
     let typed = |key: &str, code: &str, modifiers, text: Option<&str>, command| {
-        Some((key.to_owned(), code.to_owned(), modifiers, text.map(str::to_owned), command))
+        Some((
+            key.to_owned(),
+            code.to_owned(),
+            modifiers,
+            text.map(str::to_owned),
+            command,
+        ))
     };
     assert_eq!(press("cmd+a"), typed("a", "KeyA", META, None, "selectAll"));
     assert_eq!(press("shift+a"), typed("A", "KeyA", SHIFT, Some("A"), ""));
-    assert_eq!(press("cmd+shift+z"), typed("z", "KeyZ", META | SHIFT, None, "redo"));
-    assert_eq!(press("shift+left"), typed("ArrowLeft", "ArrowLeft", SHIFT, None, "moveLeftAndModifySelection"));
+    assert_eq!(
+        press("cmd+shift+z"),
+        typed("z", "KeyZ", META | SHIFT, None, "redo")
+    );
+    assert_eq!(
+        press("shift+left"),
+        typed(
+            "ArrowLeft",
+            "ArrowLeft",
+            SHIFT,
+            None,
+            "moveLeftAndModifySelection"
+        )
+    );
     assert_eq!(press("cmd++"), typed("+", "", META, None, ""));
     assert_eq!(press("F5"), typed("F5", "F5", 0, None, ""));
     assert_eq!(press("space"), typed(" ", "Space", 0, Some(" "), ""));

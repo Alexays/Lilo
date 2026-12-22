@@ -33,7 +33,10 @@ struct State {
 
 impl State {
     fn send(&self, message: &Json) -> bool {
-        let sent = self.lilo.as_ref().map(|mut lilo| lilo.write_all(&line(message)));
+        let sent = self
+            .lilo
+            .as_ref()
+            .map(|mut lilo| lilo.write_all(&line(message)));
         matches!(sent, Some(Ok(())))
     }
 }
@@ -74,7 +77,10 @@ fn id_of(message: &Json) -> Option<&Json> {
 
 /// Puts `item` in the `_meta` of a handshake.
 fn note(greeting: &mut Json, key: &'static str, item: &str) {
-    let mut params = greeting.get("params").cloned().unwrap_or_else(|| object! {});
+    let mut params = greeting
+        .get("params")
+        .cloned()
+        .unwrap_or_else(|| object! {});
     let mut meta = params.get("_meta").cloned().unwrap_or_else(|| object! {});
     value::set(&mut meta, key, item);
     value::set(&mut params, "_meta", meta);
@@ -110,22 +116,30 @@ impl Bridge {
         let id = id.clone();
         let answer = match method {
             "initialize" => {
-                let asked = message.get("params").and_then(|p| string(p, "protocolVersion"));
-                result(id, object! {
-                    "protocolVersion" => asked.unwrap_or("2025-06-18"),
-                    "capabilities" => object! { "tools" => object! {} },
-                    "serverInfo" => object! { "name" => "lilo", "version" => "0" },
-                    "instructions" => format!("Lilo is unavailable: {reason}"),
-                })
+                let asked = message
+                    .get("params")
+                    .and_then(|p| string(p, "protocolVersion"));
+                result(
+                    id,
+                    object! {
+                        "protocolVersion" => asked.unwrap_or("2025-06-18"),
+                        "capabilities" => object! { "tools" => object! {} },
+                        "serverInfo" => object! { "name" => "lilo", "version" => "0" },
+                        "instructions" => format!("Lilo is unavailable: {reason}"),
+                    },
+                )
             }
             "ping" => result(id, object! {}),
             "tools/list" => result(id, object! { "tools" => Vec::<Json>::new() }),
             "tools/call" => {
                 let said = object! { "type" => "text", "text" => format!("[needs_user] {reason}") };
-                result(id, object! {
-                    "content" => vec![said], "isError" => true,
-                    "_meta" => object! { "lilo/errorCode" => "needs_user" },
-                })
+                result(
+                    id,
+                    object! {
+                        "content" => vec![said], "isError" => true,
+                        "_meta" => object! { "lilo/errorCode" => "needs_user" },
+                    },
+                )
             }
             _ => failure(id, reason, true),
         };
@@ -136,7 +150,9 @@ impl Bridge {
     fn listen(&self, agent: impl Read) {
         for text in BufReader::new(agent).split(b'\n') {
             let Ok(text) = text else { break };
-            let Some(mut message) = value::read(&text) else { continue };
+            let Some(mut message) = value::read(&text) else {
+                continue;
+            };
             let method = string(&message, "method").map(str::to_owned);
             let greets = method.as_deref() == Some("initialize");
             if greets && let Some(conversation) = &self.conversation {
@@ -177,7 +193,11 @@ impl Bridge {
             if !late.is_empty() {
                 drop(state);
                 for id in late {
-                    self.tell(&line(&failure(id, "Lilo is not responding: quit and reopen Lilo.", true)));
+                    self.tell(&line(&failure(
+                        id,
+                        "Lilo is not responding: quit and reopen Lilo.",
+                        true,
+                    )));
                 }
                 state = self.state();
                 continue;
@@ -189,7 +209,10 @@ impl Bridge {
                     let woken = self.came.wait_timeout(state, wait);
                     woken.unwrap_or_else(PoisonError::into_inner).0
                 }
-                None => self.came.wait(state).unwrap_or_else(PoisonError::into_inner),
+                None => self
+                    .came
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner),
             };
         }
     }
@@ -208,17 +231,24 @@ impl Bridge {
                 continue;
             }
             let reply = value::read(&text).filter(|message| string(message, "method").is_none());
-            if let Some((reply, id)) = reply.as_ref().and_then(|reply| Some((reply, id_of(reply)?))) {
+            if let Some((reply, id)) = reply
+                .as_ref()
+                .and_then(|reply| Some((reply, id_of(reply)?)))
+            {
                 let mut state = self.state();
                 // One already answered with a timeout goes nowhere.
                 if state.pending.remove(&value::text(id)).is_none() {
                     continue;
                 }
-                let greeting = state.greeting.take_if(|greeting| id_of(greeting) == Some(id));
+                let greeting = state
+                    .greeting
+                    .take_if(|greeting| id_of(greeting) == Some(id));
                 if let Some(mut greeting) = greeting {
                     if let Some(error) = reply.get("error") {
                         // An error reads as a broken server: its reason goes in every answer instead.
-                        let reason = string(error, "message").unwrap_or("Lilo refused the agent.").to_owned();
+                        let reason = string(error, "message")
+                            .unwrap_or("Lilo refused the agent.")
+                            .to_owned();
                         state.unavailable = Some(reason.clone());
                         state.lilo = None;
                         drop(state);
@@ -242,7 +272,11 @@ impl Bridge {
         let mut accepted = state.accepted.clone();
         drop(state);
         for id in lost {
-            self.tell(&line(&failure(id, "Lilo quit or restarted: try again.", false)));
+            self.tell(&line(&failure(
+                id,
+                "Lilo quit or restarted: try again.",
+                false,
+            )));
         }
         let last = Instant::now() + BACK;
         while accepted.is_some() && Instant::now() < last {
@@ -265,17 +299,22 @@ impl Bridge {
             if !matches!(reader.read_until(b'\n', &mut text), Ok(1..)) {
                 return None;
             }
-            let Some(reply) = value::read(&text) else { continue };
+            let Some(reply) = value::read(&text) else {
+                continue;
+            };
             if string(&reply, "method").is_some() || id_of(&reply) != id_of(accepted) {
                 continue;
             }
             reply.get("result")?;
             keep_token(accepted, &reply);
             lilo.set_read_timeout(None).ok()?;
-            (&lilo).write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").ok()?;
+            (&lilo)
+                .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+                .ok()?;
             let mut state = self.state();
             state.accepted = Some(accepted.clone());
             state.lilo = Some(lilo);
+            drop(state);
             return Some(reader);
         }
     }
@@ -297,7 +336,11 @@ fn limit(message: &Json) -> Duration {
     let asked = asked.filter_map(|key| arguments?.get(key)?.as_f64());
     let asked = asked.fold(0_f64, f64::max).clamp(0., 600.);
     let tool = params.and_then(|params| string(params, "name"));
-    let consent = if tool.is_some_and(|tool| tool.ends_with("_profile")) { 120 } else { 0 };
+    let consent = if tool.is_some_and(|tool| tool.ends_with("_profile")) {
+        120
+    } else {
+        0
+    };
     ANSWER + Duration::from_secs_f64(asked) + Duration::from_secs(consent)
 }
 
@@ -317,21 +360,19 @@ pub fn run(
         out: Mutex::new(Box::new(out)),
         end,
     });
-    match bridge.connect().and_then(|lilo| Ok((lilo.try_clone()?, lilo))) {
-        Ok((reader, lilo)) => {
-            bridge.state().lilo = Some(lilo);
-            let (relay, watch) = (Arc::clone(&bridge), Arc::clone(&bridge));
-            thread::spawn(move || relay.relay(reader));
-            thread::spawn(move || watch.watch());
-        }
-        Err(_) => {
-            let reason = if bridge.socket.exists() {
-                "Lilo is not responding: quit and reopen Lilo, then reconnect the lilo MCP server."
-            } else {
-                "Lilo is not accepting agents: open Lilo, turn on Settings > AI agents > Let agents use Lilo, then reconnect the lilo MCP server."
-            };
-            bridge.state().unavailable = Some(reason.to_owned());
-        }
+    let lilo = bridge.connect();
+    if let Ok((reader, lilo)) = lilo.and_then(|lilo| Ok((lilo.try_clone()?, lilo))) {
+        bridge.state().lilo = Some(lilo);
+        let (relay, watch) = (Arc::clone(&bridge), Arc::clone(&bridge));
+        thread::spawn(move || relay.relay(reader));
+        thread::spawn(move || watch.watch());
+    } else {
+        let reason = if bridge.socket.exists() {
+            "Lilo is not responding: quit and reopen Lilo, then reconnect the lilo MCP server."
+        } else {
+            "Lilo is not accepting agents: open Lilo, turn on Settings > AI agents > Let agents use Lilo, then reconnect the lilo MCP server."
+        };
+        bridge.state().unavailable = Some(reason.to_owned());
     }
     thread::spawn(move || bridge.listen(agent));
     let _ = ended.recv();
@@ -349,9 +390,14 @@ mod tests {
         value::read(&text).unwrap()
     }
 
-    fn start(folder: &Scratch, conversation: Option<&str>) -> (BufReader<UnixStream>, thread::JoinHandle<()>) {
+    fn start(
+        folder: &Scratch,
+        conversation: Option<&str>,
+    ) -> (BufReader<UnixStream>, thread::JoinHandle<()>) {
         let (agent, helper) = UnixStream::pair().unwrap();
-        agent.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        agent
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
         let (path, conversation) = (folder.0.clone(), conversation.map(str::to_owned));
         let out = helper.try_clone().unwrap();
         let running = thread::spawn(move || run(&path, conversation, helper, out));
@@ -364,33 +410,61 @@ mod tests {
         let lilo = UnixListener::bind(folder.0.join("agent.sock")).unwrap();
         let (mut agent, running) = start(&folder, Some("secret"));
         let greeting = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"Test"}}}"#;
-        agent.get_mut().write_all(&[greeting, &b"\n"[..]].concat()).unwrap();
+        agent
+            .get_mut()
+            .write_all(&[greeting, &b"\n"[..]].concat())
+            .unwrap();
         let mut first = BufReader::new(lilo.accept().unwrap().0);
         let meta = |message: &Json, key| {
             let meta = message.get("params").and_then(|params| params.get("_meta"));
             meta.and_then(|meta| string(meta, key)).map(str::to_owned)
         };
-        assert_eq!(meta(&read(&mut first), "lilo/conversation").as_deref(), Some("secret"));
+        assert_eq!(
+            meta(&read(&mut first), "lilo/conversation").as_deref(),
+            Some("secret")
+        );
         let accept = |token: &str| {
             let meta = object! { "lilo/session" => token };
             line(&result(Json::Int(1), object! { "_meta" => meta }))
         };
         first.get_mut().write_all(&accept("one")).unwrap();
         assert_eq!(id_of(&read(&mut agent)), Some(&Json::Int(1)));
-        agent.get_mut().write_all(b"{\"id\":2,\"method\":\"ping\"}\n").unwrap();
+        agent
+            .get_mut()
+            .write_all(b"{\"id\":2,\"method\":\"ping\"}\n")
+            .unwrap();
         assert_eq!(string(&read(&mut first), "method"), Some("ping"));
         drop(first);
         let lost = read(&mut agent);
-        assert_eq!(string(lost.get("error").unwrap(), "message"), Some("Lilo quit or restarted: try again."));
+        assert_eq!(
+            string(lost.get("error").unwrap(), "message"),
+            Some("Lilo quit or restarted: try again.")
+        );
 
         let mut second = BufReader::new(lilo.accept().unwrap().0);
-        assert_eq!(meta(&read(&mut second), "lilo/session").as_deref(), Some("one"));
+        assert_eq!(
+            meta(&read(&mut second), "lilo/session").as_deref(),
+            Some("one")
+        );
         second.get_mut().write_all(&accept("two")).unwrap();
-        assert_eq!(string(&read(&mut second), "method"), Some("notifications/initialized"));
-        agent.get_mut().write_all(b"{\"id\":3,\"method\":\"ping\"}\n").unwrap();
+        assert_eq!(
+            string(&read(&mut second), "method"),
+            Some("notifications/initialized")
+        );
+        agent
+            .get_mut()
+            .write_all(b"{\"id\":3,\"method\":\"ping\"}\n")
+            .unwrap();
         read(&mut second);
-        second.get_mut().write_all(b"{\"id\":3,\"result\":{}}\n").unwrap();
-        assert_eq!(id_of(&read(&mut agent)), Some(&Json::Int(3)), "the second handshake's answer stays here");
+        second
+            .get_mut()
+            .write_all(b"{\"id\":3,\"result\":{}}\n")
+            .unwrap();
+        assert_eq!(
+            id_of(&read(&mut agent)),
+            Some(&Json::Int(3)),
+            "the second handshake's answer stays here"
+        );
         agent.get_mut().shutdown(std::net::Shutdown::Write).unwrap();
         running.join().unwrap();
     }
@@ -399,7 +473,12 @@ mod tests {
     fn without_lilo_every_call_tells_why() {
         let folder = Scratch::new();
         let (mut agent, running) = start(&folder, None);
-        agent.get_mut().write_all(b"{\"id\":1,\"method\":\"initialize\"}\n{\"id\":2,\"method\":\"tools/call\"}\n").unwrap();
+        agent
+            .get_mut()
+            .write_all(
+                b"{\"id\":1,\"method\":\"initialize\"}\n{\"id\":2,\"method\":\"tools/call\"}\n",
+            )
+            .unwrap();
         assert!(read(&mut agent).get("result").is_some());
         let refused = read(&mut agent);
         let refused = refused.get("result").unwrap();
@@ -413,7 +492,13 @@ mod tests {
     fn a_call_that_waits_longer_gets_longer() {
         let call = |text: &str| limit(&value::read(text.as_bytes()).unwrap());
         assert_eq!(call(r#"{"params":{"name":"find"}}"#), ANSWER);
-        assert_eq!(call(r#"{"params":{"name":"run","arguments":{"timeout":300}}}"#), Duration::from_secs(390));
-        assert_eq!(call(r#"{"params":{"name":"reset_profile","arguments":{"wait":9000}}}"#), Duration::from_secs(810));
+        assert_eq!(
+            call(r#"{"params":{"name":"run","arguments":{"timeout":300}}}"#),
+            Duration::from_secs(390)
+        );
+        assert_eq!(
+            call(r#"{"params":{"name":"reset_profile","arguments":{"wait":9000}}}"#),
+            Duration::from_secs(810)
+        );
     }
 }

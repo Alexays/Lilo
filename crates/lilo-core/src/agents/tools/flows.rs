@@ -3,16 +3,17 @@
 //! read_page would give, never a ref or a pixel. A step goes through the same call as a live one, so its questions and
 //! its log are the same, and a locator that finds nothing stops the run.
 use super::{
-    ANSWER, Answer, Content, Json, ToJson as _, ToolError, Value, Work, object,
-    page::take,
-    pick,
-    server::{Call, Desk},
-    string, value,
+    ANSWER, Answer, Content, Json, ToolError, Value, Work, object, page::take, pick, string, value,
 };
-use crate::agents::{log, sha256};
+use crate::agents::{
+    log,
+    server::{Call, Desk},
+    sha256,
+};
 use lilo_store::import::host;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
+    fmt::Write as _,
     fs,
     path::PathBuf,
     sync::{Mutex, MutexGuard, PoisonError, atomic::Ordering},
@@ -105,12 +106,17 @@ fn filled(value: Json, params: &Json) -> Json {
     }
     match value {
         Value::Object(fields) => {
-            let fields = fields.into_iter().map(|(key, value)| (key, filled(value, params)));
+            let fields = fields
+                .into_iter()
+                .map(|(key, value)| (key, filled(value, params)));
             Json::Object(fields.collect())
         }
-        Value::Array(items) => {
-            Json::Array(items.into_iter().map(|value| filled(value, params)).collect())
-        }
+        Value::Array(items) => Json::Array(
+            items
+                .into_iter()
+                .map(|value| filled(value, params))
+                .collect(),
+        ),
         value => value,
     }
 }
@@ -118,17 +124,29 @@ fn filled(value: Json, params: &Json) -> Json {
 /// The element `ref` points at as a locator, with the parameter its value becomes when it is a secret (a password, a
 /// card, a one-time code).
 fn locate(work: &Work<'_>, named: &str) -> Option<(Json, Option<String>)> {
-    let found = work.page.run("locate", &object! { "ref" => named }, ANSWER).ok()?;
+    let found = work
+        .page
+        .run("locate", &object! { "ref" => named }, ANSWER)
+        .ok()?;
     found.as_object()?;
     let name = string(&found, "name").unwrap_or_default();
-    let mut target = object! { "role" => string(&found, "role").unwrap_or("generic"), "name" => name };
+    let mut target =
+        object! { "role" => string(&found, "role").unwrap_or("generic"), "name" => name };
     let nth = found.get("nth").and_then(Value::as_i64);
     if let Some(nth) = nth.filter(|nth| *nth > 0) {
         value::set(&mut target, "nth", nth);
     }
     let secret = found.get("sensitive").is_some_and(Value::truthy).then(|| {
-        let label: String = sanitized(name).unwrap_or_default().chars().take(30).collect();
-        if label.is_empty() { "secret".to_owned() } else { label }
+        let label: String = sanitized(name)
+            .unwrap_or_default()
+            .chars()
+            .take(30)
+            .collect();
+        if label.is_empty() {
+            "secret".to_owned()
+        } else {
+            label
+        }
     });
     Some((target, secret))
 }
@@ -144,9 +162,16 @@ fn summary(step: &Json) -> String {
     parts.extend(string(arguments, "action").map(str::to_owned));
     if let Some(target) = arguments.get("target") {
         let (role, name) = (string(target, "role"), string(target, "name"));
-        parts.push(format!("{} \"{}\"", role.unwrap_or("?"), name.unwrap_or_default()));
+        parts.push(format!(
+            "{} \"{}\"",
+            role.unwrap_or("?"),
+            name.unwrap_or_default()
+        ));
     }
-    for value in ["value", "text"].iter().filter_map(|key| arguments.get(key)) {
+    for value in ["value", "text"]
+        .iter()
+        .filter_map(|key| arguments.get(key))
+    {
         parts.push(match (param_of(value), value.as_str()) {
             (Some(param), _) => format!("= {{param {param}}}"),
             (None, Some(text)) => format!("= {text}"),
@@ -175,7 +200,9 @@ impl Flows {
     }
 
     fn recordings(&self) -> MutexGuard<'_, HashMap<u64, Recording>> {
-        self.recordings.lock().unwrap_or_else(PoisonError::into_inner)
+        self.recordings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn forget(&self, session: u64) {
@@ -233,6 +260,7 @@ impl Flows {
             }
         };
         recording.steps.push(step);
+        drop(recordings);
     }
 
     /// Writes the recording as `<name>.jsonl`. Its header holds the parameters' names and the steps' digest, so that a
@@ -242,18 +270,25 @@ impl Flows {
         let recording = recording
             .ok_or_else(|| ToolError::new("Nothing is recording: call flow_start first"))?;
         let name = call.text("name").and_then(sanitized).or(recording.name);
-        let name = name.ok_or_else(|| {
-            ToolError::new("Give the flow a name of letters, digits and dashes")
-        })?;
+        let name = name
+            .ok_or_else(|| ToolError::new("Give the flow a name of letters, digits and dashes"))?;
         let mut steps = recording.steps;
         let mut params = BTreeSet::new();
         let declared = call.arguments.get("params").and_then(Value::as_object);
         for (param, which) in declared.unwrap_or_default() {
             params.insert(param.to_string());
             let one = std::slice::from_ref(which);
-            for number in which.as_array().unwrap_or(one).iter().filter_map(Value::as_i64) {
+            for number in which
+                .as_array()
+                .unwrap_or(one)
+                .iter()
+                .filter_map(Value::as_i64)
+            {
                 let at = usize::try_from(number - 1).ok();
-                let Some(step) = at.and_then(|at| steps.get_mut(at)).filter(|s| has_literal(s)) else {
+                let Some(step) = at
+                    .and_then(|at| steps.get_mut(at))
+                    .filter(|s| has_literal(s))
+                else {
                     continue;
                 };
                 let mut arguments = take(step, "args");
@@ -265,10 +300,19 @@ impl Flows {
                 value::set(step, "args", arguments);
             }
         }
-        steps.iter().for_each(|step| params_in(step, &mut params));
-        let url = |step: &Json| step.get("args").and_then(|a| string(a, "url")).and_then(host);
+        for step in &steps {
+            params_in(step, &mut params);
+        }
+        let url = |step: &Json| {
+            step.get("args")
+                .and_then(|a| string(a, "url"))
+                .and_then(host)
+        };
         let site = steps.iter().find_map(url);
-        let lines: Vec<_> = steps.iter().map(|step| value::text(&sorted(step.clone()))).collect();
+        let lines: Vec<_> = steps
+            .iter()
+            .map(|step| value::text(&sorted(step.clone())))
+            .collect();
         let header = object! {
             "flow" => &name, "params" => params.iter().cloned().collect::<Vec<_>>(),
             "recordedAt" => log::timestamp(SystemTime::now()),
@@ -276,16 +320,20 @@ impl Flows {
             "site" => site.clone().unwrap_or_default(), "steps" => steps.len(),
         };
         let text = format!("{}\n{}\n", value::text(&header), lines.join("\n"));
-        self.write(&name, &text).map_err(|error| ToolError::new(error.to_string()))?;
+        self.write(&name, &text)
+            .map_err(|error| ToolError::new(error.to_string()))?;
         let mut said = format!("Saved flow \"{name}\" with {} steps", steps.len());
         if let Some(site) = site {
-            said.push_str(&format!(" on {site}"));
+            let _ = write!(said, " on {site}");
         }
         if !params.is_empty() {
             let params: Vec<_> = params.into_iter().collect();
-            said.push_str(&format!("; parameters: {}", params.join(", ")));
+            let _ = write!(said, "; parameters: {}", params.join(", "));
         }
-        let literals = steps.iter().enumerate().filter(|(_, step)| has_literal(step));
+        let literals = steps
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| has_literal(step));
         let literals: Vec<_> = literals
             .map(|(at, step)| format!("{} ({})", at + 1, string(step, "tool").unwrap_or("?")))
             .collect();
@@ -295,7 +343,7 @@ impl Flows {
         }
         said.push_str("\nRecorded steps:");
         for (at, step) in steps.iter().enumerate() {
-            said.push_str(&format!("\n{}. {}", at + 1, summary(step)));
+            let _ = write!(said, "\n{}. {}", at + 1, summary(step));
         }
         if !recording.dropped.is_empty() {
             said.push_str("\nNot recorded, replay stops at these steps: ");
@@ -326,9 +374,8 @@ impl Flows {
         let mut lines = text.lines();
         let header = lines.next().and_then(|line| value::read(line.as_bytes()));
         let header = header.filter(|header| string(header, "flow").is_some());
-        let header = header.ok_or_else(|| {
-            ToolError::new(format!("Flow \"{given}\" is not a saved flow"))
-        })?;
+        let header = header
+            .ok_or_else(|| ToolError::new(format!("Flow \"{given}\" is not a saved flow")))?;
         let name = string(&header, "flow").unwrap_or_default();
         let lines: Vec<_> = lines.collect();
         if Some(sha256::hex(lines.join("\n").as_bytes()).as_str()) != string(&header, "sha256") {
@@ -336,11 +383,20 @@ impl Flows {
                 "Flow \"{name}\" changed on disk since it was saved: save it again rather than editing the file"
             )));
         }
-        let steps: Vec<_> = lines.iter().filter_map(|line| value::read(line.as_bytes())).collect();
+        let steps: Vec<_> = lines
+            .iter()
+            .filter_map(|line| value::read(line.as_bytes()))
+            .collect();
         // Every parameter is there before the first step runs.
-        let params = call.arguments.get("params").cloned().unwrap_or_else(|| object! {});
+        let params = call
+            .arguments
+            .get("params")
+            .cloned()
+            .unwrap_or_else(|| object! {});
         let mut missing = BTreeSet::new();
-        steps.iter().for_each(|step| params_in(step, &mut missing));
+        for step in &steps {
+            params_in(step, &mut missing);
+        }
         missing.retain(|name| params.get(name).is_none());
         if !missing.is_empty() {
             let missing: Vec<_> = missing.into_iter().collect();
@@ -388,11 +444,15 @@ impl Flows {
             let target = take(&mut arguments, "target");
             if target.as_object().is_some() {
                 let found = work.page.run("resolveTarget", &target, ANSWER);
-                let found = found.ok().and_then(|found| Some(string(&found, "ref")?.to_owned()));
+                let found = found
+                    .ok()
+                    .and_then(|found| Some(string(&found, "ref")?.to_owned()));
                 let Some(named) = found else {
                     let target = value::text(&target);
                     return stops(
-                        format!("No element matches {target}: the page no longer matches the recording"),
+                        format!(
+                            "No element matches {target}: the page no longer matches the recording"
+                        ),
                         None,
                     );
                 };
@@ -427,7 +487,9 @@ fn step(work: &Work<'_>) -> Option<Result<(Json, bool), String>> {
         let keys: Vec<_> = keys.iter().map(|key| (*key, *key)).collect();
         pick(&call.arguments, &keys)
     };
-    let param = call.text("flowParam").map(|name| object! { "param" => name });
+    let param = call
+        .text("flowParam")
+        .map(|name| object! { "param" => name });
     let located = || call.text("ref").and_then(|named| locate(work, named));
     Some(Ok(match call.tool.as_str() {
         "navigate" => {
@@ -435,12 +497,16 @@ fn step(work: &Work<'_>) -> Option<Result<(Json, bool), String>> {
             (given(&["url"]), false)
         }
         "wait_for" => (
-            given(&["text", "selector", "role", "name", "url", "state", "timeout"]),
+            given(&[
+                "text", "selector", "role", "name", "url", "state", "timeout",
+            ]),
             false,
         ),
         "form_input" => {
             let Some((target, secret)) = located() else {
-                return Some(Err("the input's ref could not be read as a locator".to_owned()));
+                return Some(Err(
+                    "the input's ref could not be read as a locator".to_owned()
+                ));
             };
             let mut arguments = given(&["value"]);
             value::set(&mut arguments, "target", target);
@@ -483,9 +549,13 @@ fn step(work: &Work<'_>) -> Option<Result<(Json, bool), String>> {
             _ => return None,
         },
         "fetch" => {
-            if ["body", "headers", "params"].iter().any(|key| call.arguments.get(key).is_some()) {
+            if ["body", "headers", "params"]
+                .iter()
+                .any(|key| call.arguments.get(key).is_some())
+            {
                 return Some(Err(
-                    "a request with a body, headers or params cannot be stored without them".to_owned(),
+                    "a request with a body, headers or params cannot be stored without them"
+                        .to_owned(),
                 ));
             }
             let method = call.text("method").unwrap_or("GET").to_uppercase();

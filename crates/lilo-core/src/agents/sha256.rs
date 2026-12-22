@@ -1,9 +1,16 @@
 //! SHA-256, which saved flows and downloaded agents are checked against.
+use std::fmt::Write as _;
 
 /// The digest of `bytes` in lowercase hexadecimal.
 pub fn hex(bytes: &[u8]) -> String {
     let mut state = [
-        0x6a09_e667_u32, 0xbb67_ae85, 0x3c6e_f372, 0xa54f_f53a, 0x510e_527f, 0x9b05_688c, 0x1f83_d9ab,
+        0x6a09_e667_u32,
+        0xbb67_ae85,
+        0x3c6e_f372,
+        0xa54f_f53a,
+        0x510e_527f,
+        0x9b05_688c,
+        0x1f83_d9ab,
         0x5be0_cd19,
     ];
     let mut padded = bytes[bytes.len() / 64 * 64..].to_vec();
@@ -17,7 +24,7 @@ pub fn hex(bytes: &[u8]) -> String {
     }
     let mut out = String::with_capacity(64);
     for word in state {
-        out.push_str(&format!("{word:08x}"));
+        let _ = write!(out, "{word:08x}");
     }
     out
 }
@@ -36,7 +43,9 @@ fn compress(state: &mut [u32; 8], block: &[u8]) {
     ];
     let mut words = [0_u32; 64];
     for (word, bytes) in words.iter_mut().zip(block.chunks_exact(4)) {
-        *word = bytes.iter().fold(0, |word, byte| word << 8 | u32::from(*byte));
+        *word = bytes
+            .iter()
+            .fold(0, |word, byte| word << 8 | u32::from(*byte));
     }
     for at in 16..64 {
         let (a, b) = (words[at - 15], words[at - 2]);
@@ -47,20 +56,22 @@ fn compress(state: &mut [u32; 8], block: &[u8]) {
             .wrapping_add(words[at - 7])
             .wrapping_add(second);
     }
-    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+    let mut turn = *state;
     for (word, constant) in words.iter().zip(K) {
-        let sum = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-        let one = h
+        let (high, low) = (turn[4], turn[0]);
+        let sum = high.rotate_right(6) ^ high.rotate_right(11) ^ high.rotate_right(25);
+        let one = turn[7]
             .wrapping_add(sum)
-            .wrapping_add(e & f ^ !e & g)
+            .wrapping_add(high & turn[5] ^ !high & turn[6])
             .wrapping_add(constant)
             .wrapping_add(*word);
-        let sum = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-        let two = sum.wrapping_add(a & b ^ a & c ^ b & c);
-        (h, g, f, e) = (g, f, e, d.wrapping_add(one));
-        (d, c, b, a) = (c, b, a, one.wrapping_add(two));
+        let sum = low.rotate_right(2) ^ low.rotate_right(13) ^ low.rotate_right(22);
+        let two = sum.wrapping_add(low & turn[1] ^ low & turn[2] ^ turn[1] & turn[2]);
+        turn.rotate_right(1);
+        turn[4] = turn[4].wrapping_add(one);
+        turn[0] = one.wrapping_add(two);
     }
-    for (state, add) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+    for (state, add) in state.iter_mut().zip(turn) {
         *state = state.wrapping_add(add);
     }
 }
@@ -72,5 +83,8 @@ fn it_matches_the_published_digests() {
     let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     assert_eq!(hex(b"abc"), abc);
     let long = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
-    assert_eq!(hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), long);
+    assert_eq!(
+        hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+        long
+    );
 }
