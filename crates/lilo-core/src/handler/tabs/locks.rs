@@ -9,6 +9,53 @@ fn lockable(tabs: &Tabs, window: u64, id: Id) -> Option<&Folder> {
     folder.split.is_none().then_some(folder)
 }
 
+fn unlocked(tabs: &Tabs, space: Id) -> Vec<Id> {
+    let mut open = Vec::new();
+    tabs.walk(space, |id, node, _| {
+        if node.folder().is_some_and(|folder| folder.unlocked) {
+            open.push(id);
+        }
+    });
+    open
+}
+
+/// Locks `folders` of `space`. The windows on one of their tabs take another, if there is one. Returns the tabs hidden.
+fn hide(tabs: &mut Tabs, space: Id, folders: &[Id], now: i64) -> io::Result<Vec<Id>> {
+    for &id in folders {
+        tabs.edit_folder(id, |folder| folder.unlocked = false)?;
+    }
+    let mut hidden = Vec::new();
+    for &id in folders {
+        tabs.walk_folder(id, |tab, node, _| {
+            if node.open_tab() && !hidden.contains(&tab) {
+                hidden.push(tab);
+            }
+        });
+    }
+    let mut open = Vec::new();
+    tabs.walk(space, |tab, node, _| {
+        if node.open_tab() && !tabs.locked(tab) {
+            open.push(tab);
+        }
+    });
+    let recent = tabs.space(space).into_iter().flat_map(Space::history);
+    let recent = recent.copied().find(|tab| open.contains(tab));
+    let Some(next) = recent.or_else(|| open.first().copied()) else {
+        return Ok(hidden);
+    };
+    let on_hidden = |tabs: &Tabs| {
+        let mut windows = tabs.shown().filter(|&(_, shown)| shown == space);
+        windows.find_map(|(window, _)| {
+            let active = tabs.active(window, space)?;
+            hidden.contains(&active).then_some(window)
+        })
+    };
+    while let Some(window) = on_hidden(tabs) {
+        tabs.activate(window, space, next, now)?;
+    }
+    Ok(hidden)
+}
+
 impl Core {
     pub fn lockable_folder(&self, window: u64, id: Id) -> Option<Folder> {
         self.with_tabs(|tabs| lockable(tabs, window, id).cloned())
@@ -44,8 +91,7 @@ impl Core {
         })
     }
 
-    /// Locks an unlocked folder again. The windows on one of its tabs take another, if there is one. Returns
-    /// the tabs whose pages have to end.
+    /// Locks an unlocked folder again. Returns the tabs whose pages have to end.
     pub fn lock_folder(&self, window: u64, id: Id) -> io::Result<Vec<Id>> {
         self.edit_tabs(|tabs, now| {
             let space = tabs.shown_space(window).filter(|&space| {
@@ -57,33 +103,24 @@ impl Core {
             let Some(space) = space else {
                 return Ok(Vec::new());
             };
-            tabs.edit_folder(id, |folder| folder.unlocked = false)?;
+            hide(tabs, space, &[id], now)
+        })
+    }
+
+    pub fn has_unlocked_folder(&self) -> bool {
+        self.with_tabs(|tabs| tabs.spaces().any(|(space, _)| !unlocked(tabs, space).is_empty()))
+    }
+
+    /// Locks every folder left open, in all spaces. Returns the tabs whose pages have to end.
+    pub fn lock_folders(&self) -> io::Result<Vec<Id>> {
+        self.edit_tabs(|tabs, now| {
+            let spaces: Vec<Id> = tabs.spaces().map(|(space, _)| space).collect();
             let mut hidden = Vec::new();
-            tabs.walk_folder(id, |tab, node, _| {
-                if node.open_tab() {
-                    hidden.push(tab);
+            for space in spaces {
+                let folders = unlocked(tabs, space);
+                if !folders.is_empty() {
+                    hidden.extend(hide(tabs, space, &folders, now)?);
                 }
-            });
-            let mut open = Vec::new();
-            tabs.walk(space, |tab, node, _| {
-                if node.open_tab() && !tabs.locked(tab) {
-                    open.push(tab);
-                }
-            });
-            let recent = tabs.space(space).into_iter().flat_map(Space::history);
-            let recent = recent.copied().find(|tab| open.contains(tab));
-            let Some(next) = recent.or_else(|| open.first().copied()) else {
-                return Ok(hidden);
-            };
-            let on_hidden = |tabs: &Tabs| {
-                let mut windows = tabs.shown().filter(|&(_, shown)| shown == space);
-                windows.find_map(|(window, _)| {
-                    let active = tabs.active(window, space)?;
-                    hidden.contains(&active).then_some(window)
-                })
-            };
-            while let Some(window) = on_hidden(tabs) {
-                tabs.activate(window, space, next, now)?;
             }
             Ok(hidden)
         })

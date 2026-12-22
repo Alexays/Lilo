@@ -1,8 +1,12 @@
 //! Folder passwords, kept as the Swift app keeps them: a salt then its PBKDF2 hash, by folder, in the system's store.
-use super::{Host, Result, Value, addons, chrome, parse_id, words::say};
-use lilo_core::handler::tabs::format_id;
+use super::{App, Host, Result, Value, addons, addons::app, chrome, parse_id, words::say};
+use lilo_core::{handler::tabs::format_id, outside::outside};
 use lilo_store::tabs::Id;
-use std::{io, path::Path};
+use std::{
+    io,
+    path::Path,
+    time::{Duration, Instant},
+};
 use stitch_sdk::window::{Secrets, WindowApp};
 
 const ROUNDS: u32 = 600_000;
@@ -33,6 +37,44 @@ fn opens(password: &str, sealed: &[u8]) -> bool {
     let hash = Secrets::pbkdf2_sha256(password, salt, ROUNDS);
     // Reads every byte, so that the time taken says nothing of the first that differs.
     hash.iter().zip(kept).fold(0, |all, (a, b)| all | (a ^ b)) == 0
+}
+
+impl App {
+    pub fn lock_folders(&self) -> Result<()> {
+        let mut hidden = Vec::new();
+        for profile in self.profiles.opened() {
+            hidden.extend(profile.core.lock_folders()?);
+        }
+        self.release(&hidden)
+    }
+
+    /// Locks the folders once the user has been idle for as long as the settings say. Waits only while one is open.
+    pub fn guard_folders(&self) -> Result<()> {
+        self.guard.set(None);
+        let opened = self.profiles.opened();
+        if !opened.iter().any(|it| it.core.has_unlocked_folder()) {
+            return Ok(());
+        }
+        let minutes = |minutes: Option<&str>| minutes?.parse().ok();
+        let minutes = self
+            .profiles
+            .home
+            .settings
+            .get("folderAutoLockMinutes", minutes);
+        let limit = Duration::from_mins(minutes.unwrap_or(15));
+        let left = limit.saturating_sub(outside().idle_time());
+        if left.is_zero() {
+            return self.lock_folders();
+        }
+        let at = Instant::now() + left;
+        self.guard.set(Some(at));
+        WindowApp::after(left, move || {
+            if let Some(app) = app().filter(|app| app.guard.get() == Some(at)) {
+                app.guard_folders().unwrap_or_else(Host::alert);
+            }
+        })?;
+        Ok(())
+    }
 }
 
 impl Host {
@@ -91,6 +133,7 @@ impl Host {
     fn unlocked(&self, id: Id, granted: bool) -> Result<()> {
         if granted {
             self.core().unlock_folder(self.id, id)?;
+            self.app.guard_folders()?;
         } else {
             self.tell_folder("folderUnlockFailed", id);
         }

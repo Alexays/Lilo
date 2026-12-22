@@ -75,6 +75,22 @@ fn locking_a_folder_leaves_its_tabs_and_ends_their_pages() -> io::Result<()> {
     assert!(core.protect_folder(1, 91, false)?.is_empty());
     assert_eq!(folder(91).lock, Some(false));
     assert!(core.lockable_folder(3, 90).is_none() && core.lockable_folder(1, held).is_none());
+
+    // All at once: those left open, in the spaces no window shows too, and only those.
+    core.relock(1, 90, Some(true))?;
+    core.unlock_folder(1, 90)?;
+    core.edit_tabs(|tabs, _| {
+        let folder = Folder {
+            lock: Some(false),
+            ..Folder::default()
+        };
+        tabs.create_folder(2, 92, folder, Section::Unpinned, None)?;
+        tabs.edit_folder(92, |folder| folder.unlocked = true)
+    })?;
+    assert!(core.has_unlocked_folder());
+    assert_eq!(core.lock_folders()?, [held]);
+    assert!(!core.has_unlocked_folder() && !folder(90).unlocked);
+    assert!(core.lock_folders()?.is_empty());
     drop(core);
     lilo_store::drain();
     fs::remove_dir_all(dir)

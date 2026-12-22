@@ -303,6 +303,7 @@ impl Host {
             let icon = setting && matches!(key, Some("appIcon" | "seasonalAppIcon"));
             let devices = setting && key == Some(setups::ENABLED);
             let meetings = setting && key == Some(meetings::ENABLED);
+            let guards = setting && key == Some("folderAutoLockMinutes");
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
             if reply.starts_with(br#"{"event":"#) {
@@ -344,6 +345,9 @@ impl Host {
             }
             if meetings {
                 self.app.follow_meetings(true);
+            }
+            if guards {
+                self.app.guard_folders().unwrap_or_else(Self::alert);
             }
             self.app.settle().unwrap_or_else(Self::alert);
         } else {

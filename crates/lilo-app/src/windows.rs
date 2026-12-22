@@ -33,7 +33,7 @@ use super::{
 };
 use lilo_core::handler::{Opening, app::AppCore};
 use lilo_store::app;
-use std::{rc::Weak, sync::Arc, time::Duration};
+use std::{rc::Weak, sync::Arc, time::{Duration, Instant}};
 use stitch_sdk::{
     Size,
     window::{HotKey, Rect, Secrets, TitlebarStyle, WindowConfig, WindowEvent},
@@ -84,6 +84,8 @@ pub(super) struct App {
     pub devices: Watched,
     pub meetings: Meetings,
     pub spotlight: Spotlight,
+    /// When the folders left open may lock.
+    pub guard: Cell<Option<Instant>>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -159,6 +161,7 @@ impl App {
             devices: Watched::default(),
             meetings: Meetings::default(),
             spotlight: Spotlight::default(),
+            guard: Cell::default(),
         });
         addons::listen(&app);
         tools::listen();
@@ -232,6 +235,12 @@ impl App {
             }
         });
         super::system::follow(runtime);
+        let app = Rc::downgrade(self);
+        runtime.on_away(move |away| {
+            if let Some(app) = app.upgrade().filter(|_| away) {
+                app.lock_folders().unwrap_or_else(Host::alert);
+            }
+        });
         self.follow_intents(runtime);
         self.hear_keys(None);
         self.hear_anywhere();

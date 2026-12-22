@@ -4,11 +4,13 @@ use std::{
     cell::RefCell,
     path::{Path, PathBuf},
     rc::Rc,
+    time::Duration,
 };
 use stitch_sdk::{
     Result, ViewHandle,
     window::{
         Clipboard, Dialog, DrawnCursor, FileDialogOptions, MenuItem, Rect, ShareItem, Shell, Window,
+        WindowApp,
     },
 };
 
@@ -68,6 +70,10 @@ pub trait Outside {
     }
     fn paste(&self) -> Result<Vec<(String, Vec<u8>, String)>> {
         Clipboard::read(true)
+    }
+    /// Since the user's last key, click or move.
+    fn idle_time(&self) -> Duration {
+        WindowApp::idle_time()
     }
     fn alert(&self, title: &str, text: &str) -> Result<()> {
         Dialog::alert(title, text)
