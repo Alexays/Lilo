@@ -1,174 +1,559 @@
-//! User-selected unpacked extensions for the current profile. Only the
-//! picker and trusted Rust callers supply directories. Chrome sends an ID.
-mod installed;
+//! The extensions of a profile: the records the folder keeps of them, and the rows the interface shows.
+//! Which of them run, and under which engine id, is `lilo_core::extensions`' to know.
+mod calls;
+mod commands;
 mod manifest;
+mod menus;
+mod omnibox;
+mod placement;
 #[cfg(test)]
 mod tests;
-use super::{Browser, Core, Host, Result};
-use lilo_core::{chrome, extensions};
-use std::path::Path;
+use super::{Browser, Host, Id, Result, profiles::Profile, profiles::Profiles};
+use crate::words::say;
+pub(super) use calls::{listen, receive};
+use lilo_core::{
+    extensions,
+    handler::{app::AppCore, tabs::format_id},
+};
+use manifest::Manifest;
+use std::{
+    cell::{Cell, RefCell},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use stitch_sdk::{
-    ProfileEvent, ViewHandle, ViewKind,
+    ViewHandle,
     json::{self, Value},
 };
 
-struct Addon {
-    id: String,
-    path: String,
-    name: String,
-    version: String,
-    popup: Option<String>,
-    origin: Option<String>,
+/// Lines the diagnostics keep.
+const LOGGED: usize = 200;
+/// Where the Swift app keeps what it adds to a copy, which this engine cannot run.
+const PREPARED: &str = "_lilo";
+
+fn string(text: &str) -> Value<'static> {
+    Value::String(text.to_owned().into())
 }
 
+fn list(texts: &[String]) -> Value<'static> {
+    Value::Array(texts.iter().map(|text| string(text)).collect())
+}
+
+fn object(fields: Vec<(&'static str, Value<'static>)>) -> Value<'static> {
+    let fields = fields.into_iter().map(|(key, value)| (key.into(), value));
+    Value::Object(fields.collect())
+}
+
+/// An event for the interface.
+fn event(name: &str, mut fields: Vec<(&'static str, Value<'static>)>) -> Vec<u8> {
+    fields.insert(0, ("event", string(name)));
+    object(fields).to_string().into_bytes()
+}
+
+/// Sets a field of an object, or removes it.
+fn put(object: &mut Value<'static>, key: &str, value: Option<Value<'static>>) {
+    if let Value::Object(fields) = object {
+        fields.retain(|(name, _)| name != key);
+        fields.extend(value.map(|value| (key.to_owned().into(), value)));
+    }
+}
+
+fn now() -> f64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0., |since| since.as_secs_f64())
+}
+
+/// What an extension set on its button, for a tab or, at -1, for all; `profile` is the regular session or a private one.
+struct Shown {
+    profile: u64,
+    tab: i32,
+    field: &'static str,
+    value: Value<'static>,
+}
+
+struct Addon {
+    id: String,
+    /// `{name, version, path, enabled, installDate}`.
+    record: Value<'static>,
+    /// What the user decided about it: hosts, shortcuts, private spaces.
+    access: Value<'static>,
+    manifest: Option<Manifest>,
+    /// Why it cannot run; it is not tried again until the user acts on it.
+    error: String,
+    /// The user's action its load ends.
+    pending: Option<&'static str>,
+    shown: Vec<Shown>,
+    /// The sites it asks for, by profile and tab.
+    requests: Vec<(u64, i32, String)>,
+    menus: Vec<(u64, Value<'static>)>,
+    suggestion: String,
+}
+
+impl Addon {
+    fn new(id: String, record: Value<'static>, access: Value<'static>) -> Self {
+        let mut addon = Self {
+            id,
+            record,
+            access,
+            manifest: None,
+            error: String::new(),
+            pending: None,
+            shown: Vec::new(),
+            requests: Vec::new(),
+            menus: Vec::new(),
+            suggestion: String::new(),
+        };
+        addon.refresh();
+        addon
+    }
+
+    /// Reads its folder again, for a run that starts anew.
+    fn refresh(&mut self) {
+        self.error.clear();
+        self.shown.clear();
+        self.menus.clear();
+        self.requests.clear();
+        let dir = self.path();
+        match Manifest::read(dir) {
+            _ if dir.join(PREPARED).exists() => self.error = say("Couldn't load extension"),
+            Ok(manifest) => self.manifest = Some(manifest),
+            Err(error) => self.error = error.to_string(),
+        }
+    }
+
+    fn text(&self, key: &str) -> &str {
+        self.record
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    }
+
+    fn path(&self) -> &Path {
+        Path::new(self.text("path"))
+    }
+
+    fn name(&self) -> &str {
+        let manifest = self.manifest.as_ref();
+        manifest.map_or_else(|| self.text("name"), |manifest| manifest.name.as_str())
+    }
+
+    fn enabled(&self) -> bool {
+        self.record.get("enabled") != Some(&Value::Bool(false))
+    }
+
+    fn allows(&self, key: &str) -> bool {
+        self.access.get(key) == Some(&Value::Bool(true))
+    }
+
+    fn private(&self) -> bool {
+        self.allows("allowsPrivateAccess") && self.manifest.as_ref().is_some_and(|m| m.private)
+    }
+
+    fn hosts(&self) -> Option<Vec<String>> {
+        let hosts = self.access.get("hosts")?.as_array()?.iter();
+        Some(hosts.filter_map(Value::as_str).map(str::to_owned).collect())
+    }
+
+    /// Its load as `extensions::sync_extensions` takes it; none for one that does not run there.
+    fn wanted(&self, private: bool, resume: bool) -> Option<Value<'static>> {
+        if !self.enabled() || !self.error.is_empty() || private && !self.private() {
+            return None;
+        }
+        let manifest = self.manifest.as_ref()?;
+        let access = match self.hosts() {
+            None => vec![("mode", string("all"))],
+            Some(hosts) if hosts.is_empty() => vec![("mode", string("withheld"))],
+            Some(mut hosts) => {
+                for host in &mut hosts {
+                    if !host.contains("://") {
+                        *host = format!("*://{host}/*");
+                    }
+                }
+                vec![("mode", string("sites")), ("sites", list(&hosts))]
+            }
+        };
+        Some(object(vec![
+            ("id", string(&self.id)),
+            ("path", string(self.text("path"))),
+            ("version", string(&manifest.version)),
+            ("fileAccess", Value::Bool(self.allows("allowsFileAccess"))),
+            ("incognito", Value::Bool(self.private())),
+            ("userScripts", Value::Bool(self.allows("allowsUserScripts"))),
+            ("resume", Value::Bool(resume)),
+            ("access", object(access)),
+        ]))
+    }
+
+    fn row(&self, loaded: bool, profile: u64, tab: i32, store: &Path) -> Value<'static> {
+        let status = match (self.error.is_empty(), loaded) {
+            (false, _) => "failed",
+            (true, true) => "loaded",
+            (true, false) => "",
+        };
+        let unpacked = !self.path().starts_with(store);
+        let page = if unpacked {
+            String::new()
+        } else {
+            format!("https://chromewebstore.google.com/detail/{}", self.id)
+        };
+        let declined = self.access.get("declinedUpdateVersion");
+        let asks = |(at, on, _): &(u64, i32, String)| (*at, *on) == (profile, tab);
+        let mut row = object(vec![
+            ("id", string(&self.id)),
+            ("name", string(self.text("name"))),
+            ("version", string(self.text("version"))),
+            ("isEnabled", Value::Bool(self.enabled())),
+            ("runtimeStatus", string(status)),
+            ("error", string(&self.error)),
+            ("declinedUpdate", declined.cloned().unwrap_or(Value::Null)),
+            ("webStoreURL", string(&page)),
+            ("isUnpacked", Value::Bool(unpacked)),
+            ("allowsPrivateAccess", Value::Bool(self.private())),
+            (
+                "allowsUserScripts",
+                Value::Bool(self.allows("allowsUserScripts")),
+            ),
+            (
+                "siteAccess",
+                self.hosts().map_or(Value::Null, |hosts| list(&hosts)),
+            ),
+            (
+                "hostAccessRequest",
+                Value::Bool(self.requests.iter().any(asks)),
+            ),
+        ]);
+        let mut icon = String::new();
+        if let Some(manifest) = &self.manifest {
+            for (key, value) in manifest.row() {
+                put(&mut row, key, Some(value));
+            }
+            let chosen = self.access.get("commandShortcuts");
+            put(&mut row, "commands", Some(manifest.command_rows(chosen)));
+            icon.clone_from(&manifest.icon);
+        }
+        put(&mut row, "iconDataURL", Some(Value::String(icon.into())));
+        // The tab's own state comes over what holds for every tab.
+        for on in [-1, tab] {
+            for shown in &self.shown {
+                if (shown.profile, shown.tab) == (profile, on) {
+                    put(&mut row, shown.field, Some(shown.value.clone()));
+                }
+            }
+        }
+        row
+    }
+}
+
+type Rows = Vec<(String, Value<'static>)>;
+
 pub(super) struct Catalog {
-    installed: installed::Installed,
+    home: Arc<AppCore>,
+    /// The profile, as the records name it.
+    owner: String,
+    /// The copies Lilo installed; an unpacked extension stays where the user has it.
+    store: PathBuf,
     items: Vec<Addon>,
+    log: Vec<Value<'static>>,
+    /// Extensions wait for the first window to paint.
+    started: bool,
 }
 
 impl Catalog {
-    pub(super) fn count(&self) -> usize {
-        let items = &self.items;
-        items.len() - usize::from(items.last().is_some_and(|item| item.origin.is_none()))
+    pub(super) fn open(home: &Arc<AppCore>, profile: Id) -> Self {
+        let mut catalog = Self {
+            home: Arc::clone(home),
+            owner: format_id(profile),
+            store: home.profile_dir(profile).join("Extensions"),
+            items: Vec::new(),
+            log: Vec::new(),
+            started: false,
+        };
+        let mut access = catalog.records("access ");
+        for (id, record) in catalog.records("extension ") {
+            let at = access.iter().position(|(known, _)| *known == id);
+            let decided = at.map(|at| access.swap_remove(at).1);
+            let decided = decided.filter(|value| value.as_object().is_some());
+            let decided = decided.unwrap_or(Value::Object(Vec::new()));
+            if record.as_object().is_some() {
+                catalog.items.push(Addon::new(id, record, decided));
+            }
+        }
+        catalog.items.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        catalog
     }
 
-    /// The chrome's list of the profile's extensions.
-    pub(super) fn list(&self) -> Vec<u8> {
-        let items = &self.items;
-        let mut out = br#"{"event":"extensionsChanged","ids":["#.to_vec();
-        for (i, item) in items.iter().enumerate() {
-            if i > 0 {
-                out.push(b',');
-            }
-            json::string(&mut out, &item.id);
-        }
-        out.extend_from_slice(br#"],"extensions":["#);
-        for (i, item) in items.iter().enumerate() {
-            if i > 0 {
-                out.push(b',');
-            }
-            out.extend_from_slice(br#"{"id":"#);
-            json::string(&mut out, &item.id);
-            out.extend_from_slice(br#","name":"#);
-            json::string(&mut out, &item.name);
-            out.extend_from_slice(br#","version":"#);
-            json::string(&mut out, &item.version);
-            out.extend_from_slice(br#","isUnpacked":true,"isEnabled":true,"hasPopup":"#);
-            let popup = item.popup.is_some();
-            out.extend_from_slice(if popup { b"true" } else { b"false" });
-            out.push(b'}');
-        }
-        out.extend_from_slice(b"]}");
-        out
+    fn records(&self, prefix: &str) -> Rows {
+        let ask = object(vec![
+            ("action", string("state.list")),
+            (
+                "payload",
+                object(vec![
+                    ("owner", string(&self.owner)),
+                    ("prefix", string(prefix)),
+                ]),
+            ),
+        ]);
+        let reply = self.home.handle(ask.to_string().as_bytes());
+        let records = json::parse(&reply).map(Value::into_owned);
+        let Ok(Value::Object(records)) = records else {
+            return Vec::new();
+        };
+        let prefix = format!("{} {prefix}", self.owner);
+        let records = records.into_iter();
+        records
+            .filter_map(|(key, value)| Some((key.strip_prefix(&prefix)?.to_owned(), value)))
+            .collect()
     }
 
-    pub(super) fn update(&mut self, core: &Core, update: ProfileEvent) {
-        for event in update.events {
-            let failed = event.error_domain != 0 || event.name.is_empty();
-            if !extensions::handle_done(update.profile, event.id, &event.name, failed) {
+    fn write(&self, key: &str, value: Option<&Value<'_>>) {
+        let mut payload = object(vec![("owner", string(&self.owner)), ("key", string(key))]);
+        let value =
+            value.filter(|value| value.as_object().is_some_and(|fields| !fields.is_empty()));
+        put(&mut payload, "value", value.map(|v| string(&v.to_string())));
+        let ask = object(vec![("action", string("state.set")), ("payload", payload)]);
+        self.home.handle(ask.to_string().as_bytes());
+    }
+
+    fn get(&self, id: &str) -> Option<&Addon> {
+        self.items.iter().find(|item| item.id == id)
+    }
+
+    fn get_mut(&mut self, id: &str) -> Option<&mut Addon> {
+        self.items.iter_mut().find(|item| item.id == id)
+    }
+
+    /// Changes what the folder keeps of an extension.
+    fn edit(&mut self, id: &str, change: impl FnOnce(&mut Addon)) {
+        let Some(item) = self.get_mut(id) else { return };
+        change(item);
+        if let Some(item) = self.get(id) {
+            self.write(&format!("extension {id}"), Some(&item.record));
+            self.write(&format!("access {id}"), Some(&item.access));
+        }
+    }
+
+    /// Adds the extension of a folder the user or a trusted caller names; the id of the one there if it is known.
+    fn add(&mut self, dir: &Path) -> Result<String> {
+        let dir = dir.canonicalize()?;
+        let path = dir.to_str().ok_or("Invalid extension path")?;
+        let known = self.items.iter().find(|item| item.text("path") == path);
+        if let Some(id) = known.map(|item| item.id.clone()) {
+            self.edit(&id, |item| {
+                put(&mut item.record, "enabled", Some(Value::Bool(true)));
+                if !item.error.is_empty() {
+                    item.refresh();
+                }
+            });
+            return Ok(id);
+        }
+        let manifest = Manifest::read(&dir)?;
+        let numbers = self.items.iter().filter_map(|item| {
+            let number = item.id.strip_prefix("unpacked-")?;
+            number.parse::<u64>().ok()
+        });
+        let id = format!("unpacked-{}", numbers.max().unwrap_or_default() + 1);
+        let record = object(vec![
+            ("name", string(&manifest.name)),
+            ("version", string(&manifest.version)),
+            ("path", string(path)),
+            ("enabled", Value::Bool(true)),
+            ("installDate", Value::Number((now() * 1000.).trunc())),
+        ]);
+        let addon = Addon::new(id.clone(), record, Value::Object(Vec::new()));
+        if !addon.error.is_empty() {
+            return Err(addon.error.into());
+        }
+        self.items.push(addon);
+        self.edit(&id, |_| {});
+        Ok(id)
+    }
+
+    /// Forgets an extension, with Lilo's copy of it but never the user's own folder.
+    fn remove(&mut self, id: &str) -> Option<Addon> {
+        let at = self.items.iter().position(|item| item.id == id)?;
+        let item = self.items.remove(at);
+        self.write(&format!("extension {id}"), None);
+        self.write(&format!("access {id}"), None);
+        let copy = item.path().strip_prefix(&self.store).ok();
+        if let Some(std::path::Component::Normal(folder)) = copy.and_then(|p| p.components().next())
+        {
+            let _ = std::fs::remove_dir_all(self.store.join(folder));
+        }
+        Some(item)
+    }
+
+    fn fail(&mut self, id: &str, error: String) {
+        let entry = object(vec![
+            ("id", string(&(now() * 1e6).to_string())),
+            ("timestamp", Value::Number(now())),
+            ("level", string("error")),
+            ("source", string("extension")),
+            ("extensionId", string(id)),
+            ("message", string(&error)),
+            ("metadata", Value::Object(Vec::new())),
+        ]);
+        self.log.push(entry);
+        let extra = self.log.len().saturating_sub(LOGGED);
+        self.log.drain(..extra);
+        if let Some(item) = self.get_mut(id) {
+            item.error = error;
+        }
+    }
+
+    fn wanted(&self, private: bool, resume: bool) -> Vec<u8> {
+        let items = self.items.iter();
+        let wanted = items.filter_map(|item| item.wanted(private, resume));
+        Value::Array(wanted.collect()).to_string().into_bytes()
+    }
+
+    /// Every row, as seen from a tab of the session `profile`; `live` is the profile's regular session, if it is open.
+    fn rows(&self, live: Option<u64>, profile: u64, tab: i32) -> Rows {
+        let loaded = |id: &str| {
+            let id = live.and_then(|live| extensions::stitch_id(live, id));
+            id.is_some_and(|id| !id.is_empty())
+        };
+        let items = self.items.iter();
+        items
+            .map(|item| {
+                let row = item.row(loaded(&item.id), profile, tab, &self.store);
+                (item.id.clone(), row)
+            })
+            .collect()
+    }
+}
+
+/// What a window's interface knows of the extensions.
+#[derive(Default)]
+pub(super) struct Listed {
+    rows: RefCell<Rows>,
+    /// The tab whose button states it shows.
+    tab: Cell<i32>,
+    /// The private space the rows were for.
+    private: Cell<Option<Id>>,
+    /// The other profile its settings list.
+    other: Cell<Option<Id>>,
+}
+
+impl Listed {
+    /// The event that brings it to `rows`; none when it is there.
+    fn update(&self, rows: Rows, private: Option<Id>, space: Option<Id>) -> Option<Vec<u8>> {
+        let moved = self.private.replace(private) != private;
+        let before = self.rows.replace(rows);
+        let rows = self.rows.borrow();
+        let mut changed = Vec::new();
+        for (id, row) in rows.iter() {
+            let known = before.iter().find(|(known, _)| known == id);
+            let known = known.map(|(_, row)| row);
+            if known == Some(row) {
                 continue;
             }
-            if failed {
-                self.items.pop();
-            } else if let Some(item) = self.items.last_mut() {
-                item.origin = Some(event.name);
-                self.installed.confirm(item);
-                core.tell(None, &self.list());
+            let mut row = row.clone();
+            let same = |key| known.is_some_and(|known| known.get(key) == row.get(key));
+            // The interface keeps the icon of an enabled extension until another comes.
+            if same("iconDataURL") && row.get("isEnabled") == Some(&Value::Bool(true)) {
+                put(&mut row, "iconDataURL", None);
             }
-            self.resume(update.profile);
+            changed.push(row);
+        }
+        let ids = || rows.iter().map(|(id, _)| id);
+        if !moved && changed.is_empty() && ids().eq(before.iter().map(|(id, _)| id)) {
+            return None;
+        }
+        let ids = ids().map(|id| string(id)).collect();
+        drop(rows);
+        Some(event(
+            "extensionsChanged",
+            vec![
+                ("ids", Value::Array(ids)),
+                ("extensions", Value::Array(changed)),
+                ("spaceId", string(&space.map(format_id).unwrap_or_default())),
+            ],
+        ))
+    }
+}
+
+/// What the app keeps for extensions between two messages.
+#[derive(Default)]
+pub(super) struct Shared {
+    /// Permission requests the user has not answered: their number and the engine's reply.
+    asks: RefCell<Vec<(u64, u64)>>,
+    asked: Cell<u64>,
+    omnibox: RefCell<Option<omnibox::Session>>,
+}
+
+impl Profiles {
+    /// Has the engine run what the records say, in the profile's session and those of its private spaces.
+    pub fn sync_addons(&self, profile: &Profile, resume: bool) {
+        let regular = profile.web.raw();
+        let mut catalog = profile.addons.borrow_mut();
+        if resume {
+            catalog.started = true;
+        }
+        if !catalog.started {
+            return;
+        }
+        extensions::sync_extensions(regular, &catalog.wanted(false, resume));
+        for (_, private) in self.privates(profile) {
+            extensions::sync_extensions(private, &catalog.wanted(true, false));
+        }
+        let refused = |item: &&Addon| {
+            item.wanted(false, false).is_some()
+                && extensions::stitch_id(regular, &item.id).is_none()
+        };
+        let refused = catalog.items.iter().filter(refused);
+        let refused: Vec<_> = refused.map(|item| item.id.clone()).collect();
+        for id in refused {
+            catalog.fail(&id, say("Couldn't load extension"));
         }
     }
 
-    fn submit(&mut self, profile: u64, item: Addon, resume: bool) -> Result<()> {
-        self.items.push(item);
-        let mut wanted = vec![b'['];
-        for (i, item) in self.items.iter().enumerate() {
-            if i > 0 {
-                wanted.push(b',');
+    /// How many extensions each profile has, opened or not.
+    pub fn extension_counts(&self) -> Vec<(Id, usize)> {
+        let reply = self.home.handle(br#"{"action":"state.list"}"#);
+        let Ok(Value::Object(state)) = json::parse(&reply) else {
+            return Vec::new();
+        };
+        let mut counts: Vec<(Id, usize)> = Vec::new();
+        for (key, _) in &state {
+            if let Some(id) = key.strip_prefix("profile ").and_then(super::parse_id) {
+                let mine = format!("{} extension ", format_id(id));
+                let count = state.iter().filter(|(key, _)| key.starts_with(&mine));
+                counts.push((id, count.count()));
             }
-            wanted.extend_from_slice(br#"{"id":"#);
-            json::string(&mut wanted, &item.id);
-            wanted.extend_from_slice(br#","path":"#);
-            json::string(&mut wanted, &item.path);
-            if resume && item.origin.is_none() {
-                wanted.extend_from_slice(br#","resume":true"#);
-            }
-            wanted.extend_from_slice(br#","access":{"mode":"withheld"}}"#);
         }
-        wanted.push(b']');
-        extensions::sync_extensions(profile, &wanted);
-        if !extensions::has_extensions(profile) {
-            self.items.pop();
-            return Err("Extension submission failed".into());
-        }
-        Ok(())
+        counts
     }
 }
 
 impl Browser {
+    /// Installs an extension without the review.
     pub fn load_unpacked(&self, path: &Path) -> Result<String> {
-        let profile = self.front().profile();
-        profile.addons().load(profile.web.raw(), path)
+        let host = self.front();
+        let profile = host.profile();
+        let id = profile.addons.borrow_mut().add(path)?;
+        host.app.follow_addons(&profile);
+        Ok(id)
     }
+
+    /// Whether the extension runs in the session of the front window.
     pub fn extension_ready(&self, id: &str) -> bool {
-        self.front()
-            .profile()
-            .addons()
-            .items
-            .iter()
-            .any(|e| e.id == id && e.origin.is_some())
+        let session = self.front().session(self.front().private_space());
+        let id = session
+            .ok()
+            .and_then(|p| extensions::stitch_id(p.raw(), id));
+        id.is_some_and(|id| !id.is_empty())
     }
+
     pub fn extension_view(&self) -> Option<ViewHandle> {
         self.front().extension.view()
     }
-}
 
-impl Host {
-    pub(super) fn pick_extension(&self) -> Result<()> {
-        if let Some(path) = Core::pick_folder()? {
-            let profile = self.profile();
-            profile.addons().load(profile.web.raw(), &path)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn open_extension(&self, id: &str) -> Result<()> {
-        let profile = self.profile();
-        let catalog = profile.addons();
-        let Some(item) = catalog.items.iter().find(|item| item.id == id) else {
-            return Ok(());
-        };
-        let Some(origin) = &item.origin else {
-            return Ok(());
-        };
-        let info = extensions::side_panel_info_json(profile.web.raw(), id, None);
-        let info = json::parse(&info)?;
-        let popup = item
-            .popup
-            .as_deref()
-            .filter(|_| info.get("openOnActionClick") != Some(&Value::Bool(true)));
-        let popup_url;
-        let (url, kind) = if let Some(path) = popup {
-            popup_url = format!(
-                "chrome-extension://{origin}/{}",
-                path.trim_start_matches('/')
-            );
-            (popup_url.as_str(), ViewKind::Popup)
-        } else if let Some(url) = info.get("url").and_then(Value::as_str) {
-            (url, ViewKind::SidePanel)
-        } else {
-            return Ok(());
-        };
-        drop(catalog);
-        self.extension.open(self, url, kind)?;
-        self.focus(&self.extension)?;
-        let mut out = br#"{"event":"extensionSurfaceChanged","id":"#.to_vec();
-        json::string(&mut out, id);
-        if kind == ViewKind::SidePanel {
-            out.extend_from_slice(br#","panel":true"#);
-        }
-        out.push(b'}');
-        chrome::send(self.id, &out);
-        Ok(())
+    /// The extension's row in the front window, as JSON.
+    pub fn extension_row(&self, id: &str) -> Option<String> {
+        let host = self.front();
+        let rows = host.addons.rows.borrow();
+        let row = rows.iter().find(|(known, _)| known == id);
+        row.map(|(_, row)| row.to_string())
     }
 }

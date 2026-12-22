@@ -1,9 +1,9 @@
 use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
-    WindowApp, addons::Catalog, chrome, parse_id,
+    WindowApp, addons, chrome, parse_id,
 };
 use lilo_core::{extensions, handler::app::AppCore, page, session};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::{cell::RefCell, collections::HashMap, io, path::Path, rc::Rc};
 use stitch_sdk::ProfileEvent;
 
@@ -12,13 +12,7 @@ pub(super) type Key = Box<dyn Fn(&Path) -> io::Result<[u8; 32]>>;
 pub(super) struct Profile {
     pub core: Arc<Core>,
     pub web: OwnedProfile,
-    addons: Arc<Mutex<Catalog>>,
-}
-
-impl Profile {
-    pub fn addons(&self) -> MutexGuard<'_, Catalog> {
-        self.addons.lock().unwrap_or_else(PoisonError::into_inner)
-    }
+    pub addons: RefCell<addons::Catalog>,
 }
 
 /// A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits.
@@ -56,8 +50,8 @@ impl Profiles {
         let core = Arc::new(Core::open_profile(home, id, |_| {})?);
         let session = core.dir().join("Stitch");
         let cookie_key = key(&session)?;
-        let addons = Arc::new(Mutex::new(Catalog::open(core.dir())?));
-        let (owner, catalog) = (Arc::downgrade(&core), Arc::clone(&addons));
+        let addons = RefCell::new(addons::Catalog::open(home, id));
+        let owner = Arc::downgrade(&core);
         let web = Self::create(
             &core,
             engine,
@@ -66,12 +60,7 @@ impl Profiles {
             move |mut event| {
                 let Some(core) = owner.upgrade() else { return };
                 core.download_events(None, &mut event.events);
-                if !event.events.is_empty() {
-                    catalog
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .update(&core, event);
-                }
+                addons::receive(event);
             },
         )?;
         Ok(Profile { core, web, addons })
@@ -89,7 +78,7 @@ impl Profiles {
         }
         let profile = Rc::new(Self::open_one(&self.home, &self.key, &self.engine, id)?);
         if resume {
-            profile.addons().resume(profile.web.raw());
+            self.sync_addons(&profile, true);
         }
         self.open.borrow_mut().push(Rc::clone(&profile));
         Ok(profile)
@@ -110,11 +99,25 @@ impl Profiles {
         }
     }
 
-    pub fn extension_counts(&self) -> Vec<(Id, usize)> {
-        let open = self.open.borrow();
-        open.iter()
-            .map(|p| (p.core.profile_id(), p.addons().count()))
-            .collect()
+    /// The private spaces of a profile, with their sessions.
+    pub fn privates(&self, profile: &Profile) -> Vec<(Id, u64)> {
+        let private = self.private.borrow();
+        let mine = private
+            .iter()
+            .filter(|(_, (core, _))| Arc::ptr_eq(core, &profile.core));
+        mine.map(|(&space, (_, web))| (space, web.raw())).collect()
+    }
+
+    /// The opened profile with the session `raw`, and its private space when that is whose session it is.
+    pub fn named(&self, raw: u64) -> Option<(Rc<Profile>, Option<Id>)> {
+        self.opened().into_iter().find_map(|profile| {
+            if profile.web.raw() == raw {
+                return Some((profile, None));
+            }
+            let spaces = self.privates(&profile);
+            let space = spaces.iter().find(|(_, private)| *private == raw)?.0;
+            Some((profile, Some(space)))
+        })
     }
 
     fn create(
@@ -133,6 +136,7 @@ impl Profiles {
             ..ProfileConfig::default()
         };
         config.options.remote = true;
+        config.options.extension_host = true;
         config.options.incognito = directory.is_none();
         config.options.restore_session_cookies = core
             .settings
@@ -149,6 +153,7 @@ impl Profiles {
         let profile = Self::create(core, &self.engine, None, &[], move |mut event| {
             if let Some(core) = owner.upgrade() {
                 core.download_events(Some(id), &mut event.events);
+                addons::receive(event);
             }
         })?;
         core.open_private(id, profile.handle());
@@ -218,11 +223,6 @@ impl Host {
         self.core().private_space(self.id)
     }
 
-    pub(super) fn private_restriction(&self, action: &str) -> bool {
-        matches!(action, "openExtensionPopup" | "loadUnpackedExtension")
-            && self.private_space().is_some()
-    }
-
     /// The profile the space editor names, or asks for by a name.
     pub(super) fn requested_profile(&self, payload: &super::Value<'_>) -> Option<Id> {
         let text = |key| {
@@ -256,7 +256,9 @@ impl Host {
         let owner = owner.map_or_else(|| Ok(self.profile()), |id| profiles.load(id, true))?;
         let started = create && payload.get("isPrivate").is_some_and(super::Value::truthy);
         let private = if started {
-            Some(profiles.start(&owner.core)?)
+            let space = profiles.start(&owner.core)?;
+            profiles.sync_addons(&owner, false);
+            Some(space)
         } else {
             id.filter(|&space| !create && profiles.owns(space))
         };
