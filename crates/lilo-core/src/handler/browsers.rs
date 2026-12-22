@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use lilo_store::app::IndexedSpace;
 use lilo_store::favicons::Put;
@@ -15,7 +16,9 @@ use lilo_store::tabs::{
     Field, Folder, Id, Kind, Layout, MAX_FOLDER_DEPTH, MAX_PANES, NewNode, Section, Tab, Tabs,
 };
 use stitch_sdk::json::{self, Value};
-use stitch_sdk::{ExtensionStorageArea, ImportedCookie, SameSite, window::Secrets};
+use stitch_sdk::{
+    ExtensionStorageArea, ImportedCookie, LocalStorageArea, SameSite, window::Secrets,
+};
 
 use super::app::{AppCore, new_props};
 use super::tabs::{format_id, parse_id};
@@ -492,6 +495,38 @@ impl Core {
             && let Ok(reply) = json::parse(&reply)
         {
             let _ = self.bring_cookies(&reply, || Err("other".into()));
+        }
+    }
+
+    /// The `localStorage` a Lilo that ran on WebKit left for this profile in `webkit`, for a session no page used yet.
+    /// `unused` tells the profile's first open. The folder keeps a mark from then until Stitch has all on its disk, and
+    /// an open that finds it brings the rest: a key the profile has by then stays as it is.
+    pub fn bring_webkit_local_storage(&self, webkit: &Path, unused: bool) {
+        let store = webkit
+            .join("WebsiteDataStore")
+            .join(format_id(self.profile).to_ascii_lowercase());
+        let mark = format!("{} webkitLocalStorage", format_id(self.profile));
+        let state = &self.home.state;
+        if !store.join("Origins").is_dir() || !unused && state.get(&mark, |value| value.is_none()) {
+            return;
+        }
+        state.set(&mark, Some("true"));
+        let mut areas = Vec::new();
+        import::webkit::local_storage(&store, |area| {
+            // Stitch takes none of an extension's pages.
+            areas.extend(LocalStorageArea::new(
+                &area.origin,
+                Some(&area.top),
+                &area.items,
+            ));
+        });
+        let home = Arc::clone(&self.home);
+        if let Some(profile) = self.profile(None) {
+            let _ = profile.import_local_storage(areas, move |added| {
+                if added.is_ok() {
+                    home.state.set(&mark, None);
+                }
+            });
         }
     }
 

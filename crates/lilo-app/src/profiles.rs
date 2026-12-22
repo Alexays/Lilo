@@ -95,8 +95,12 @@ impl Profiles {
                 addons::receive(event);
             },
         )?;
-        if let Some(webkit) = self.webkit.as_deref().filter(|_| unused) {
-            core.bring_webkit_cookies(webkit);
+        if let Some(webkit) = &self.webkit {
+            // Its mark has to be there before Stitch writes the cookies, which end the first open.
+            core.bring_webkit_local_storage(webkit, unused);
+            if unused {
+                core.bring_webkit_cookies(webkit);
+            }
         }
         Ok(Profile { core, web, addons })
     }
