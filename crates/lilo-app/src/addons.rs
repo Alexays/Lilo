@@ -524,6 +524,15 @@ impl Profiles {
         if !catalog.started {
             return;
         }
+        if let Some(webkit) = &self.webkit {
+            for item in &catalog.items {
+                if item.wanted(false, resume).is_some()
+                    && extensions::stitch_id(regular, &item.id).is_none()
+                {
+                    profile.core.bring_webkit_storage(webkit, &item.id);
+                }
+            }
+        }
         extensions::sync_extensions(regular, &catalog.wanted(false, resume));
         for (_, private) in self.privates(profile) {
             extensions::sync_extensions(private, &catalog.wanted(true, false));

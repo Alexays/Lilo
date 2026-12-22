@@ -142,7 +142,7 @@ impl std::fmt::Debug for Browser {
 
 impl Browser {
     /// Opens the folder `dir`. `key` answers the one a profile's session is sealed under, and `webkit` is where a Lilo on
-    /// WebKit kept the profiles' cookies.
+    /// WebKit kept what its pages and extensions stored.
     pub fn open(
         runtime: &Rc<WindowApp>,
         context: &'static Context,
