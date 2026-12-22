@@ -2,6 +2,7 @@
 mod addons;
 mod address;
 mod blocker;
+mod changes;
 mod context;
 mod diagnostics;
 mod downloads;
@@ -18,12 +19,14 @@ mod pages;
 mod processes;
 mod profiles;
 mod saved;
+mod served;
 mod shortcuts;
 mod sleep;
 mod spaces;
 mod surfaces;
 mod system;
 mod tabs;
+mod terminal;
 mod tools;
 mod transfer;
 mod windows;
@@ -73,6 +76,8 @@ struct Host {
     folder: folder::Confirmation,
     peek: Surface,
     extension: Surface,
+    /// The terminal whose changes the Peek last showed, their page's name and view.
+    changes: Cell<Option<(Id, Id, ViewHandle)>>,
     addons: addons::Listed,
     shell_open: Cell<bool>,
     ready: Cell<bool>,
@@ -240,6 +245,7 @@ impl Host {
             let setting = action == "setSetting";
             let payload = msg.get("payload");
             let key = payload.and_then(|p| p.get("key")).and_then(Value::as_str);
+            let restyles = setting && key.is_some_and(|key| key.starts_with("terminal"));
             let locale = setting && key == Some("locale");
             let rests = action == "updateSpace" || setting && key == Some("lifecyclePreset");
             let reply = self.core().dispatch(Some(self.id), Ok(msg));
@@ -252,6 +258,10 @@ impl Host {
                 } else {
                     chrome::send(self.id, &reply);
                 }
+            }
+            if restyles {
+                self.app.terminals.restyle();
+                self.refresh_changes();
             }
             if rests {
                 self.app.rest_soon().unwrap_or_else(Self::alert);
@@ -288,6 +298,7 @@ impl Host {
         let close_extension = |next| self.dismiss(&self.extension, Self::EXTENSION_CLOSED, next);
         let close_peek = |next| self.dismiss(&self.peek, Self::PEEK_CLOSED, next);
         match action {
+            _ if self.own_page_action(action, payload)? => {}
             "chromeVisualReady" if !self.ready.replace(true) => {
                 self.diagnose(action, payload)?;
                 self.tell_hints();
@@ -545,6 +556,7 @@ impl Host {
                 Shell::open_external("file:///System/Applications/Passwords.app")?;
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
+            _ if self.terminal_action(action, payload)? => {}
             _ if self.addon_action(action, payload)? => {}
             _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}

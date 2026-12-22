@@ -1261,6 +1261,7 @@ version = "0.1.0"
 dependencies = [
  "lilo-core",
  "lilo-store",
+ "lilo-terminal",
  "stitch-sdk",
 ]
 
@@ -1292,6 +1293,10 @@ dependencies = [
  "memmap2",
  "stitch-sdk",
 ]
+
+[[package]]
+name = "lilo-terminal"
+version = "0.1.0"
 
 [[package]]
 name = "linebender_resource_handle"

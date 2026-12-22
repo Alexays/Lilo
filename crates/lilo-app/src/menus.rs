@@ -108,6 +108,25 @@ pub(super) static BAR: &[Entry] = &[
                 Run("newPrivateSpace"),
             ),
             Line,
+            Item(
+                "terminal.newTab",
+                "New Terminal Tab",
+                &["⌃`"],
+                Run("newTerminal"),
+            ),
+            Item(
+                "terminal.newBeside",
+                "New Terminal Beside",
+                &["⌘d"],
+                Run("newTerminalBeside"),
+            ),
+            Item(
+                "terminal.newBelow",
+                "New Terminal Below",
+                &["⇧⌘d"],
+                Run("newTerminalBelow"),
+            ),
+            Line,
             Item("location.open", "Open Location…", &["⌘l"], Run("address")),
             Item("file.open", "Open File…", &[], Run("openFile")),
             Item("page.openAsTab", "Open as Tab", &["⌘o"], Run("openPeek")),
@@ -271,6 +290,12 @@ pub(super) static BAR: &[Entry] = &[
             Item("zoom.reset", "Actual Size", &["⌘0"], Run("zoomReset")),
             Line,
             Item("page.reader", "Show Reader", &[], Run("toggleReader")),
+            Item(
+                "terminal.showChanges",
+                "Show Changes",
+                &["⌃⌘g"],
+                Run("showChanges"),
+            ),
         ],
     ),
     Menu(
@@ -494,6 +519,14 @@ pub(super) static BAR: &[Entry] = &[
                 Stock(MenuAction::Minimize),
             ),
             Item("window.zoom", "Zoom", &[], Stock(MenuAction::Zoom)),
+            Line,
+            Item(
+                "terminal.nextWaiting",
+                "Show Next Waiting Terminal",
+                &["⌃⌘j"],
+                Run("showNextWaitingTerminal"),
+            ),
+            Filled("Terminals", "terminals"),
             Line,
             Item(
                 "downloads.show",

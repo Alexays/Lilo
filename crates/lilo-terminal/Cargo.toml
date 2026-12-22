@@ -1,0 +1,10 @@
+[package]
+name = "lilo-terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+links = "ghostty-vt"
+
+[lints]
+workspace = true

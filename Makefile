@@ -688,7 +688,7 @@ RUST_ENV = $(CORE_STITCH); helpers="$$CARGO_TARGET_DIR/helpers-$(STITCH_COMMIT)"
 .PHONY: app-rs core-test core-test-headless app-rs-deps app-rs-compare
 app-rs core-test core-test-headless app-rs-deps app-rs-bundle: CORE_TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CORE_TARGET_DIR))
 app-rs core-test: app-rs-deps
-app-rs-deps: build/chrome-ui/index.html
+app-rs-deps: vt-build build/chrome-ui/index.html
 	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-helper -p stitch-media -p stitch-rtc -p stitch-gpu
 
 build/chrome-ui/index.html: $(UI_DEPS) $(UI_SOURCES)
@@ -710,7 +710,7 @@ core-test:
 	@$(RUST_CHECK) && $(RUST_TEST)
 
 ## Check Rust without opening windows
-core-test-headless: build/chrome-ui/index.html
+core-test-headless: vt-build build/chrome-ui/index.html
 	@$(RUST_CHECK) && $(RUST_TEST) -p lilo-app --lib --bins && $(RUST_TEST) -p lilo-core -p lilo-store
 
 # The Rust Lilo as an app (docs/RELEASING.md). lilo-helpers puts Stitch's programs in the workspace: one cargo build

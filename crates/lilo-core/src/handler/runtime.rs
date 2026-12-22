@@ -443,6 +443,45 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_runs_on_asleep_and_comes_back_closed_with_its_branch() {
+        use lilo_store::tabs::{Field, Section, Tab};
+        let dir = temp_dir("terminal");
+        let core = Core::open(&dir, |_| {}).unwrap();
+        core.open_window(41, Opening::Last).unwrap();
+        let page = core.new_tab(41, "https://example.com", false).unwrap();
+        let terminal = core
+            .edit_tabs(|tabs, now| {
+                let space = tabs.shown_space(41).unwrap();
+                let mut tab = Tab::default();
+                tab.set(Field::Kind, Some("terminal"));
+                tab.set(Field::Title, Some("project"));
+                let id = tabs.fresh_id();
+                tabs.create_tab(space, id, tab, Section::Unpinned, None, now)?;
+                Ok(id)
+            })
+            .unwrap();
+        for tab in [page, terminal] {
+            let tab = crate::handler::tabs::format_id(tab);
+            let runtime = format!(r#"{{"tab":"{tab}","gitBranch":"main"}}"#);
+            call(&core, "tabs.runtime", &runtime);
+        }
+        core.sleep(&[page, terminal]).unwrap();
+        assert_eq!(core.runtime().git_branch(page).unwrap_or_default(), "");
+        assert_eq!(core.runtime().git_branch(terminal), Some("main"));
+
+        core.close_tabs(41, [terminal]).unwrap().unwrap();
+        let (entry, title) = core.closed_entries(41).remove(0);
+        assert_eq!(title, "project");
+        assert!(core.restore_closed(41, Some(entry)).unwrap().is_some());
+        core.with_tabs(|tabs| {
+            let tab = tabs.node(terminal).unwrap().tab().unwrap();
+            assert_eq!(tab.get(Field::GitBranch), Some("main"));
+        });
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn runtime_updates_emit_exact_patches_with_zero_disk_writes_and_survive_full_state() {
         let dir = temp_dir("exact");
         let core = Core::open(&dir, |_| {}).unwrap();

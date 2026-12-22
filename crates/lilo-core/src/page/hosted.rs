@@ -93,9 +93,26 @@ pub struct Hosted {
     view: OwnedView,
     // Peek can acquire a tab after creation without replacing the document.
     pub(super) tab: Arc<OnceLock<Id>>,
+    pub(super) own: bool,
 }
 
 impl Hosted {
+    /// A page of the app's own, which holds `keep` until it ends.
+    pub fn own(config: &ViewConfig<'_>, keep: impl Send + 'static) -> stitch_sdk::Result<Self> {
+        let view = ViewHandle::create_with(config, move |event| {
+            let _ = &keep;
+            let page = ViewHandle::from_raw(event.view);
+            if event.changed & STITCH_CHANGED_FIND != 0
+                && let Ok(state) = page.state()
+            {
+                crate::chrome::find::changed(page, &state, event.changed);
+            }
+        })?;
+        let tab = Arc::new(OnceLock::new());
+        let own = true;
+        Ok(Self { view, tab, own })
+    }
+
     pub fn new(core: &Arc<Core>, config: &ViewConfig<'_>) -> stitch_sdk::Result<Self> {
         Self::watched(core, config, None)
     }
@@ -181,7 +198,8 @@ impl Hosted {
                 }
             }
         })?;
-        Ok(Self { view, tab })
+        let own = false;
+        Ok(Self { view, tab, own })
     }
 
     pub const fn handle(&self) -> ViewHandle {
