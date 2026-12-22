@@ -61,6 +61,32 @@ fn send(window: u64, event: &Json) {
     chrome::send(window, value::text(event).as_bytes());
 }
 
+/// The buttons of a permission a conversation asks for: its request and the option each one picks, then its title. A
+/// question has none: it takes more than a yes.
+fn buttons(summary: &Json) -> Vec<(String, String)> {
+    let Some(asked) = summary.get("permission") else {
+        return Vec::new();
+    };
+    let options = asked.get("options").and_then(|options| options.as_array());
+    let options = options.unwrap_or_default();
+    let kinds = [
+        ("allow_once", "Allow"),
+        ("allow_always", "Always Allow"),
+        ("reject_once", "Don't Allow"),
+    ];
+    let button = |(kind, title)| {
+        let mut of_kind = options.iter();
+        let option = of_kind.find(|option| value::string(option, "kind") == Some(kind))?;
+        let option = value::string(option, "optionId")?;
+        let request = value::string(asked, "requestId")?;
+        Some((format!("{request}\n{option}"), say(title)))
+    };
+    if asked.get("question").is_some_and(Json::truthy) {
+        return Vec::new();
+    }
+    kinds.into_iter().filter_map(button).collect()
+}
+
 fn withdraw(tab: Id) {
     let _ = Notifications::withdraw(&format!("{NOTIFICATION}{}", format_id(tab)));
 }
@@ -196,7 +222,10 @@ impl App {
                 if !self.sees(tab) {
                     let asked = host.asks(tab).filter(|title| !title.is_empty());
                     let asked = asked.unwrap_or_else(|| say("Waiting for your answer"));
-                    Self::notify_conversation(&host, tab, &asked, true);
+                    let summary = host.summary(tab);
+                    let buttons = summary.map(|summary| buttons(&summary));
+                    let buttons = buttons.unwrap_or_default();
+                    Self::notify_conversation(&host, tab, &asked, true, &buttons);
                     let attention = self.runtime().map(|runtime| runtime.request_attention());
                     self.conversations.attention.replace(attention);
                 }
@@ -211,7 +240,7 @@ impl App {
                     let settings = &self.profiles.home.settings;
                     if settings.get("agentsNotifyDone", |on| on != Some("false")) {
                         let said = said.unwrap_or_else(|| say("Done"));
-                        Self::notify_conversation(&host, tab, &said, false);
+                        Self::notify_conversation(&host, tab, &said, false, &[]);
                     }
                 }
             }
@@ -269,7 +298,22 @@ impl App {
         self.list_conversations();
     }
 
-    fn notify_conversation(host: &Host, tab: Id, body: &str, sound: bool) {
+    /// A notification's button: the question it was about, or none if that one was answered since.
+    pub(super) fn press_conversation(&self, tab: Id, button: &str) {
+        if let Some(host) = self.conversations.host()
+            && let Some((request, option)) = button.split_once('\n')
+        {
+            host.answer(tab, request, Some(option));
+        }
+    }
+
+    fn notify_conversation(
+        host: &Host,
+        tab: Id,
+        body: &str,
+        sound: bool,
+        buttons: &[(String, String)],
+    ) {
         let title = host.row(tab).map(|row| row.title).unwrap_or_default();
         let title = if title.is_empty() {
             host.agent_name(tab).unwrap_or_else(|| "Agent".to_owned())
@@ -277,7 +321,9 @@ impl App {
             title
         };
         let id = format!("{NOTIFICATION}{}", format_id(tab));
-        let _ = Notifications::post(&id, &title, body, sound, &[]);
+        let buttons = buttons.iter().map(|(id, title)| (&**id, &**title));
+        let buttons: Vec<_> = buttons.collect();
+        let _ = Notifications::post(&id, &title, body, sound, &buttons);
     }
 
     /// Sends every window the conversations, once per turn.
@@ -357,4 +403,21 @@ impl super::Browser {
     pub fn serves_agents(&self) -> bool {
         self.app.agents.serves()
     }
+}
+
+#[test]
+fn a_permission_is_answered_from_its_notification_a_question_is_not() {
+    let read = |question| {
+        let text = format!(
+            r#"{{"permission":{{"requestId":"7","question":{question},"options":[{{"optionId":"no","kind":"reject_once"}},{{"optionId":"never","kind":"reject_always"}},{{"optionId":"yes","kind":"allow_once"}}]}}}}"#
+        );
+        buttons(&value::read(text.as_bytes()).unwrap())
+    };
+    let button = |id: &str, title: &str| (id.to_owned(), title.to_owned());
+    assert_eq!(
+        read(false),
+        [button("7\nyes", "Allow"), button("7\nno", "Don't Allow")]
+    );
+    assert!(read(true).is_empty());
+    assert!(buttons(&object! {}).is_empty());
 }

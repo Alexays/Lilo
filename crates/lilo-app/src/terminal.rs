@@ -91,9 +91,9 @@ pub(super) fn app() -> Option<Rc<App>> {
 pub(super) fn listen(app: &Rc<App>) {
     APP.set(Rc::downgrade(app));
     // Refused outside a bundle, where notifications are too.
-    let _ = Notifications::on_click(|id, _| {
+    let _ = Notifications::on_click(|id, button| {
         if let Some(app) = self::app() {
-            app.open_notification(id);
+            app.open_notification(id, button);
         }
     });
 }
@@ -336,15 +336,26 @@ fn notification(id: Id) -> String {
 }
 
 impl App {
-    fn open_notification(&self, id: &str) {
+    /// A button answers from where the user is; the notification itself shows its tab.
+    fn open_notification(&self, id: &str, button: Option<&str>) {
         if id.starts_with(consent::NOTIFICATION) {
             return self.show_lilo();
         }
-        let mut starts = ["terminal.", conversations::NOTIFICATION].into_iter();
-        let tab = starts.find_map(|start| id.strip_prefix(start));
-        if let Some(tab) = tab.and_then(parse_id)
-            && let Some(host) = self.window_of(tab)
-        {
+        let of = |start| id.strip_prefix(start).and_then(parse_id);
+        let (terminal, talk) = (of("terminal."), of(conversations::NOTIFICATION));
+        let Some(tab) = terminal.or(talk) else { return };
+        if let Some(button) = button {
+            if talk.is_some() {
+                return self.press_conversation(tab, button);
+            }
+            let session = self.terminals.get(tab);
+            // Its program may have gone on by itself.
+            if let Some(session) = session.filter(|s| s.screen().status.asked_at > 0) {
+                session.write(button.as_bytes().to_vec());
+            }
+            return;
+        }
+        if let Some(host) = self.window_of(tab) {
             host.window.focus();
             host.go_to_tab(tab).unwrap_or_else(Host::alert);
         }
@@ -789,15 +800,16 @@ fn attention(session: &Session) {
     } else {
         asked
     };
-    let choices = prompt.choices.iter().take(3);
-    let choices = choices.map(|(key, label)| format!("{key}. {label}"));
-    let body: Vec<String> = std::iter::once(asked).chain(choices).collect();
+    let choices = &prompt.choices[..prompt.choices.len().min(3)];
+    let lines = choices.iter().map(|(key, label)| format!("{key}. {label}"));
+    let body: Vec<String> = std::iter::once(asked).chain(lines).collect();
+    let buttons: Vec<_> = choices.iter().map(|(key, _)| (&**key, &**key)).collect();
     let _ = Notifications::post(
         &notification(session.id),
         &heading,
         &body.join("\n"),
         true,
-        &[],
+        &buttons,
     );
 }
 
