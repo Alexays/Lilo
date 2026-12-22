@@ -112,13 +112,13 @@ Pushing a `v*` tag triggers `.github/workflows/release.yml`.
 The release workflow runs only in `Alexays/Lilo` (never in forks), on the GitHub-hosted `xcode-27` image (macOS 27, Xcode 27; `macos-26` has no Xcode 27):
 
 1. Checks the tag is a prepared release: its `.changes/vX.Y.Z.md` exists, `MARKETING_VERSION` matches it, `make release-status` passes, and `main` already has the tagged commit.
-2. Restores the UI build CI cached for the same sources, or builds it with `npm ci --ignore-scripts`, before any secret is in reach. The extension bridge bundles are committed and checked against `bridge-src` by CI. The checkout keeps no token.
-3. Dates every file by its content and restores the Release build of the last `main` push (CI's `release-build` job builds the same thing on every push and caches it from `main`), so only what changed since compiles: a version bump alone compiles nothing.
-4. Imports the Developer ID certificate into a temporary keychain.
-5. Downloads libghostty-vt (`make vt-build`, checked against `VT_SHA256`), then runs `make release-archive` (build, export signed with Developer ID, hardened runtime and a secure timestamp).
-6. Runs `make dmg`: the pinned [dmgbuild](https://github.com/dmgbuild/dmgbuild) packages `build/release/export/Lilo.app` with the installer window from `scripts/dmg/` (`settings.py` and the committed background, regenerated from `background.html` by `make dmg-background`). It then signs the DMG and notarizes it, a single submission whose ticket also covers the app inside, and staples the DMG. The app itself is not stapled: a copy taken out of the DMG and first opened offline relies on Gatekeeper's online check, and Sparkle updates download the stapled DMG. The job then checks the staple and has Gatekeeper (`spctl`) assess the DMG and the app on its read-only mount, so a release users would be refused never reaches the draft.
-7. Downloads Sparkle's tools (checked against a pinned sha256) and the DMGs of the last three published releases, then generates `appcast.xml` with `generate_appcast`, signed with `SPARKLE_ED_PRIVATE_KEY`. The appcast lists only the new version, with a delta update (`.delta`) from each of those releases: a copy one of them installed downloads the difference instead of the full DMG, and falls back to the DMG when the delta does not apply. The job warns if previous releases exist and the appcast holds no delta (generate_appcast drops a delta not clearly smaller than the DMG). The app sets `SURequireSignedFeed`, so both the feed and the update archives must carry a valid EdDSA signature.
-8. Creates a **draft** GitHub release with the DMG, the deltas and the appcast attached, its notes taken from the tag's `.changes/vX.Y.Z.md`. Installed copies read the appcast from the latest published release, so they see the update once the draft is published.
+2. Builds the UI with `npm ci --ignore-scripts`. The checkout keeps no token.
+3. Fetches the engine: Stitch at `STITCH_COMMIT` and its V8, WebRTC and ANGLE archives of both architectures (`make stitch-archives`, each checked against the checksum Stitch pins). Stitch is private, so this step alone gets `STITCH_TOKEN`.
+4. Runs `make app-rs-bundle` for both architectures, ad hoc: everything compiles before a signing secret is in reach.
+5. Imports the Developer ID certificate into a temporary keychain, then runs `make app-rs-dmg` with it: the programs are not compiled again, the app is assembled and signed with the hardened runtime and a secure timestamp, and the pinned [dmgbuild](https://github.com/dmgbuild/dmgbuild) packages it with the installer window from `scripts/dmg/` (`settings.py` and the committed background, regenerated from `background.html` by `make dmg-background`).
+6. Signs the DMG and notarizes it, a single submission whose ticket also covers the app inside, and staples the DMG. The app itself is not stapled: a copy taken out of the DMG and first opened offline relies on Gatekeeper's online check, and updates download the stapled DMG. The job then checks the staple and has Gatekeeper (`spctl`) assess the DMG and the app on its read-only mount, so a release users would be refused never reaches the draft.
+7. Runs `make app-rs-appcast`: Sparkle's `generate_appcast` (checked against a pinned sha256) writes `appcast.xml`, signed with `SPARKLE_ED_PRIVATE_KEY`. It lists only the new version, without deltas, which Lilo does not apply. Every Lilo requires a valid EdDSA signature of both the feed and the DMG.
+8. Creates a **draft** GitHub release with the DMG, the appcast and `Lilo-symbols.zip` (the programs with their symbols, for crash reports) attached, its notes taken from the tag's `.changes/vX.Y.Z.md`. Installed copies read the appcast from the latest published release, so they see the update once the draft is published.
 
 ## Secrets
 
@@ -132,6 +132,7 @@ They are secrets of the `release` environment, which only `v*` tags may deploy t
 | `APPLE_NOTARY_APPLE_ID` | Apple ID for notarytool |
 | `APPLE_NOTARY_PASSWORD` | app-specific password for notarytool |
 | `SPARKLE_ED_PRIVATE_KEY` | Sparkle EdDSA private key that signs `appcast.xml` |
+| `STITCH_TOKEN` | fine-grained token with `contents: read` on `Alexays/Stitch`, the engine's private repository |
 | `HOMEBREW_TAP_TOKEN` | fine-grained token with `contents: write` on `Alexays/homebrew-tap`, used by `homebrew.yml` |
 | `DISCORD_WEBHOOK_URL` | incoming webhook URL for Lilo's Discord release channel, used by `discord.yml` |
 
@@ -155,7 +156,7 @@ release filtering and error handling without contacting Discord.
 
 Download the Sparkle release matching `project.yml`, then run `bin/generate_keys`: it stores the private key in your login keychain and prints the public key. Put the public key in `SPARKLE_PUBLIC_ED_KEY` (`Xcode/Configs/Base.xcconfig`) and commit it; export the private key with `bin/generate_keys -x sparkle.key` and store its contents as the `SPARKLE_ED_PRIVATE_KEY` secret. Builds with an empty public key never check for updates, so `make release` and `make release-notarize` refuse to build without it (`make install` does not need it).
 
-## Local release
+## Local release of the Swift app
 
 ```bash
 make release            # archive and export, no notarization
@@ -175,21 +176,22 @@ Once Apple grants it:
 1. In the developer portal, enable the capability on the `fr.arouillard.lilo` identifier, then create and download a **Developer ID** provisioning profile for it.
 2. Point `LILO_PROVISIONING_PROFILE` at that file (in `Makefile.local`, see `Makefile.local.example`). `make release` and `make release-notarize` then embed it as `Contents/embedded.provisionprofile` and re-sign the exported app with the entitlement added. Debug and development-signed builds ignore the variable.
 3. Check the result before notarizing a release: `codesign -d --entitlements - build/release/export/Lilo.app` lists the entitlement, and the app launches.
-4. For CI releases, store the profile as a base64 secret, decode it to a file in `release.yml` and pass its path as `LILO_PROVISIONING_PROFILE` to `make release-archive`.
+4. For CI releases, store the profile as a base64 secret, and decode it to a file in `release.yml`. `scripts/package-app-rs.sh` does not embed a profile yet.
 
 ## The Rust Lilo
 
-`crates/lilo-app` is packaged from the Makefile alone, beside the Swift app, which `release.yml` still ships.
+`crates/lilo-app` is packaged from the Makefile. `release.yml` ships it; `make release` still builds the Swift app.
 
 ```bash
 make app-rs-bundle            # build/app-rs/Lilo.app
 make app-rs-nightly           # build/app-rs/Lilo Rust Nightly.app
 make app-rs-dmg               # build/app-rs/Lilo.dmg, or Lilo-Rust-Nightly.dmg with NIGHTLY=1
 make app-rs-update-test       # an update from a loopback feed, in a temporary folder
+make app-rs-check             # the packaged app on a throwaway folder, home and keychain
 make app-rs-release           # the universal DMG, signed, notarized and stapled, and its appcast
 ```
 
-One `cargo build` in the `embed` profile makes `lilo-app` and Stitch's four programs, for this Mac's architecture
+One `cargo build` in the `embed` profile makes `lilo-app`, `lilo-mcp` and Stitch's four programs, for this Mac's architecture
 except in `app-rs-release`. `scripts/package-app-rs.sh` then assembles and signs the bundle. `Lilo/Info.plist` is the
 source of its Info.plist, less what only the Swift app has. `Contents/Resources/package.json` tells the app its build,
 its data folder and its update feed; without that file, `lilo-app` runs from the source tree on `~/.lilo`.
@@ -205,12 +207,11 @@ set `LILO_PROFILE` to another folder. The Nightly also stays apart from the Swif
 
 Signing is ad hoc unless `APP_RS_IDENTITY` names an identity; the variables of the Swift app are never read. The
 hardened runtime is on either way. `make app-rs-release` also needs `LILO_NOTARY_PROFILE`, a `notarytool` keychain
-profile, and `SPARKLE_KEY_FILE`, the file of [Sparkle's private key](#sparkle-key-once). It has not run yet: no
-Developer ID, notarization or real update key was used, and it needs Stitch's x86_64 archives.
+profile, and `SPARKLE_KEY_FILE`, the file of [Sparkle's private key](#sparkle-key-once). Neither it nor the
+switched `release.yml` has run yet: no Developer ID, notarization or real update key was used.
 
 Installed Swift copies update to this app through the same appcast, as long as its build number is larger and it is
-signed by the same team. When it replaces the Swift app, `release.yml` runs `make app-rs-release` in place of its build,
-DMG, notarization and appcast steps, and uploads `build/app-rs/Lilo.dmg` and `build/app-rs/appcast/appcast.xml`.
+signed by the same team.
 
 ## Publish checklist
 
@@ -226,4 +227,4 @@ DMG, notarization and appcast steps, and uploads `build/app-rs/Lilo.dmg` and `bu
 A published release reaches every copy within the hour (Sparkle checks hourly) and installs on its next quit. If it is broken:
 
 1. Set the release back to draft: `gh release edit vX.Y.Z --draft`. `releases/latest/download/appcast.xml` then serves the previous release's appcast, so copies that have not updated yet stay on it. A draft's assets are not public, so the Homebrew cask, still bumped to the broken version, fails to install until the fix ships.
-2. Sparkle never downgrades: copies already updated keep the broken version until a newer one ships. Fix the problem and release a new patch version, never the same tag again. Its deltas skip the drafted release, so those copies download the full DMG.
+2. Sparkle never downgrades: copies already updated keep the broken version until a newer one ships. Fix the problem and release a new patch version, never the same tag again.
