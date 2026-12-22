@@ -434,6 +434,7 @@ impl Host {
             }
             "getZoomLevels" => chrome::send(self.id, &self.core().zoom_levels()),
             _ if self.addon_action(action, payload)? => {}
+            _ if self.blocker_action(action, payload)? => {}
             _ if self.tab_action(action, payload)? => {}
             _ => self.history(action, payload)?,
         }
