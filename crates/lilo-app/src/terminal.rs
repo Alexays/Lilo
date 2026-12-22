@@ -639,7 +639,7 @@ impl App {
                 let body = say("%@ finished in %@.").replacen("%@", &status.command, 1);
                 ("Command finished", body.replacen("%@", &took, 1))
             };
-            let _ = Notifications::post(&notification(id), &say(heading), &body, true, &[]);
+            let _ = outside().notify(&notification(id), &say(heading), &body, true, &[]);
         }
         Ok(())
     }
@@ -842,7 +842,7 @@ fn attention(session: &Session) {
         title: &reply,
         reply: Some(""),
     });
-    let _ = Notifications::post(
+    let _ = outside().notify(
         &notification(session.id),
         &heading,
         &body.join("\n"),

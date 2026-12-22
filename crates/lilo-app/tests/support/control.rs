@@ -3,8 +3,8 @@
 use super::{
     Browser, Result, Value, WAIT, WindowApp,
     agents::set,
+    desk::Desk,
     fixture, json,
-    outside::Desk,
     terminals::{rows, text},
 };
 use crate::restore::probe;
@@ -99,7 +99,7 @@ fn number<'a>(answer: &'a str, before: &str) -> &'a str {
 }
 
 pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
-    let desk = Desk::take();
+    let desk = Desk::take(b, app);
     let home = root.join("control-home");
     fs::create_dir_all(home.join(".cursor"))?;
     // The user's own configurations stay out of reach.
@@ -135,9 +135,9 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     run("connectAgentClient", r#"{"client":"cursor"}"#)?;
     hears("agentClientsLoaded", &configured(true));
     run("revealAgentClientConfig", r#"{"client":"cursor"}"#)?;
-    let heard = desk.heard();
-    assert!(heard[0].starts_with("copy ") && heard[0].contains("lilo-mcp"));
-    assert_eq!(heard[1..], [format!("reveal {}", config.display())]);
+    let made = desk.made(2);
+    assert!(made[0].0 == "copy" && String::from_utf8_lossy(&made[0].2).contains("lilo-mcp"));
+    assert_eq!((made[1].0, Path::new(&made[1].1)), ("reveal", &*config));
     assert!(fs::read_to_string(&config)?.contains("lilo-mcp"));
 
     // Nothing is done before the user answers, nor after a no.
@@ -252,7 +252,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     });
     run("openAgentActionLog", "{}")?;
     let folder = root.join("Agents/Actions");
-    assert_eq!(desk.heard(), [format!("open {}", folder.display())]);
+    assert_eq!(Path::new(&desk.takes("open").0), folder);
     assert!(folder.join("client-cursor.jsonl").exists());
     run("revokeAgentClient", r#"{"name":"cursor"}"#)?;
     hears("agentClientsLoaded", &|e| {

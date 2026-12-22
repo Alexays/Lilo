@@ -3,8 +3,8 @@
 use super::{
     Browser, Result, Value, WAIT, WindowApp,
     agents::{AGENT, reaches, set, told},
+    desk::Desk,
     fixture, json, loaded,
-    outside::Desk,
     terminal::{git, printed},
     terminals::{rows, shell, text},
     tools::ask,
@@ -37,7 +37,7 @@ fn agent(home: &Path, name: &str) -> Result<PathBuf> {
 }
 
 pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
-    let desk = Desk::take();
+    let desk = Desk::take(b, app);
     let home = root.join("talk-home");
     let project = home.join("project");
     fs::create_dir_all(&project)?;
@@ -148,12 +148,11 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
 
     // The project, and a file of it to go with a prompt.
     let cwd = project.display();
-    desk.answer(project.to_str());
+    desk.pick(project.to_str());
     run("chooseConversationProject", "{}")?;
     hears("conversationProjectChosen", &|e| {
         Path::new(text(e, "path")) == project
     });
-    assert_eq!(desk.heard(), ["folder"]);
     let search = format!(r#"{{"cwd":"{cwd}","query":"note"}}"#);
     run("searchConversationFiles", &search)?;
     hears("conversationFiles", &|e| {
@@ -225,8 +224,23 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
 
     // What the agent wrote: one file put back, then all of them.
     let read = |name: &str| fs::read_to_string(project.join(name)).unwrap_or_default();
-    prompt("prune the trees")?;
-    updated("lilo_turn_end", &|_| true);
+    // Its end is told out of sight, unless it is not to.
+    let ends = |notified: bool| -> Result<()> {
+        set(
+            b,
+            "agentsNotifyDone",
+            if notified { "true" } else { "false" },
+        );
+        run("showConversation", &on(r#","visible":false"#))?;
+        desk.notified();
+        prompt("prune the trees")?;
+        assert!(app.run_until(WAIT, || read("notes.md") == "pruned\n"));
+        reaches(b, app, "idle", false);
+        app.run_until(Duration::from_millis(300), || false);
+        assert_eq!(desk.notified().len(), usize::from(notified));
+        run("showConversation", &on(""))
+    };
+    ends(false)?;
     assert_eq!(
         (&*read("notes.md"), &*read("branches.md")),
         ("pruned\n", "cut\n")
@@ -242,8 +256,7 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
         (&*read("notes.md"), &*read("branches.md")),
         ("Hello\n", "cut\n")
     );
-    prompt("prune the trees")?;
-    updated("lilo_turn_end", &|_| true);
+    ends(true)?;
     run("restoreConversation", &on(r#","checkpoint":0"#))?;
     updated("lilo_notice", &|update| {
         text(update, "notice") == "restored"
@@ -256,11 +269,9 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     }
     run("openConversationFile", &on(r#","path":"gone.md""#))?;
     let file = project.join("notes.md");
-    let file = file.display();
-    assert_eq!(
-        desk.heard(),
-        [format!("open {file}"), format!("reveal {file}")]
-    );
+    let made = desk.made(2);
+    let made: Vec<_> = made.iter().map(|did| (did.0, Path::new(&did.1))).collect();
+    assert_eq!(made, [("open", &*file), ("reveal", &*file)]);
 
     // Its sign-in, begun in the thread, goes on in a terminal tab.
     run("authenticateConversation", &on(r#","methodId":"code""#))?;

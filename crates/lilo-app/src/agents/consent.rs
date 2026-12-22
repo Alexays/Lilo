@@ -8,6 +8,7 @@ use lilo_core::{
         value::{self, Json},
     },
     chrome, object,
+    outside::outside,
 };
 use std::{
     sync::{atomic::Ordering, mpsc},
@@ -144,7 +145,7 @@ pub(super) fn ask(
         if app.in_background() {
             let id = format!("{NOTIFICATION}{}", question.id);
             let waits = say("Waiting for your answer");
-            let _ = Notifications::post(&id, &client, &waits, true, &[]);
+            let _ = outside().notify(&id, &client, &waits, true, &[]);
         } else {
             question.attention = app.runtime().map(|runtime| runtime.request_attention());
         }

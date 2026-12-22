@@ -7,7 +7,10 @@ use std::{
 };
 use stitch_sdk::{
     Result,
-    window::{Clipboard, Dialog, FileDialogOptions, MenuItem, Rect, ShareItem, Shell, Window},
+    window::{
+        Clipboard, Dialog, FileDialogOptions, MenuItem, NotificationButton, Notifications, Rect,
+        ShareItem, Shell, Window,
+    },
 };
 
 /// The system itself, unless `replace` puts another in its place where nobody is at the screen.
@@ -66,6 +69,16 @@ pub trait Outside {
     }
     fn alert(&self, title: &str, text: &str) -> Result<()> {
         Dialog::alert(title, text)
+    }
+    fn notify(
+        &self,
+        id: &str,
+        title: &str,
+        body: &str,
+        sound: bool,
+        buttons: &[NotificationButton<'_>],
+    ) -> Result<()> {
+        Notifications::post(id, title, body, sound, buttons)
     }
 }
 

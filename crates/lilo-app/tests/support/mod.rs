@@ -15,7 +15,6 @@ pub mod hang;
 pub mod history;
 pub mod menus;
 pub mod onboarding;
-pub mod outside;
 pub mod pages;
 pub mod peek;
 pub mod quit;

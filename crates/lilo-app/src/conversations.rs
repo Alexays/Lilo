@@ -18,6 +18,7 @@ use lilo_core::{
     conversations::{For, Host, News, Ways},
     handler::tabs::format_id,
     object,
+    outside::outside,
 };
 use lilo_store::tabs::Node;
 use std::{
@@ -350,7 +351,7 @@ impl App {
             reply: None,
         });
         let buttons: Vec<_> = buttons.collect();
-        let _ = Notifications::post(&id, &title, body, sound, &buttons);
+        let _ = outside().notify(&id, &title, body, sound, &buttons);
     }
 
     /// Sends every window the conversations, once per turn.
