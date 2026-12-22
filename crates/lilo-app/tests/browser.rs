@@ -16,6 +16,7 @@ fn payload(key: &'static str, id: lilo_store::tabs::Id) -> Value<'static> {
 }
 
 const WAIT: Duration = Duration::from_secs(12);
+/// Runs the whole journey, or the one step named by `LILO_TEST_STEP`.
 fn main() -> Result<()> {
     if let Some(dir) = std::env::var_os("LILO_TEST_CHECKPOINT") {
         return restore::checkpoint::reopen(dir.as_ref());
@@ -50,23 +51,56 @@ fn main() -> Result<()> {
     address::submit(&b)?;
     support::loaded(&b, &app, "/", "Loaded");
     assert_eq!(b.active(), Some(first));
-    support::split::exercise(&b, &app, &url, &dir)?;
-    let second = support::focus::exercise(&b, &app, &url)?;
-    support::glance::exercise(&b, &app, second)?;
-    support::visibility::exercise(&b, &app, &url)?;
-    support::menus::exercise(&b, &app, &url)?;
-    support::sleep::exercise(&b, &app, &url)?;
-    support::pages::exercise(&b, &app, &url)?;
-    support::tools::exercise(&b, &app)?;
-    support::onboarding::exercise(&b, &app, &root)?;
-    support::system::exercise(&b, &app, &url)?;
-    support::services::exercise(&b, &app)?;
-    support::addons::exercise(&b, &app, &dir)?;
-    support::peek::exercise(&b, &app, &url)?;
-    support::peek::links(&b, &app)?;
-    support::terminal::exercise(&b, &app, &root)?;
-    support::agents::exercise(&b, &app, &url, &root)?;
-    support::share::exercise(&b, &app)?;
+    let step = std::env::var("LILO_TEST_STEP").ok();
+    let runs = |name| step.as_deref().is_none_or(|step| step == name);
+    if runs("split") {
+        support::split::exercise(&b, &app, &url, &dir)?;
+        let second = support::focus::exercise(&b, &app, &url)?;
+        support::glance::exercise(&b, &app, second)?;
+    }
+    if runs("visibility") {
+        support::visibility::exercise(&b, &app, &url)?;
+    }
+    if runs("menus") {
+        support::menus::exercise(&b, &app, &url)?;
+    }
+    if runs("sleep") {
+        support::sleep::exercise(&b, &app, &url)?;
+    }
+    if runs("pages") {
+        support::pages::exercise(&b, &app, &url)?;
+    }
+    if runs("tools") {
+        support::tools::exercise(&b, &app)?;
+    }
+    if runs("onboarding") {
+        support::onboarding::exercise(&b, &app, &root)?;
+    }
+    if runs("system") {
+        support::system::exercise(&b, &app, &url)?;
+    }
+    if runs("services") {
+        support::services::exercise(&b, &app)?;
+    }
+    if runs("addons") {
+        support::addons::exercise(&b, &app, &dir)?;
+    }
+    if runs("peek") {
+        support::peek::exercise(&b, &app, &url)?;
+        support::peek::links(&b, &app)?;
+    }
+    if runs("terminal") {
+        support::terminal::exercise(&b, &app, &root)?;
+    }
+    if runs("agents") {
+        support::agents::exercise(&b, &app, &url, &root)?;
+    }
+    if runs("share") {
+        support::share::exercise(&b, &app)?;
+    }
+    if step.is_some() {
+        return Ok(std::fs::remove_dir_all(root)?);
+    }
     restore::relaunch(b, &app, &url, &dir)?;
     support::history::check_background(&dir)?;
     support::editor::check(context, &app, &dir)?;

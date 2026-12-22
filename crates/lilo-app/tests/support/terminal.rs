@@ -58,8 +58,8 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
         assert!(app.run_until(WAIT, shows), "{title} did not load");
     };
     drawn(view, "Terminal");
-    b.window().dispatch_ui_key_text(b.child(), 0, "a")?;
-    printed(b, app, "a");
+    b.window().dispatch_ui_key_text(b.child(), 0, "#")?;
+    printed(b, app, "#");
     let to = |text: &str| format!(r#"{{"tabId":"{}","text":"{text}"}}"#, format_id(first));
     send(b, "answerTerminal", &to("\\u0015echo one; echo two\\r"))?;
     printed(b, app, "\ntwo");
@@ -116,7 +116,13 @@ pub fn exercise(b: &Browser, app: &WindowApp, root: &Path) -> Result<()> {
     assert_eq!(b.active(), Some(first));
 
     // A program that rings the bell waits for an answer.
-    send(b, "answerTerminal", &to("cat; printf '\\\\007'\\r"))?;
+    send(
+        b,
+        "answerTerminal",
+        &to("echo asks; cat; printf '\\\\007'\\r"),
+    )?;
+    // An end of file typed at the prompt would close the shell.
+    printed(b, app, "\nasks");
     b.command("switchTab", &crate::payload("id", web))?;
     send(b, "answerTerminal", &to("\\u0004"))?;
     let waits = || b.menu_state("showNextWaitingTerminal").unwrap().enabled;
