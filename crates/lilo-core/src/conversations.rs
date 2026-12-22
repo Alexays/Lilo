@@ -198,6 +198,14 @@ enum Counting {
     Again,
 }
 
+impl Talk {
+    /// Without a project: in a folder Lilo made for it, as the interface tells it.
+    fn alone(&self) -> bool {
+        let parent = self.folder.parent();
+        parent.is_some_and(|parent| parent.ends_with("Agents/Folders"))
+    }
+}
+
 /// What an agent says it can do.
 #[derive(Debug, Default)]
 #[expect(clippy::struct_excessive_bools, reason = "each is a fact of its own")]
