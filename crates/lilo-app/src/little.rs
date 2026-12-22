@@ -31,6 +31,9 @@ const FIRST: u64 = 1 << 32;
 const FRAME: &str = "littleWindowFrame";
 const START: (f64, f64) = (512., 380.);
 const PAGE: (f64, f64) = (900., 640.);
+/// What the interface keeps around the page: `.page` of LittleApp.svelte.
+const AROUND: (f64, f64) = (16., 60.);
+const LEAST: (f64, f64) = (360., 240.);
 /// How far a page's own window opens from the one over which it is centered.
 const CASCADE: f64 = 24.;
 /// The menus' commands it takes while it has the focus.
@@ -129,6 +132,22 @@ fn page_frame(start: Rect, (width, height): (f64, f64)) -> Rect {
     Rect::new(x, start.y + start.height - height, width, height)
 }
 
+/// The window around a page of the size `asked`, 0 for a side left out: no larger than `over`, the only measure of the
+/// screen, or than a page's own.
+fn popup_size([width, height]: [u32; 2], over: Rect) -> (f64, f64) {
+    let side = |asked: u32, around: f64, least: f64, page: f64, over: f64| {
+        if asked == 0 {
+            page
+        } else {
+            (f64::from(asked) + around).clamp(least, page.max(over))
+        }
+    };
+    (
+        side(width, AROUND.0, LEAST.0, PAGE.0, over.width),
+        side(height, AROUND.1, LEAST.1, PAGE.1, over.height),
+    )
+}
+
 impl App {
     /// Opens a Little window on `url`, or on its command bar.
     pub fn open_little(self: &Rc<Self>, url: Option<&str>) -> Result<()> {
@@ -158,7 +177,7 @@ impl App {
         over: Rect,
         asked: Asked,
     ) -> Result<()> {
-        let mut frame = page_frame(over, PAGE);
+        let mut frame = page_frame(over, popup_size(asked.size, over));
         frame.x += CASCADE;
         frame.y -= CASCADE;
         let page = Some((&*asked.url, Some(asked.reply)));
@@ -183,7 +202,7 @@ impl App {
             title: say("Little Window"),
             width: PAGE.0,
             height: PAGE.1,
-            min_size: Some((360., 240.)),
+            min_size: Some(LEAST),
             titlebar: TitlebarStyle::Hidden,
             frame,
             ..WindowConfig::default()
@@ -598,5 +617,19 @@ mod tests {
         assert_eq!(start, Rect::new(344., 470., 512., 380.));
         let page = page_frame(start, PAGE);
         assert_eq!(page, Rect::new(150., 210., 900., 640.));
+    }
+
+    #[test]
+    fn a_popup_s_page_has_the_size_it_asks_within_reason() {
+        let over = Rect::new(0., 0., 1200., 600.);
+        for (asked, size) in [
+            ([0, 0], PAGE),
+            ([500, 400], (516., 460.)),
+            ([500, 0], (516., 640.)),
+            ([10, 10], LEAST),
+            ([9000, 9000], (1200., 640.)),
+        ] {
+            assert_eq!(popup_size(asked, over), size, "{asked:?}");
+        }
     }
 }

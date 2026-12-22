@@ -7,7 +7,10 @@ use lilo_core::extensions::{
     TAB_MUTED, TAB_PINNED,
 };
 use lilo_store::tabs::Section;
-use stitch_sdk::ViewHandle;
+use stitch_sdk::{ExtensionTab, ExtensionTabFlags, ViewHandle};
+
+/// Whether a pinned or bookmarked tab keeps its site, on unless set to `false`.
+const PEEKS: &str = "peekPinnedTabLinks";
 
 pub(super) struct Place {
     pub space: Id,
@@ -19,6 +22,8 @@ pub(super) struct Loaded {
     pub place: Place,
     view: ViewHandle,
     placed: PlacedTab,
+    /// Whether its links to another site open over it.
+    links_out: bool,
 }
 
 impl Loaded {
@@ -26,6 +31,31 @@ impl Loaded {
     pub fn number(&self) -> Option<i32> {
         let state = self.view.state().ok()?;
         i32::try_from(state.extension_tab_id()?).ok()
+    }
+
+    /// Tells the page's own view where its links go. Its state is sent whole, with its place among the tabs.
+    fn keep_site(&self) -> stitch_sdk::Result<()> {
+        let (placed, on) = (self.placed, |flag| self.placed.flags & flag != 0);
+        page::tell(self.id, |state| {
+            state.requests.links_out = self.links_out;
+            state.tab = Some(ExtensionTab {
+                window: placed.window,
+                index: placed.index,
+                opener: placed.opener,
+                group: placed.group,
+                split_view: placed.split_view,
+                flags: ExtensionTabFlags {
+                    active: on(TAB_ACTIVE),
+                    highlighted: on(TAB_HIGHLIGHTED),
+                    pinned: on(TAB_PINNED),
+                    audible: on(TAB_AUDIBLE),
+                    muted: on(TAB_MUTED),
+                    incognito: on(TAB_INCOGNITO),
+                    focused_window: on(TAB_FOCUSED_WINDOW),
+                    ..ExtensionTabFlags::default()
+                },
+            });
+        })
     }
 }
 
@@ -43,6 +73,7 @@ impl App {
     pub(super) fn loaded_tabs(&self, profile: &Profile, private: Option<Id>) -> Vec<Loaded> {
         let windows: Vec<u64> = self.windows().iter().map(|window| window.id).collect();
         let core = &profile.core;
+        let peeks = core.settings.get(PEEKS, |on| on != Some("false"));
         core.with_tabs(|tabs| {
             let front = windows.last().and_then(|&window| tabs.shown_space(window));
             let mut loaded = Vec::new();
@@ -56,10 +87,11 @@ impl App {
                 for (index, id) in open_tabs(tabs, space).into_iter().enumerate() {
                     let Some(view) = page::view(id) else { continue };
                     let (audible, muted) = core.sound(id);
-                    let pinned = tabs.node(id).map(|node| node.section) == Some(Section::Pinned);
+                    let section = tabs.node(id).map(|node| node.section);
+                    let kept = matches!(section, Some(Section::Pinned | Section::Bookmarked));
                     let flags = [
                         (active == Some(id), TAB_ACTIVE | TAB_HIGHLIGHTED),
-                        (pinned, TAB_PINNED),
+                        (section == Some(Section::Pinned), TAB_PINNED),
                         (audible, TAB_AUDIBLE),
                         (muted, TAB_MUTED),
                         (private.is_some(), TAB_INCOGNITO),
@@ -71,6 +103,7 @@ impl App {
                         id,
                         place: Place { space, index },
                         view,
+                        links_out: peeks && kept && !self.drives(id),
                         placed: PlacedTab {
                             window: window_id(space),
                             index,
@@ -94,8 +127,15 @@ impl App {
         raw: u64,
         mute_reply: u64,
     ) {
-        let tabs = self.loaded_tabs(profile, private).into_iter();
-        let places = tabs.map(|tab| (tab.view.raw(), tab.placed)).collect();
+        let tabs = self.loaded_tabs(profile, private);
+        for tab in &tabs {
+            // A page that is gone has no links.
+            let _ = tab.keep_site();
+        }
+        let places = tabs
+            .iter()
+            .map(|tab| (tab.view.raw(), tab.placed))
+            .collect();
         extensions::place(raw, places, mute_reply);
     }
 

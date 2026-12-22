@@ -210,9 +210,17 @@ impl App {
         let known = page::view(tab);
         let made = known.is_none();
         let view = if let Some(view) = known {
-            if chrome::displaying(tab).is_none() {
-                view.set_state(self.agent_view())?;
-            }
+            let hidden = chrome::displaying(tab).is_none();
+            page::tell(tab, |state| {
+                if hidden {
+                    *state = ViewState {
+                        tab: state.tab,
+                        ..self.agent_view()
+                    };
+                }
+                // Before the zoom, which a later state would take back.
+                state.requests.links_out = false;
+            })?;
             view
         } else {
             core.edit_tabs(|tabs, _| {

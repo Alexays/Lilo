@@ -1,6 +1,6 @@
 //! Screen shares as the window has them: the choice of a screen or a window, and the shared tabs, which run out of sight.
 use super::{
-    App, Host, Result, Value, addons, chrome, page, parse_id, tabs::item, tools::back, words::say,
+    App, Host, Result, Value, addons, chrome, parse_id, tabs::item, tools::back, words::say,
 };
 use lilo_core::chrome::share::{self, News, Pick};
 use stitch_sdk::{
@@ -10,6 +10,8 @@ use stitch_sdk::{
 
 /// How far below the window's top the sources are listed.
 const TOP: f64 = 96.;
+/// The setting that says the system asked the user for the right to record the screen.
+const ASKED: &str = "screenRecordingAsked";
 
 pub(super) fn listen() {
     // Told inside the engine's delivery, where no tab can change place.
@@ -70,13 +72,13 @@ impl App {
         for id in known {
             let shares = shared.contains(&id);
             let hidden = chrome::displaying(id).is_none();
-            if hidden && let Some(view) = page::view(id) {
+            if hidden {
                 let next = if shares {
                     ViewVisibility::Visible
                 } else {
                     ViewVisibility::Frozen
                 };
-                host.set_visibility(view, next)?;
+                host.set_visibility(id, next)?;
             }
             // One on screen that is no longer shared freezes when it leaves it.
             if shares || !hidden {
@@ -105,6 +107,14 @@ impl Host {
                     share::stop(tab)?;
                 }
             }
+            "shareTabInstead" => {
+                let id = |key| payload.get(key).and_then(Value::as_str).and_then(parse_id);
+                if let (Some(call), Some(tab)) = (id("token"), id("tabId"))
+                    && let Some(profile) = self.app.profile_of(call)
+                {
+                    share::switch(&profile.core, call, tab)?;
+                }
+            }
             _ => return Ok(false),
         }
         Ok(true)
@@ -119,6 +129,13 @@ impl Host {
         let found = match found {
             Ok(found) => found,
             Err(SourcesError::Denied) => {
+                // The system asks once, in a dialog of its own; later refusals are Lilo's to explain.
+                let settings = &self.app.profiles.home.settings;
+                if settings.get(ASKED, |asked| asked.is_none()) {
+                    settings.set(ASKED, Some("true"));
+                    ScreenSources::request();
+                    return Ok(());
+                }
                 let title = say("Lilo may not record the screen.");
                 let why = say("Allow Lilo in System Settings, then share again.");
                 if Dialog::confirm(&title, &why, &say("Open System Settings"), &say("Cancel"))? {

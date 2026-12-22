@@ -3,11 +3,11 @@ use super::{Browser, Result, Value, WAIT, WindowApp, fixture, json, loaded};
 /// A page whose click opens a sized window, which closes on /done.
 const OPENER: &str = concat!(
     "<!doctype html><title>Opener</title><body style='margin:0;min-height:100vh'><script>",
-    "onclick=()=>open('/popup','','width=300,height=200');",
-    "if(opener)document.title='Popup';if(location.pathname==='/done')close()</script></body>"
+    "onclick=()=>open('/popup','','width=500,height=400');",
+    "if(opener)(onresize=()=>document.title=`Popup ${innerWidth}x${innerHeight}`)();if(location.pathname==='/done')close()</script></body>"
 );
 
-/// A sized popup is a Little window of its own, which its page can close.
+/// A sized popup is a Little window of its own, around a page of that size, which its page can close.
 fn popup(b: &Browser, app: &WindowApp) -> Result<()> {
     let url = fixture::serve(OPENER.as_bytes())?;
     let address = json::parse(&format!(r#"{{"url":"{url}"}}"#))?.into_owned();
@@ -20,9 +20,12 @@ fn popup(b: &Browser, app: &WindowApp) -> Result<()> {
     let popup = || b.littles().pop().flatten();
     let opened = || {
         let state = popup().and_then(|view| view.state().ok());
-        state.is_some_and(|state| !state.loading() && state.title() == "Popup")
+        state.is_some_and(|state| !state.loading() && state.title() == "Popup 500x400")
     };
-    assert!(app.run_until(WAIT, opened), "no popup with its opener");
+    assert!(
+        app.run_until(WAIT, opened),
+        "no popup of its size with its opener"
+    );
     assert_eq!(b.active(), tab, "a popup is no tab");
     b.post_little(&format!(
         r#"{{"action":"navigate","payload":{{"url":"{url}done"}}}}"#

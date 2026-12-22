@@ -1,4 +1,5 @@
 use super::{Browser, Result, Value, WAIT, WindowApp, json};
+use stitch_sdk::ViewHandle;
 
 pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     let (tab, page) = (b.active().unwrap(), b.view().unwrap());
@@ -42,10 +43,13 @@ pub fn exercise(b: &Browser, app: &WindowApp, url: &str) -> Result<()> {
     Ok(())
 }
 
-/// A page that is one link, clicked with Shift down, as the pointer would through a DevTools session.
-pub fn shift_click(b: &Browser, app: &WindowApp) -> Result<()> {
+/// A page that is one link, clicked as the pointer would through a DevTools session: with Shift down, then plainly in a
+/// pinned tab, whose link to another site opens over it unless Settings says otherwise.
+pub fn links(b: &Browser, app: &WindowApp) -> Result<()> {
+    // The same server under another name is another site.
     let url = super::fixture::serve(
-        b"<title>Rose</title><a style='position:fixed;inset:0' href='/to'></a>",
+        b"<title>Rose</title><a style='position:fixed;inset:0' href='/to'></a><script>
+if(location.pathname=='/out')document.links[0].href=location.href.replace('127.0.0.1','localhost').replace('out','to')</script>",
     )?;
     let address = json::parse(&format!(r#"{{"url":"{url}"}}"#))?.into_owned();
     b.command("createTab", &address)?;
@@ -61,13 +65,34 @@ pub fn shift_click(b: &Browser, app: &WindowApp) -> Result<()> {
         Ok(())
     };
     click(8)?;
-    let peeks = || {
-        let state = b.peek().and_then(|view| view.state().ok());
-        state.is_some_and(|state| !state.loading() && state.url().ends_with("/to"))
+    let shows = |view: Option<ViewHandle>, end: &str| {
+        let state = view.and_then(|view| view.state().ok());
+        state.is_some_and(|state| !state.loading() && state.url().ends_with(end))
     };
+    let peeks = || shows(b.peek(), "/to");
     assert!(app.run_until(WAIT, peeks), "no Peek of the link");
     assert_eq!((b.active(), b.view()), (tab, Some(page)));
     assert!(page.state()?.url().ends_with('/'), "the page left");
     b.command("closePeek", &Value::Null)?;
+
+    let pinned = |on: &str| {
+        let set = r#"{"action":"setSetting","payload":{"key":"peekPinnedTabLinks","value":""#;
+        b.post("core", &format!(r#"{set}{on}"}}}}"#));
+    };
+    let out = json::parse(&format!(r#"{{"url":"{url}out"}}"#))?.into_owned();
+    b.command("navigate", &out)?;
+    super::loaded(b, app, "/out", "Rose");
+    b.choose("togglePinActiveTab");
+    click(0)?;
+    assert!(app.run_until(WAIT, peeks), "no Peek over the pinned tab");
+    assert!(page.state()?.url().ends_with("/out"), "the pinned tab left");
+    b.command("closePeek", &Value::Null)?;
+    pinned("false");
+    click(0)?;
+    let left = || shows(Some(page), "/to");
+    assert!(app.run_until(WAIT, left), "the link did not open in place");
+    assert_eq!(b.peek(), None);
+    pinned("true");
+    b.choose("togglePinActiveTab");
     b.command("closeTab", &Value::Null)
 }
