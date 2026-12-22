@@ -149,7 +149,9 @@ Promotion moves its handle directly. During system screen dismissal the host unb
 Peek first so a trailing close cannot destroy the new tab before pageShellChanged(false).
 The graphical test replays both orders and checks the same animation resumes. The first
 rerun passed Peek but missed restored zoom width (restore/mod.rs:46). The next passed.
-Ordinary dismissal and shutdown destroy Peek. Hosted link interception remains open.
+Ordinary dismissal and shutdown destroy Peek.
+A Shift-click on any link opens it in a Peek as its page's request (Place::Peek, Host::open_peek), and so does window.open under Shift. In a Little window it opens another one.
+A plain click on a link of a pinned or bookmarked tab to another site stays in the tab, whatever the setting says: Stitch follows it without asking the host, as in the Swift app on Stitch. The journey's Shift-click was not run.
 
 ## Extensions and network
 
@@ -912,6 +914,9 @@ menus.rs holds one table: the menu bar, the actions Settings lists and their def
 Menus are filled and enabled as they open, nothing is kept up to date before. Titles go through words.rs, with the interface's catalogs and the system's languages.
 A page gets its shortcuts first, as in Chrome, except the ones menus::reserved lists.
 The interface draws the recent tabs switcher. The keys are watched only while its modifiers are held.
+Edit has the actions Stitch answers: Delete, Transformations and Speech. Those of spelling and substitutions have titles and no view that answers, so they are left out.
+Shortcuts::record decides what recorded keys do: kept, refused for the action that has them, or waited for. macOS applies the App Shortcuts of System Settings to the menu, but Lilo is not told: Settings shows its own keys, and the same keys can go to another action.
+words.rs checks that every text written in the sources, menus included, is in the 15 catalogs.
 Private spaces have no Move to Space. Folders locked with a password offer only Unlock.
 Missing, each with its own lot: items for agents, setting a folder's lock. Stitch lacks: context menus in cross-process frames.
 Not checked on screen: the menus as macOS draws them, recording a shortcut, the switcher with real keys.
@@ -949,7 +954,7 @@ changes.rs reads git when the view opens and when its window takes the focus. No
 `cat` through the state machine: 562 MB/s, a 120x40 screen as markup: 80 microseconds (one run on a loaded machine, core-test profile, `cargo test -p lilo-terminal -- --ignored`).
 terminal/awake.rs holds the machine awake while a command prints or has been silent for less than 5 minutes, or until it ends for one marked so. One timer, armed only while it holds.
 Secure input is on while the shown terminal has the keys and its program reads a line without showing it. Output is told to VoiceOver once per line, after the cursor leaves it, from an aria-live region of its own: a redraw says nothing. The hidden field always holds a space, or the menu bar's Select All would not reach the page.
-Limits: the automatic theme takes the space's base color, not what the time, the page or the wallpaper adds to it, which only the interface knows. A crash loses the screens. Diffs over 12 MB are not shown. Notifications have no answer buttons. Keeping awake with the lid closed needs a helper with more rights: the interface leaves its settings out. The question before quitting also comes at logout, and does not count downloads. The list of fonts is read on the main thread, only for the settings, not measured. A web page answers requestTabPreview without an image.
+Limits: the automatic theme takes the space's base color, not what the time, the page or the wallpaper adds to it, which only the interface knows. A crash loses the screens. Diffs over 12 MB are not shown. Notifications have no answer buttons. Keeping awake with the lid closed needs a helper with more rights: the interface leaves its settings out. The question before quitting also comes at logout, which Stitch does not tell apart. It counts the commands and the downloads. The list of fonts is read on the main thread, only for the settings, not measured. A web page answers requestTabPreview without an image.
 Stitch lacks: a status item in the menu bar, why the app is asked to quit, the paths of files dropped on a page, a folder's changes, answers served later (a waiting frame holds one of the eight threads, so a profile has at most six of these pages).
 Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening, and has not run yet.
 
@@ -1022,6 +1027,17 @@ macOS may ask before giving a differently signed build the Swift app's key. Not 
 The cookie file has one format since Stitch 3109ac6831. Site storage does not: this engine rewrites localStorage, IndexedDB and service worker files as version 2, and Cache API files as version 3, which an older engine takes for damaged. Before going back to a Lilo whose engine predates them, keep a copy of the folder.
 Folders of the Swift tests (LILO_APP_SUPPORT_DIR) keep their key in a file, which lilo-app does not read.
 
+## Proofs of the features
+
+PARITY.md names one file per feature. The other files that prove its claims:
+Tabs, Spaces, profiles, private Spaces and session restore: tests/support/menus.rs, restore/spaces.rs, snapshot/profiles.rs (sign-ins apart, a space changing profile, a profile deleted), snapshot/private.rs (nothing on disk), restore/mod.rs and checkpoint.rs (a relaunch, and one from each half written state).
+Hidden address: tabLayout.test.ts, layoutStates.test.ts (192 states), lilo-core/tests/layout.rs (the setting kept), tests/support/menus.rs (Hide Toolbar).
+History page: lilo-store/src/history.rs (day rows, their visits, filters, deletion), lilo-core/src/handler.rs (pages and diffs), history.test.ts, history.spec.ts.
+Profiles and New Space: profilesModel.test.ts, profiles.spec.ts, spaceEditorModel.test.ts, spaceEditor.spec.ts, lilo-core/src/handler/app.rs (name, icon, color), lilo-core/tests/space_editor.rs (kept), tests/support/events.rs.
+Command palette: commandBarRanking.test.ts, commandBarSearch.test.ts, commandBar.spec.ts, lilo-core/src/handler/search.rs.
+Localization: translate.test.ts (same keys and placeholders), nativeStrings.test.ts, localization.spec.ts (the system's language and the choice kept).
+Import, proven but for its unproven claims: lilo-store/src/import, lilo-core/src/handler/browsers.rs, tests/support/onboarding.rs. Onboarding: onboarding.rs, onboarding.spec.ts, tests/support/onboarding.rs.
+
 ## Import and onboarding
 
 lilo_store::import::scan lists the installed browsers of a home folder and what each profile has. Its readers turn one kind of one profile into JSON: Bookmarks and session.rs (the SNSS log) for Chromium, arc.rs for Arc's sidebar, sessionstore for Firefox and Zen, plists for Safari. Core::bring puts that kind into a profile. lilo-app's imports.rs only queues the steps and tells the interface.
@@ -1031,7 +1047,7 @@ Not imported: Chromium's cookies, whose key is in the Keychain and whose values 
 Safari and the browsers macOS protects are offered locked. They are looked at again when the window takes the focus, for as long as the offer is open.
 A folder without a space gets the onboarding, one with spaces never does. onboarding.rs keeps the step, the last version whose news were shown and whether the last run ended, in settings.log. The Swift app keeps the last two in its user defaults, so a folder moved from it shows the news of its version once. The refresh rate choice is always offered.
 diagnostics.rs times the launch from App::open, not from the start of the process, and keeps the interface's errors in memory. A broken page's report names its host, never its path.
-Settings says updates are not available: there is no updater. Missing until Stitch offers it: the default browser, updates, displays and media devices, and a relaunch (Re-import from Lilo).
+Missing until Stitch offers it: the cameras and sound devices of each set of displays, and a relaunch (Re-import from Lilo).
 Not checked on screen: the onboarding, the import panel, What's New, the diagnostics screen, the crash banner, opening System Settings and Passwords. tests/support/onboarding.rs is written and was not run.
 
 ## Little windows, links and processes
