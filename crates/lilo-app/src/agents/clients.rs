@@ -14,7 +14,7 @@ use stitch_sdk::window::{Clipboard, Shell};
 
 impl App {
     /// The user's apps, and the helper of this Lilo each one starts.
-    pub(super) fn registry(&self) -> Registry {
+    pub(crate) fn registry(&self) -> Registry {
         let folder = self.profiles.home.folder().file_name();
         let nightly = folder.is_some_and(|name| name == "Lilo-Nightly");
         Registry {

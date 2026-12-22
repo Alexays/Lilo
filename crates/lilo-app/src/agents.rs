@@ -4,7 +4,7 @@ mod clients;
 mod consent;
 mod desk;
 mod office;
-mod pages;
+pub(super) mod pages;
 use super::{Host, Id, Result, Value, parse_id, windows::App, words::say};
 use consent::Question;
 use lilo_core::{
@@ -40,7 +40,9 @@ thread_local! {
 }
 
 /// Runs `work` on the main thread and waits for what it gives; none once the app is gone.
-fn on_main<T: Send + 'static>(work: impl FnOnce(&Rc<App>) -> T + Send + 'static) -> Option<T> {
+pub(super) fn on_main<T: Send + 'static>(
+    work: impl FnOnce(&Rc<App>) -> T + Send + 'static,
+) -> Option<T> {
     let (tell, told) = mpsc::channel();
     post(move |app| {
         let _ = tell.send(work(app));
@@ -48,7 +50,7 @@ fn on_main<T: Send + 'static>(work: impl FnOnce(&Rc<App>) -> T + Send + 'static)
     told.recv().ok()
 }
 
-fn post(work: impl FnOnce(&Rc<App>) + Send + 'static) {
+pub(super) fn post(work: impl FnOnce(&Rc<App>) + Send + 'static) {
     WindowApp::post(move || {
         let app = APP.with_borrow(Weak::upgrade);
         if let Some(app) = app.filter(|app| !app.closed.get()) {
@@ -124,7 +126,7 @@ pub(super) struct Agents {
     open: RefCell<Option<(Server, Arc<Office>)>>,
     members: RefCell<Vec<Member>>,
     questions: RefCell<Vec<Question>>,
-    pages: pages::Pages,
+    pub pages: pages::Pages,
     /// The tabs agents were given: each one's number is its place, from 1.
     numbers: RefCell<Vec<Id>>,
     /// The tabs that closed with the agent that opened them.
@@ -139,6 +141,10 @@ pub(super) struct Agents {
 }
 
 impl Agents {
+    pub fn serves(&self) -> bool {
+        self.open.borrow().is_some()
+    }
+
     fn number(&self, tab: Id) -> i64 {
         let mut numbers = self.numbers.borrow_mut();
         let known = numbers.iter().position(|known| *known == tab);
@@ -261,7 +267,7 @@ impl App {
                 left: None,
             });
         }
-        self.tell_activity();
+        self.tell_agents();
     }
 
     fn agent_left(&self, id: u64) {
@@ -335,6 +341,30 @@ impl App {
         if last && member.profile.is_none() && !member.folders.is_empty() {
             self.wipe_agents();
         }
+    }
+
+    /// Stops what the agent of the conversation `tab` has Lilo do.
+    pub fn stop_agent_of(&self, tab: Id) {
+        for member in self.agents.members.borrow().iter() {
+            if member.conversation() == Some(tab) {
+                member.session.stop();
+            }
+        }
+    }
+
+    /// Whether an agent drives the tab.
+    pub fn drives(&self, tab: Id) -> bool {
+        self.agents.controlled.borrow().contains(&tab)
+    }
+
+    /// Whether the agent of the conversation `tab` waits on a question about a page.
+    pub fn asks_for(&self, tab: Id) -> bool {
+        let questions = self.agents.questions.borrow();
+        let members = self.agents.members.borrow();
+        let mut own = members
+            .iter()
+            .filter(|member| member.conversation() == Some(tab));
+        own.any(|member| questions.iter().any(|q| q.session == member.session.id))
     }
 
     fn end_isolated(&self, space: Option<Id>) {
@@ -423,11 +453,11 @@ impl App {
                 }
             }
         }
-        self.tell_activity();
+        self.tell_agents();
     }
 
     /// Tells every window who is connected and what each does, once per turn and only when that changed.
-    fn tell_activity(&self) {
+    fn tell_agents(&self) {
         if !self.agents.telling.replace(true) {
             let tell = || {
                 if let Some(app) = APP

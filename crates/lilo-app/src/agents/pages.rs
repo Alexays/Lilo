@@ -41,7 +41,7 @@ impl Seen {
 }
 
 #[derive(Default)]
-pub(super) struct Pages(RefCell<HashMap<Id, Seen>>);
+pub(crate) struct Pages(RefCell<HashMap<Id, Seen>>);
 
 impl Pages {
     pub fn forget(&self, id: Id) {
@@ -59,7 +59,12 @@ impl Pages {
     }
 
     /// The session on `view`, the page of `id`; one on a page that went leaves what its agent set to the next.
-    fn open(&self, id: Id, view: ViewHandle, own: Option<Hosted>) -> stitch_sdk::Result<Arc<Page>> {
+    pub fn open(
+        &self,
+        id: Id,
+        view: ViewHandle,
+        own: Option<Hosted>,
+    ) -> stitch_sdk::Result<Arc<Page>> {
         let known = self
             .0
             .borrow()

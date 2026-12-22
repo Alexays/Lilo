@@ -274,12 +274,12 @@ impl App {
         {
             let _ = profile.core.name_folder(folder, &name);
         }
-        self.tell_activity();
+        self.tell_agents();
         // The dots of its tabs go out once it stops.
         let app = Rc::downgrade(self);
         let after = move || {
             if let Some(app) = app.upgrade().filter(|app| !app.closed.get()) {
-                app.tell_activity();
+                app.tell_agents();
             }
         };
         let _ = stitch_sdk::window::WindowApp::after(super::LINGER, after);

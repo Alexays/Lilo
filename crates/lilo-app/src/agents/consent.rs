@@ -50,6 +50,7 @@ impl App {
         let question = questions.remove(at);
         drop(questions);
         question.close();
+        self.question_changed(question.session);
         question.answer.send(granted).is_ok()
     }
 
@@ -60,7 +61,18 @@ impl App {
             .extract_if(.., |question| which(question))
             .collect();
         drop(questions);
-        gone.iter().for_each(Question::close);
+        for question in &gone {
+            question.close();
+            self.question_changed(question.session);
+        }
+    }
+
+    /// The row of the conversation whose agent asks turns amber, or back.
+    fn question_changed(&self, session: u64) {
+        let conversation = self.agents.with(session, |member| member.conversation());
+        if let Some(tab) = conversation.flatten() {
+            self.follow_conversation(tab);
+        }
     }
 }
 
@@ -120,6 +132,7 @@ pub(super) fn ask(
             }
         }
         app.agents.questions.borrow_mut().push(question);
+        app.question_changed(number);
     });
     let answer = answered.recv_timeout(limit);
     if answer.is_err() {
