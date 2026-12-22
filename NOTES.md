@@ -955,7 +955,7 @@ changes.rs reads git when the view opens and when its window takes the focus. No
 terminal/awake.rs holds the machine awake while a command prints or has been silent for less than 5 minutes, or until it ends for one marked so. One timer, armed only while it holds.
 Secure input is on while the shown terminal has the keys and its program reads a line without showing it. Output is told to VoiceOver once per line, after the cursor leaves it, from an aria-live region of its own: a redraw says nothing. The hidden field always holds a space, or the menu bar's Select All would not reach the page.
 Limits: the automatic theme takes the space's base color, not what the time, the page or the wallpaper adds to it, which only the interface knows. A crash loses the screens. Diffs over 12 MB are not shown. Notifications have no answer buttons. Keeping awake with the lid closed needs a helper with more rights: the interface leaves its settings out. The question before quitting also comes at logout, which Stitch does not tell apart. It counts the commands and the downloads. The list of fonts is read on the main thread, only for the settings, not measured. A web page answers requestTabPreview without an image.
-Stitch lacks: a status item in the menu bar, why the app is asked to quit, the paths of files dropped on a page, a folder's changes, answers served later (a waiting frame holds one of the eight threads, so a profile has at most six of these pages).
+Stitch lacks: why the app is asked to quit, the paths of files dropped on a page, a folder's changes, answers served later (a waiting frame holds one of the eight threads, so a profile has at most six of these pages).
 Not checked on screen: everything drawn. tests/support/terminal.rs covers the commands, the splits, the bell, Changes and reopening, and has not run yet.
 
 ## Agents and conversations
@@ -971,6 +971,8 @@ clients.rs edits the agents' configuration files: only the entry named after thi
 An approval binds to the agent's name and program: the team that signed it, else its path. `lilo-mcp` names the program at the other end of its standard input (`Shell::peer`), and Lilo believes it once the process on the socket is this Lilo's own `lilo-mcp`, before and after a random challenge (`lilo/challenge`, answered by `lilo/answer`): the agent never sees either.
 Limits: the kernel only names the other end of a socket. Agents built on Node or Bun start their servers over one; one that uses pipes, or connects to Lilo itself, asks at each connection, and its access to a profile lasts for the session. A script is known by its interpreter. The agent itself answers no challenge. Recordings are animated PNGs. The apps of the agents have no icon. No cursor is drawn in the page. `lilo-mcp` does not start Lilo. The package does not hold it yet: the Makefile's app-rs-bundle and scripts/package-app-rs.sh have to list it beside Stitch's helpers. A question about a page makes no notification.
 
+With "Stay open for agents" on, closing the last window hides it and leaves the Dock: status.rs then shows an item in the menu bar. The same item tells what keeps the machine awake, 1.5 s longer than it does. It is gone the rest of the time. The journey does not enter this state, which would put the test in the Dock as it leaves.
+
 ### Conversations
 
 lilo_core::conversations::Host holds them, each behind a lock of its own, and speaks the Agent Client Protocol in both versions over the agent's pipes. What waits on an agent has its own thread. The app hears `News` and only posts them to the main thread, since they are told with locks held. Lock order: starting, then talk. One clock thread sleeps until the next idle stop, save or count.
@@ -979,7 +981,7 @@ In the tree a conversation is a folder that its agent tab heads, then the pages 
 A sign-in on a terminal runs on a session no tab shows, wide enough for a link, whose screen the thread draws. It can move to a terminal tab.
 Changes opens over a conversation on what it changed since its first prompt, untracked files included.
 Limits: notifications have no answer buttons. Changes kept in a tab lose the comparison with the first prompt. A file opens by its extension, any other is shown in the Finder. Local images of a thread do not show: the interface asks for them at lilo-chrome://ui/conversation-file/, which nothing serves. A turn that runs does not keep the Mac awake.
-Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe, a status item, asking for the user's attention, a GIF encoder, other apps' icons, buttons on notifications, a page's resources answered by the app (`Context::load_script_file` with a callback for unknown paths), and keeping the system awake.
+Stitch lacks: the process that started another (`Shell::parent(pid) -> io::Result<Peer>`), which would name an agent behind a pipe, asking for the user's attention, a GIF encoder, other apps' icons, buttons on notifications, a page's resources answered by the app (`Context::load_script_file` with a callback for unknown paths), and keeping the system awake.
 Not checked on screen: all of it. tests/support/agents.rs covers the settings, a client's entry, a conversation from its start to its end, a sign-in and a preview. It has not run.
 
 ## Screen shares

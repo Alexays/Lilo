@@ -692,9 +692,9 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| Open for agents | missing | waits for a status item API |
-| Show Lilo | missing | waits for a status item API |
-| Quit Lilo | missing | waits for a status item API |
+| Open for agents | done | crates/lilo-app/src/status.rs |
+| Show Lilo | done | crates/lilo-app/src/status.rs |
+| Quit Lilo | done | crates/lilo-app/src/status.rs |
 
 ## Menus of AppDelegate.swift
 
@@ -708,7 +708,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 
 | Name | State | Proof |
 | --- | --- | --- |
-| Let sleep | untested | in the menu bar's Terminals menu, a status item of its own waits for `WindowApp::status_item(image, items)` |
+| Let sleep | done | crates/lilo-app/src/status.rs |
 
 ## Menus of StitchTabHost+Extensions.swift
 

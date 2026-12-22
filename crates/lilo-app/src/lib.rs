@@ -31,6 +31,7 @@ mod share;
 mod shortcuts;
 mod sleep;
 mod spaces;
+mod status;
 mod surfaces;
 mod system;
 mod tabs;

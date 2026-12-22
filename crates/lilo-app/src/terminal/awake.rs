@@ -69,6 +69,13 @@ impl Terminals {
     pub fn holds_awake(&self) -> bool {
         self.awake.borrow().held.is_some()
     }
+
+    /// What works, in the order it was opened.
+    pub fn working(&self) -> Vec<Id> {
+        let mut working: Vec<Id> = self.awake.borrow().working.iter().copied().collect();
+        working.sort_unstable();
+        working
+    }
 }
 
 impl App {
@@ -84,10 +91,11 @@ impl App {
         let now = Instant::now();
         let mut awake = self.terminals.awake.borrow_mut();
         let (wants, mut next) = awake.follow(&silent.collect());
+        let held = awake.held.is_some();
         if wants && allowed {
             let reason = "A terminal command is working";
-            let held = &mut awake.held;
-            let since = held
+            let since = awake
+                .held
                 .get_or_insert_with(|| (KeepAwake::new(reason, false), now))
                 .1;
             let left = most.saturating_sub(now - since);
@@ -101,15 +109,20 @@ impl App {
         } else {
             awake.held = None;
         }
-        let Some(left) = next.filter(|_| awake.held.is_some()) else {
+        let holds = awake.held.is_some();
+        let due = awake.due;
+        drop(awake);
+        if holds != held {
+            self.show_status();
+        }
+        let Some(left) = next.filter(|_| holds) else {
             return Ok(());
         };
         let at = now + left;
-        if awake.due.is_some_and(|due| (now..=at).contains(&due)) {
+        if due.is_some_and(|due| (now..=at).contains(&due)) {
             return Ok(());
         }
-        awake.due = Some(at);
-        drop(awake);
+        self.terminals.awake.borrow_mut().due = Some(at);
         WindowApp::after(left, move || {
             if let Some(app) = app().filter(|app| app.terminals.awake.borrow().due == Some(at)) {
                 app.terminals.awake.borrow_mut().due = None;

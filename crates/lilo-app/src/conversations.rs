@@ -40,7 +40,7 @@ pub(super) struct Conversations {
     shown: RefCell<HashMap<u64, HashSet<Id>>>,
     telling: Cell<bool>,
     /// The hidden terminals of the sign-ins that run, by conversation.
-    hidden: RefCell<HashMap<Id, Arc<super::terminal::session::Session>>>,
+    hidden: RefCell<HashMap<Id, Arc<terminal::session::Session>>>,
     /// The terminal tabs a sign-in runs in, and who it is for.
     terminals: RefCell<HashMap<Id, For>>,
 }

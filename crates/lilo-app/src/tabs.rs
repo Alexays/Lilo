@@ -106,7 +106,8 @@ pub(super) fn plain(text: &str) -> [(String, Vec<u8>, String); 1] {
     [("text/plain".into(), text.into(), String::new())]
 }
 
-fn placeholder(title: &str) -> MenuItem {
+/// An item that only tells `title`.
+pub(super) fn placeholder(title: &str) -> MenuItem {
     MenuItem::Item {
         title: say(title),
         action: MenuAction::Command(String::new()),

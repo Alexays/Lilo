@@ -82,7 +82,7 @@ pub(super) struct Terminals {
     guarded: Cell<bool>,
 }
 
-fn app() -> Option<Rc<App>> {
+pub(super) fn app() -> Option<Rc<App>> {
     APP.with_borrow(Weak::upgrade)
         .filter(|app| !app.closed.get())
 }
