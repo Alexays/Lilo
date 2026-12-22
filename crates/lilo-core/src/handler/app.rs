@@ -29,7 +29,7 @@ pub struct AppCore {
     pub(super) app: Mutex<App>,
     pub(super) state: Settings,
     pub settings: Arc<Settings>,
-    pub(super) dir: PathBuf,
+    pub dir: PathBuf,
     /// How long Lilo was closed before this launch, in milliseconds; 0 when it did not quit.
     pub(super) absence: AtomicI64,
 }

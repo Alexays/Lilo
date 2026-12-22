@@ -17,7 +17,9 @@ use super::{
     shortcuts::Shortcuts,
     surfaces, tabs,
     terminal::{self, Terminals},
-    tools, words,
+    tools,
+    updates::Updates,
+    words,
 };
 use lilo_core::handler::{Opening, app::AppCore};
 use lilo_store::app;
@@ -59,6 +61,7 @@ pub(super) struct App {
     pub conversations: Conversations,
     pub devtools: RefCell<Vec<tools::DevTools>>,
     pub terminals: Terminals,
+    pub updates: RefCell<Updates>,
 }
 
 /// A frame as the folder keeps it: `{{x, y}, {width, height}}`.
@@ -120,6 +123,7 @@ impl App {
             conversations: Conversations::default(),
             devtools: RefCell::default(),
             terminals: Terminals::default(),
+            updates: RefCell::default(),
         });
         addons::listen(&app);
         tools::listen();
@@ -304,7 +308,7 @@ impl App {
             scale: window.backing_scale() as f32,
         };
         let page = self.context.load_script_file(
-            &self.package.resources.join("chrome-ui"),
+            &self.package.resource("build/chrome-ui"),
             "index.html",
             &["lilo", "core"],
             &[("boot.js", boot)],
@@ -451,6 +455,7 @@ impl App {
         }
         self.stop_agents();
         self.end_conversations();
+        self.quit_updates();
         drop(self.littles.take());
         self.devtools.take();
         let windows = self.windows.take();
@@ -466,6 +471,7 @@ impl App {
         drop(windows);
         Launch::end(&self.profiles.home);
         lilo_store::drain();
+        self.wait_for_update();
     }
 }
 
@@ -525,6 +531,7 @@ impl Host {
                 if focused {
                     self.app.bring_forward(self);
                     self.recheck_imports();
+                    self.recheck_updates();
                     self.read_wallpaper().unwrap_or_else(Self::alert);
                     self.app.place_tabs();
                     self.app.extension_keys().unwrap_or_else(Self::alert);

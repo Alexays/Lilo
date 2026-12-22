@@ -26,7 +26,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | changeTabFolderPassword | untested | |
 | checkAgent | done | crates/lilo-app/tests/support/agents.rs |
 | checkExtensionUpdates | missing | |
-| checkForUpdates | missing | |
+| checkForUpdates | done | crates/lilo-app/examples/update.rs |
 | chooseConversationProject | untested | |
 | chooseDownloadsFolder | untested | |
 | chromeVisualReady | done | crates/lilo-app/tests/support/editor.rs |
@@ -64,7 +64,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | dismissDefaultBrowserInvite | done | crates/lilo-app/src/onboarding.rs |
 | dismissFind | done | crates/lilo-app/tests/restore/checkpoint/snapshot/find.rs |
 | dismissMeeting | missing | |
-| dismissUpdate | missing | |
+| dismissUpdate | done | crates/lilo-app/examples/update.rs |
 | dismissWhatsNew | untested | |
 | duplicateActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | editCapture | untested | |
@@ -114,7 +114,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | importTerminalTheme | untested | |
 | initialStateApplied | untested | |
 | installExtension | done | crates/lilo-app/tests/support/addons/commands.rs |
-| installUpdate | missing | |
+| installUpdate | done | crates/lilo-app/examples/update.rs |
 | joinMeeting | missing | |
 | littleClose | untested | |
 | littleCopyLink | untested | |
@@ -210,7 +210,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | searchSuggestions | untested | |
 | sendConversationPrompt | done | crates/lilo-app/tests/support/agents.rs |
 | setAgentClientPermission | untested | |
-| setAutomaticUpdates | missing | |
+| setAutomaticUpdates | done | crates/lilo-app/examples/update.rs |
 | setControlTabOrder | done | crates/lilo-app/tests/support/events.rs |
 | setConversationConfig | untested | |
 | setConversationMode | done | crates/lilo-app/tests/support/agents.rs |
@@ -442,8 +442,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | toggleNewTab | done | crates/lilo-app/tests/support/events.rs |
 | toolbarVisibilityChanged | done | crates/lilo-core/src/handler/tabs.rs |
 | trackersBlockedChanged | untested | |
-| updateReady | missing | |
-| updaterStatus | untested | |
+| updateReady | done | crates/lilo-app/examples/update.rs |
+| updaterStatus | done | crates/lilo-app/src/updates.rs |
 | urlCopied | done | crates/lilo-app/src/address.rs |
 | urlCopyFailed | done | crates/lilo-app/tests/support/events.rs |
 | wallpaperColorChanged | done | crates/lilo-app/tests/support/tools.rs |
@@ -562,8 +562,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Name | State | Proof |
 | --- | --- | --- |
 | About Lilo | done | crates/lilo-app/src/menus/tests.rs |
-| Check for Updates... | missing | |
-| Re-import from Lilo... | missing | |
+| Check for Updates... | done | crates/lilo-app/examples/update.rs |
+| Re-import from Lilo... | missing | proposed as dropped, needs approval: only the Swift Nightly has it, to copy the data of Lilo again. The Rust Nightly starts from its own folder and imports in the onboarding, LILO_PROFILE opens a copy, and a repeated copy would replace what the Nightly kept |
 | Settings... | done | crates/lilo-app/tests/support/events.rs |
 | Hide Lilo | done | crates/lilo-app/src/menus/tests.rs |
 | Hide Others | done | crates/lilo-app/src/menus/tests.rs |
@@ -685,7 +685,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Open Popup | untested | |
 | Manage Extensions | done | crates/lilo-app/tests/support/addons/commands.rs |
 | Check for Extension Updates | missing | |
-| Import and Relaunch | missing | |
+| Import and Relaunch | missing | proposed as dropped, needs approval: the button of Re-import from Lilo... |
 | Cancel | missing | |
 
 ## Menus of AgentBackgroundHost.swift

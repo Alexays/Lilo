@@ -76,6 +76,8 @@ pub struct Status {
 #[derive(Debug, Default)]
 pub struct Launch {
     pub user: User,
+    /// What makes the shell tell of its commands, by shell.
+    pub integration: PathBuf,
     pub folder: PathBuf,
     /// Run at the first prompt.
     pub command: Option<String>,
@@ -209,7 +211,7 @@ impl Session {
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
             ("TERM_PROGRAM", "Lilo"),
-            ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
+            ("TERM_PROGRAM_VERSION", super::super::onboarding::version()),
         ] {
             command.env(key, value);
         }
@@ -218,9 +220,8 @@ impl Session {
         }
         let zsh = shell == "zsh";
         if zsh {
-            let own = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../Lilo/Resources/shell-integration/zsh");
-            if let Some(own) = own.canonicalize().ok().filter(|own| own.is_dir()) {
+            let own = launch.integration.join("zsh");
+            if own.is_dir() {
                 if let Some(user) = std::env::var_os("ZDOTDIR") {
                     command.env("LILO_ORIG_ZDOTDIR", user);
                 }

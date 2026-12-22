@@ -34,6 +34,7 @@ mod tabs;
 mod terminal;
 mod tools;
 mod transfer;
+mod updates;
 mod windows;
 mod words;
 use lilo_core::{
@@ -173,6 +174,10 @@ impl Browser {
     /// Looks for other browsers in `home`, not in the user's folder.
     pub fn import_from(&self, home: &Path) {
         home.clone_into(&mut self.app.imports.home.borrow_mut());
+    }
+    /// The event that shows a downloaded update, its version `null` without one.
+    pub fn update_ready(&self) -> String {
+        self.app.update_ready()
     }
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
@@ -331,7 +336,9 @@ impl Host {
             "chromeVisualReady" if !self.ready.replace(true) => {
                 self.diagnose(action, payload)?;
                 self.tell_hints();
+                chrome::send(self.id, self.app.update_ready().as_bytes());
                 if !self.app.started.replace(true) {
+                    self.app.look_for_update(false)?;
                     for profile in self.app.profiles.opened() {
                         self.app.profiles.sync_addons(&profile, true);
                     }
@@ -592,7 +599,11 @@ impl Host {
             "requestWhatsNew" | "showWhatsNew" | "whatsNewPresented" | "dismissWhatsNew" => {
                 self.whats_new(action, payload)?;
             }
-            "getUpdaterStatus" => self.updater_status(),
+            "checkForUpdates"
+            | "installUpdate"
+            | "dismissUpdate"
+            | "setAutomaticUpdates"
+            | "getUpdaterStatus" => self.update(action, payload)?,
             "ready"
             | "initialStateApplied"
             | "startupMark"

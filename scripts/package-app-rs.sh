@@ -39,7 +39,10 @@ for program in stitch-helper stitch-media stitch-rtc stitch-gpu; do
 done
 strip "$APP/Contents/MacOS/"*
 
-ditto build/chrome-ui "$RESOURCES/chrome-ui"
+# Package::resource finds each folder under its last name.
+for folder in build/chrome-ui Vendor/devtools-frontend Lilo/Resources/shell-integration; do
+    ditto "$folder" "$RESOURCES/${folder##*/}"
+done
 ditto lilo-ui/public/password-managers "$RESOURCES/chrome-ui/password-managers"
 # Stitch maps ICU's data from here (sdk/README.md of Stitch).
 install -m 644 "$PROGRAMS/icudtl.dat" "$RESOURCES/icudtl.dat"
@@ -73,7 +76,7 @@ else
     plutil -remove SUPublicEDKey "$PLIST"
     plutil -remove SURequireSignedFeed "$PLIST"
 fi
-printf '{"version":"%s","build":%s,"data":"%s"%s}\n' "$VERSION" "$BUILD" "$DATA" "$UPDATES" > "$RESOURCES/package.json"
+printf '{"build":%s,"data":"%s"%s}\n' "$BUILD" "$DATA" "$UPDATES" > "$RESOURCES/package.json"
 if grep -n '\$(' "$PLIST"; then
     echo "package-app-rs: Info.plist holds a setting this script does not fill." >&2
     exit 1

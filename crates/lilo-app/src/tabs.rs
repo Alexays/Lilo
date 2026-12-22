@@ -513,6 +513,7 @@ impl Host {
             "zoomIn" | "zoomOut" | "zoomReset" | "showFindBar" | "findNext" | "findPrevious" => {
                 self.navigation_target().is_some() || self.own_page()
             }
+            "checkForUpdates" => self.app.package.installed.is_some(),
             "showChanges" => self.in_repository(),
             "showNextWaitingTerminal" => self.terminals_wait(),
             "copyPageURL" | "copyPageLink" | "duplicateActiveTab" => {

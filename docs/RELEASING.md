@@ -185,19 +185,20 @@ Once Apple grants it:
 make app-rs-bundle            # build/app-rs/Lilo.app
 make app-rs-nightly           # build/app-rs/Lilo Rust Nightly.app
 make app-rs-dmg               # build/app-rs/Lilo.dmg, or Lilo-Rust-Nightly.dmg with NIGHTLY=1
+make app-rs-update-test       # an update from a loopback feed, in a temporary folder
 make app-rs-release           # the universal DMG, signed, notarized and stapled, and its appcast
 ```
 
 One `cargo build` in the `embed` profile makes `lilo-app` and Stitch's four programs, for this Mac's architecture
 except in `app-rs-release`. `scripts/package-app-rs.sh` then assembles and signs the bundle. `Lilo/Info.plist` is the
-source of its Info.plist, less what only the Swift app has. `Contents/Resources/package.json` tells the app its version,
+source of its Info.plist, less what only the Swift app has. `Contents/Resources/package.json` tells the app its build,
 its data folder and its update feed; without that file, `lilo-app` runs from the source tree on `~/.lilo`.
 
 | | Lilo | Lilo Rust Nightly |
 | --- | --- | --- |
 | Identifier | `fr.arouillard.lilo` | `fr.arouillard.lilo.rust-nightly` |
 | Data, in `~/Library/Application Support` | `Lilo` | `Lilo-Rust-Nightly` |
-| Updates | the appcast of the releases | none |
+| Updates | the appcast of the releases, at launch and at most hourly, installed on request or on quit | none |
 
 `Lilo.app` opens the installed Lilo's data and converts its site storage for good: to try a build, use the Nightly, or
 set `LILO_PROFILE` to another folder. The Nightly also stays apart from the Swift `Lilo Nightly`.

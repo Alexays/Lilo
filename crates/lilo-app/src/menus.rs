@@ -71,6 +71,7 @@ pub(super) static BAR: &[Entry] = &[
         Plain,
         &[
             Item("", "About Lilo", &[], Stock(MenuAction::About)),
+            Item("", "Check for Updates…", &[], Run("checkForUpdates")),
             Line,
             Item("app.settings", "Settings…", &["⌘,"], Run("openSettings")),
             Line,
