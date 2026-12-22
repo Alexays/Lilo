@@ -137,7 +137,7 @@ pub(crate) fn update_site(
 pub fn changed(settings: &Settings, key: &str) {
     let policy = POLICY_KEYS.contains(&key);
     let ext_policy = EXTENSION_POLICY_KEYS.contains(&key);
-    let profile_wide = ["minimumFontSize", "sendGPC"].contains(&key);
+    let profile_wide = ["fullRefreshRate", "minimumFontSize", "sendGPC"].contains(&key);
     if !policy && !ext_policy && !profile_wide {
         return;
     }
@@ -213,6 +213,7 @@ fn apply_settings(settings: &Settings, profile: u64, session: &Session) -> bool 
         preload: true,
         hide_engine: false,
         global_privacy_control: flag(settings, "sendGPC", true),
+        full_refresh_rate: flag(settings, "fullRefreshRate", true),
     };
     live(ProfileHandle::from_raw(profile).set_settings(&profile_settings))
 }

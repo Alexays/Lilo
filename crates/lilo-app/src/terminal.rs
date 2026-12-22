@@ -487,7 +487,9 @@ impl App {
             return Ok(session);
         }
         let private = self.private(core, id);
-        let snapshot = (!private).then(|| kept_screen(&self.snapshot(id))).flatten();
+        let snapshot = (!private)
+            .then(|| kept_screen(&self.snapshot(id)))
+            .flatten();
         let launch = Launch {
             user: self.terminals.user.borrow().clone(),
             integration: self.package.resource("Lilo/Resources/shell-integration"),

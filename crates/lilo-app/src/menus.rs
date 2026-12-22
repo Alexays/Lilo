@@ -261,12 +261,7 @@ pub(super) static BAR: &[Entry] = &[
                         &[],
                         Run("checkSpellingWhileTyping"),
                     ),
-                    Item(
-                        "",
-                        "Check Grammar With Spelling",
-                        &[],
-                        Run("checkGrammar"),
-                    ),
+                    Item("", "Check Grammar With Spelling", &[], Run("checkGrammar")),
                     Item(
                         "",
                         "Correct Spelling Automatically",

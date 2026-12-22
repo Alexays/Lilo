@@ -21,6 +21,7 @@ const HOUR: i64 = 3_600_000;
 /// The id Chrome makes of the key its package is signed with, one made for it.
 pub const NOTES: &str = "kciohkgbmmggjafnbkceijmgpkpgjhpi";
 pub const NOTES_PACKAGE: &[u8] = include_bytes!("notes.crx");
+pub const NOTES_KEY: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqU4PSVExS0u5cgEE4D2Z6lykskGDoyA4gLADWTcQuyJwwbNw/ih6+seNfYDz7OwoSS8CURLioY/5AojfgtWrTR7T89XLteHASNzQhJTh6YqdBR5hccneGMCMCJPPnXPDAKJIjswp/pa1KDzDvrFNnE3coSZRmOcOWysEl1zpOmm3avr8cDo0A3bu5QWf/X+FUf8ntmbgeViNYgQ8t+5AP4EKuKzY7sFto7NM3xEnfrota8cjhZB8GBC1qSpx++S5beSDU0Tyk3Tbu1SFU5KaCFfemcVPsDaWJngHRiWMMBityY1zCyMx5kvXRQlauQXCHvi/cBEVwoYPkbJOYLaQJwIDAQAB";
 
 fn tab(name: &str, home: bool) -> Tab {
     let mut tab = Tab::default();

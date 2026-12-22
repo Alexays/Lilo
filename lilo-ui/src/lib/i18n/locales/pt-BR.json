@@ -917,6 +917,7 @@
 		"useCurrentPage": "Usar página atual"
 	},
 	"tabItem": {
+		"controlledBy": "{name} controla esta aba",
 		"terminal": "Terminal",
 		"showChanges": "Mostrar alterações: {added} adições, {removed} remoções",
 		"terminalBusy": "Executando um comando",

@@ -28,6 +28,8 @@ struct State {
     picks: VecDeque<Option<String>>,
     /// The start of the server Lilo's own requests go to.
     web: String,
+    /// The key packages from there are signed with, where the server stands for the store.
+    key: String,
 }
 
 struct Stand(RefCell<State>);
@@ -153,6 +155,9 @@ impl Outside for Stand {
     fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
         Cow::Owned(format!("{}{url}", self.0.borrow().web))
     }
+    fn store_key(&self) -> String {
+        self.0.borrow().key.clone()
+    }
 }
 
 /// In the system's place until it is dropped.
@@ -211,6 +216,10 @@ impl<'a> Desk<'a> {
 
     pub fn web(&self, start: &str) {
         start.clone_into(&mut self.stand.0.borrow_mut().web);
+    }
+
+    pub fn trust(&self, key: &str) {
+        key.clone_into(&mut self.stand.0.borrow_mut().key);
     }
 
     /// What the user picks in the next panel.
@@ -317,7 +326,11 @@ impl<'a> Desk<'a> {
     pub fn open(&self, url: &str, title: &str) -> Result<()> {
         self.run("createTab", &format!(r#"{{"url":"{url}"}}"#))?;
         super::loaded(self.b, self.app, url, title);
-        Ok(())
+        // A click reaches only what is drawn.
+        let view = self.b.view().ok_or("no page")?;
+        let drawn = "requestAnimationFrame(() => requestAnimationFrame(() => window.drawn = 1))";
+        super::tools::ask(self.app, view, drawn)?;
+        super::tools::answers(self.app, view, "window.drawn", "1")
     }
 }
 

@@ -15,6 +15,7 @@ mod folder;
 mod history;
 mod icons;
 mod imports;
+mod intents;
 mod links;
 mod little;
 mod locks;
@@ -66,8 +67,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::SystemTime;
 use stitch_sdk::window::{
-    CalendarEvent, ChildId, ItemState, MenuAction, MenuItem, ScriptCall, ScriptValue, Shell,
-    Window, WindowApp,
+    CalendarEvent, ChildId, Intent, IntentValue, ItemState, MenuAction, MenuItem, ScriptCall,
+    ScriptValue, Shell, Window, WindowApp,
 };
 use stitch_sdk::{
     Context, EngineConfig, EngineHandle, OwnedProfile, ProfileConfig, ProfileHandle, ScriptedPage,
@@ -213,6 +214,10 @@ impl Browser {
     pub fn script(&self, call: &ScriptCall<'_>) -> std::result::Result<ScriptValue, String> {
         self.front().script(call)
     }
+    /// Answers an action of Shortcuts, or the Focus filter.
+    pub fn intent(&self, intent: &Intent) -> Result<IntentValue> {
+        self.app.intent(intent)
+    }
     /// Opens a link another app hands over.
     pub fn open_link(&self, url: &str) -> Result<()> {
         self.app.open_link(url)
@@ -244,8 +249,6 @@ impl Drop for Browser {
 
 /// Takes the errors shown to the user, for who has no one to close an alert.
 pub static ALERT: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
-/// The address packages of extensions come from in a test, signed by any key.
-pub static STORE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 impl Host {
     fn active(&self) -> Option<Id> {
@@ -386,6 +389,7 @@ impl Host {
                         self.app.profiles.sync_addons(&profile, true);
                         self.app.index_bookmarks(profile.core.profile_id());
                     }
+                    self.app.recheck_extension_updates()?;
                     self.app.show_icon();
                     self.app.follow_devices();
                     self.app.follow_meetings(false);

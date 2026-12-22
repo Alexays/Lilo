@@ -275,8 +275,8 @@ States: `done` names the test that covers it, `untested` is written without one,
 | togglePinActiveTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | toggleReader | done | crates/lilo-app/tests/support/tools.rs |
 | toggleSidebar | done | crates/lilo-app/tests/support/menus.rs |
-| traceSpaceDnd | missing | proposed as dropped, needs approval: sent only when the Swift app traces, which no setting turns on here |
-| traceSpaceSwipe | missing | proposed as dropped, needs approval: sent only when the Swift app traces, which no setting turns on here |
+| traceSpaceDnd | dropped | agreed on 2026-12-22: sent only when the Swift app traces, which no setting turns on here |
+| traceSpaceSwipe | dropped | agreed on 2026-12-22: sent only when the Swift app traces, which no setting turns on here |
 | translatePage | done | crates/lilo-app/tests/support/tools.rs |
 | unbookmarkTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | undoConversationFile | done | crates/lilo-app/tests/support/talk.rs |
@@ -318,7 +318,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | browserStateChanged | done | crates/lilo-app/tests/restore/checkpoint/snapshot/transfer/recent.rs |
 | browserStatePatch | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
 | browsingDataSizesLoaded | done | crates/lilo-core/src/handler/visits.rs |
-| cancelDrag | missing | proposed as dropped, needs approval: a press in the interface takes the keys, so its own Escape works |
+| cancelDrag | dropped | agreed on 2026-12-22: a press in the interface takes the keys, so its own Escape works |
 | captureCopied | done | crates/lilo-app/tests/support/captures.rs |
 | closeCommandBarAfterNavigation | done | crates/lilo-app/tests/support/events.rs |
 | closePageShell | done | crates/lilo-app/tests/support/events.rs |
@@ -391,7 +391,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | powerModeChanged | done | crates/lilo-app/src/system.rs |
 | processManagerActionCompleted | done | crates/lilo-app/tests/support/guard.rs |
 | processSnapshotUpdated | done | crates/lilo-core/src/handler/processes.rs |
-| profileActivated | missing | proposed as dropped, needs approval: `browserStateChanged` names the profile |
+| profileActivated | dropped | agreed on 2026-12-22: `browserStateChanged` names the profile |
 | profileCreated | done | crates/lilo-app/tests/support/events.rs |
 | profileDeleted | done | crates/lilo-core/tests/home_folder.rs |
 | profileExtensionsLoaded | untested | |
@@ -403,11 +403,11 @@ States: `done` names the test that covers it, `untested` is written without one,
 | runningApps | done | crates/lilo-app/src/system.rs |
 | screenColorSampled | done | crates/lilo-app/tests/support/captures.rs |
 | screenshotCaptured | done | crates/lilo-app/tests/support/captures.rs |
-| screenshotCapturing | missing | nothing to do: the Swift app never sends it either |
+| screenshotCapturing | dropped | agreed on 2026-12-22: the Swift app never sends it either |
 | screenshotError | done | crates/lilo-app/tests/support/captures.rs |
 | screenshotSaved | done | crates/lilo-app/tests/support/captures.rs |
 | searchSuggestions | done | crates/lilo-app/tests/support/guard.rs |
-| sessionRestoreDegraded | missing | proposed as dropped, needs approval: the Swift app never sends it |
+| sessionRestoreDegraded | dropped | agreed on 2026-12-22: the Swift app never sends it |
 | settingsActionCompleted | done | crates/lilo-app/tests/support/events.rs |
 | settingsLoaded | done | crates/lilo-core/src/handler/tabs.rs |
 | shortcutConflict | done | crates/lilo-app/src/shortcuts.rs |
@@ -419,13 +419,13 @@ States: `done` names the test that covers it, `untested` is written without one,
 | spaceDeleted | done | crates/lilo-app/tests/support/events.rs |
 | spacesReordered | done | crates/lilo-core/tests/space_order.rs |
 | spaceUpdated | done | crates/lilo-app/tests/support/editor.rs |
-| splitPaneDrag | missing | nothing left to send: the interface draws the handle and drags the pane itself |
+| splitPaneDrag | dropped | agreed on 2026-12-22: the interface draws the handle and drags the pane itself |
 | startOnboarding | done | crates/lilo-app/src/menus/tests.rs |
 | startupMetricsLoaded | done | crates/lilo-app/src/diagnostics.rs |
 | storesSaved | untested | |
 | tabClosedUndoable | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | tabGlanceEnded | done | crates/lilo-app/tests/support/events.rs |
-| tabGlancePointer | missing | proposed as dropped, needs approval: the interface gets the pointer over its own surface |
+| tabGlancePointer | dropped | agreed on 2026-12-22: the interface gets the pointer over its own surface |
 | tabLayoutChanged | done | crates/lilo-core/tests/layout.rs |
 | tabListMenuAction | done | crates/lilo-app/tests/support/menus.rs |
 | tabMemoryUpdated | done | crates/lilo-app/src/usage.rs |
@@ -480,7 +480,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | appIcon | done | crates/lilo-app/tests/support/choices.rs |
 | askDownloadLocation | done | crates/lilo-app/tests/support/files.rs |
 | autoDeviceSwitching | done | crates/lilo-app/src/setups.rs |
-| autoUpdateExtensions | untested | |
+| autoUpdateExtensions | done | crates/lilo-app/tests/support/store.rs |
 | autoplayPolicy | done | crates/lilo-app/tests/support/settings.rs |
 | blockerAnnoyances | done | crates/lilo-app/src/filters.rs |
 | blockerBadware | done | crates/lilo-app/src/filters.rs |
@@ -497,7 +497,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | externalLinkDefault | done | crates/lilo-app/tests/support/system.rs |
 | externalLinkRules | done | crates/lilo-app/src/links.rs |
 | folderAutoLockMinutes | missing | waits for Stitch to tell when the user leaves: `WindowApp::on_away(handler)` for the locked screen, sleep and another session, `WindowApp::idle_time() -> Duration` |
-| fullRefreshRate | missing | waits for a frame rate limit in Stitch: `full_refresh_rate: bool` in ProfileSettings, off to draw at 60 a second |
+| fullRefreshRate | done | crates/lilo-app/tests/support/settings.rs |
 | hiddenElements | done | crates/lilo-app/src/filters.rs |
 | hideSpaceNames | done | lilo-ui/e2e/spaceLabel.spec.ts |
 | holdToQuit | done | crates/lilo-app/src/quit.rs |
@@ -544,7 +544,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | terminalPreventSleep | done | crates/lilo-app/tests/support/choices.rs |
 | terminalScrollbackMB | done | crates/lilo-app/tests/support/choices.rs |
 | terminalTheme | done | crates/lilo-app/tests/support/terminals.rs |
-| theme | untested | not applied: nothing but its pickers reads it, and the app follows the system until Stitch has `WindowApp::set_appearance(Option<dark>)` |
+| theme | missing | waits for Stitch: `WindowApp::set_appearance(Option<dark>)`; the app follows the system until then |
 
 ## Shortcuts
 
@@ -656,7 +656,7 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | --- | --- | --- |
 | About Lilo | done | crates/lilo-app/src/menus/tests.rs |
 | Check for Updates... | done | crates/lilo-app/examples/update.rs |
-| Re-import from Lilo... | missing | proposed as dropped, needs approval: only the Swift Nightly has it, to copy the data of Lilo again. The Rust Nightly starts from its own folder and imports in the onboarding, LILO_PROFILE opens a copy, and a repeated copy would replace what the Nightly kept |
+| Re-import from Lilo... | dropped | agreed on 2026-12-22: only the Swift Nightly has it, to copy the data of Lilo again. The Rust Nightly starts from its own folder and imports in the onboarding, LILO_PROFILE opens a copy, and a repeated copy would replace what the Nightly kept |
 | Settings... | done | crates/lilo-app/tests/support/events.rs |
 | Hide Lilo | done | crates/lilo-app/src/menus/tests.rs |
 | Hide Others | done | crates/lilo-app/src/menus/tests.rs |
@@ -778,8 +778,8 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Open Popup | untested | |
 | Manage Extensions | done | crates/lilo-app/tests/support/addons/commands.rs |
 | Check for Extension Updates | done | crates/lilo-app/tests/support/addons/commands.rs |
-| Import and Relaunch | missing | proposed as dropped, needs approval: the button of Re-import from Lilo... |
-| Cancel | missing | proposed as dropped, needs approval: the other button of Re-import from Lilo... |
+| Import and Relaunch | dropped | agreed on 2026-12-22: the button of Re-import from Lilo... |
+| Cancel | dropped | agreed on 2026-12-22: the other button of Re-import from Lilo... |
 
 ## Menus of AgentBackgroundHost.swift
 
@@ -847,10 +847,10 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | A profiles page in Settings and a New Space panel (name, icon, color, profile) | done | crates/lilo-app/tests/restore/checkpoint/snapshot/profiles.rs |
 | Peek (a link from a pinned tab, or a Shift-click, opens over the page) and page popups in a window of their own | done | crates/lilo-app/tests/support/peek.rs |
 | Little window with a global shortcut, and link rules that send links from other apps to a Space or a Little window | untested | |
-| Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | missing | unproven: extensions, which wait for `unpack_extension(crx)` |
+| Import from Arc, Chromium browsers, Firefox, Zen and Safari: bookmarks, tabs and Spaces, history, cookies, extensions | done | crates/lilo-app/tests/support/store.rs |
 | Fully custom keyboard shortcuts, with the Lilo and Arc presets, and a `Ctrl+Tab` switcher in recent order | untested | |
-| Onboarding with browser import and password manager install | missing | unproven: the password manager install, which waits for `unpack_extension(crx)` |
-| Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | missing | |
+| Onboarding with browser import and password manager install | done | crates/lilo-app/tests/support/store.rs |
+| Chrome MV3 extensions (WKWebExtension + Gap APIs) with native Web Store install, optional permissions granted at Lilo's prompt, and an Extensions popover to pin, manage and add them | done | crates/lilo-app/tests/support/store.rs |
 | Content blocking (EasyList/EasyPrivacy/uBO lists, cosmetic and procedural filtering, scriptlets), paused per site on every layer | done | crates/lilo-app/tests/support/guard.rs |
 | Command palette with ranking and ghost completion | done | lilo-ui/src/stores/commandBarResultKeys.test.ts |
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | done | crates/lilo-app/tests/support/captures.rs |
@@ -867,6 +867,6 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | AppleScript dictionary | done | crates/lilo-app/tests/support/services.rs |
 | Bookmarks in Spotlight | untested | |
 | Screen Time | untested | |
-| Shortcuts actions and a Focus filter | missing | waits for a way in Stitch to answer the system's intents, designed in NOTES.md |
-| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | missing | the tools, their consent and the Agents space are written; the cursor in pages waits for Stitch |
+| Shortcuts actions and a Focus filter | untested | written with their step, `intents`, which has not run: it stops short of the system |
+| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | untested | the tools, their consent, the Agents space, the cursor in pages and the violet edge with its badge are written; the step `cursor` has not run, and nothing was looked at on screen |
 | Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees | done | crates/lilo-core/src/conversations/tests.rs |

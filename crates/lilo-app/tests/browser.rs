@@ -16,7 +16,7 @@ fn payload(key: &'static str, id: lilo_store::tabs::Id) -> Value<'static> {
 }
 
 const WAIT: Duration = Duration::from_secs(12);
-/// Runs the whole journey, or the one step named by `LILO_TEST_STEP`.
+/// Runs the whole journey, or the steps named by `LILO_TEST_STEP`, with commas between.
 fn main() -> Result<()> {
     if let Some(dir) = std::env::var_os("LILO_TEST_CHECKPOINT") {
         return restore::checkpoint::reopen(dir.as_ref());
@@ -51,7 +51,10 @@ fn main() -> Result<()> {
     support::loaded(&b, &app, "/", "Loaded");
     assert_eq!(b.active(), Some(first));
     let step = std::env::var("LILO_TEST_STEP").ok();
-    let runs = |name| step.as_deref().is_none_or(|step| step == name);
+    let runs = |name| {
+        step.as_deref()
+            .is_none_or(|steps| steps.split(',').any(|step| step == name))
+    };
     if runs("split") {
         support::split::exercise(&b, &app, &url, &dir)?;
         let second = support::focus::exercise(&b, &app, &url)?;
@@ -97,8 +100,14 @@ fn main() -> Result<()> {
     if runs("services") {
         support::services::exercise(&b, &app)?;
     }
+    if runs("intents") {
+        support::intents::exercise(&b, &app, &url)?;
+    }
     if runs("addons") {
         support::addons::exercise(&b, &app, &dir)?;
+    }
+    if runs("store") {
+        support::store::exercise(&b, &app, &dir, &root)?;
     }
     if runs("peek") {
         support::peek::exercise(&b, &app, &url)?;
@@ -119,6 +128,9 @@ fn main() -> Result<()> {
     if runs("talk") {
         support::talk::exercise(&b, &app, &root)?;
     }
+    if runs("cursor") {
+        support::cursor::exercise(&b, &app, &url, &root)?;
+    }
     if runs("share") {
         support::share::exercise(&b, &app)?;
     }
@@ -130,7 +142,8 @@ fn main() -> Result<()> {
     }
     if let Some(step) = step {
         drop(b);
-        if step == "quit" {
+        stitch_sdk::wait_for_profile_writes();
+        if step.split(',').any(|step| step == "quit") {
             support::quit::check(&app, context, &root)?;
         }
         stitch_sdk::wait_for_profile_writes();

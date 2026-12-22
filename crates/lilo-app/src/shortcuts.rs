@@ -367,6 +367,7 @@ impl App {
             };
             let (modifiers, press) = match event {
                 KeyEvent::Down(press) => (press.modifiers, Some(press)),
+                KeyEvent::Up(key) => (key.modifiers, None),
                 KeyEvent::Modifiers(modifiers) => (*modifiers, None),
             };
             if !held.iter().any(|held| modifiers & held == *held) {

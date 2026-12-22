@@ -2,6 +2,7 @@
 use super::{
     Browser, Result, WAIT, WindowApp,
     desk::{self, Desk, text},
+    tools::ask,
 };
 use std::time::Duration;
 use stitch_sdk::Context;
@@ -121,6 +122,27 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     desk.set("defaultZoom", "2.0");
     assert_eq!(text()?, (6, scale * 2.));
     desk.set("defaultZoom", "1.0");
+
+    // Sixty frames, in milliseconds.
+    let pace = || -> Result<f64> {
+        let view = b.view().unwrap();
+        let count = "(window.pace = 0, (from => { let left = 60; const next = at => {
+            from ||= at; left-- ? requestAnimationFrame(next) : pace = at - from; };
+            requestAnimationFrame(next); })(0))";
+        ask(app, view, count)?;
+        let mut taken = 0.;
+        app.run_until(WAIT, || {
+            taken = ask(app, view, "pace").map_or(0., |ms| ms.parse().unwrap_or_default());
+            taken > 0.
+        });
+        Ok(taken)
+    };
+    let full = pace()?;
+    desk.set("fullRefreshRate", "false");
+    let held = pace()?;
+    desk.set("fullRefreshRate", "true");
+    // A screen of 60 a second tells no difference.
+    assert!(held > 950., "{full} ms, then {held} ms");
 
     let windows = b.windows();
     let first = b.active();

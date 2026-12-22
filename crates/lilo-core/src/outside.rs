@@ -6,10 +6,10 @@ use std::{
     rc::Rc,
 };
 use stitch_sdk::{
-    Result,
+    Result, ViewHandle,
     window::{
-        Clipboard, Dialog, FileDialogOptions, MenuItem, NotificationButton, Notifications, Rect,
-        ShareItem, Shell, Window,
+        Clipboard, Dialog, DrawnCursor, FileDialogOptions, MenuItem, NotificationButton,
+        Notifications, Rect, ShareItem, Shell, Window,
     },
 };
 
@@ -51,6 +51,9 @@ pub trait Outside {
     fn share_url(&self, window: &Window, url: String, from: Rect) -> Result<()> {
         window.share(&[ShareItem::Url(url)], from)
     }
+    fn draw_cursor(&self, view: &ViewHandle, cursor: Option<&DrawnCursor<'_>>) -> Result<()> {
+        Window::draw_cursor(view, cursor)
+    }
     fn print_pdf(&self, window: &Window, pdf: &[u8]) -> Result<()> {
         window.print_pdf(pdf)
     }
@@ -79,6 +82,10 @@ pub trait Outside {
         buttons: &[NotificationButton<'_>],
     ) -> Result<()> {
         Notifications::post(id, title, body, sound, buttons)
+    }
+    /// The key of a developer, as a manifest has it, whose packages count as signed by the extension store.
+    fn store_key(&self) -> String {
+        String::new()
     }
 }
 

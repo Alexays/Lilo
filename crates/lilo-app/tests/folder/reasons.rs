@@ -171,6 +171,7 @@ fn changed(
         ("settings", _) => match key {
             "sessionCleanShutdown" => Some("says whether Lilo runs"),
             "lastQuitAt" => Some("says when Lilo quit"),
+            "extensionUpdateLastCheck" => Some("says when Lilo asked the store for updates"),
             "onboardingCompleted" if from.is_none() => Some("a folder in use needs no onboarding"),
             _ => None,
         },

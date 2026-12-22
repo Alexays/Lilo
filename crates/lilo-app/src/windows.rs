@@ -233,6 +233,7 @@ impl App {
             }
         });
         super::system::follow(runtime);
+        self.follow_intents(runtime);
         self.hear_keys(None);
         self.hear_anywhere();
         let app = Rc::downgrade(self);
@@ -522,6 +523,7 @@ impl App {
         self.stop_agents();
         self.end_conversations();
         self.quit_updates();
+        self.addons.orders.take();
         drop(self.littles.take());
         drop(self.hot_key.take());
         self.end_status();
@@ -608,6 +610,7 @@ impl Host {
                     self.app.leave_background();
                     self.recheck_imports();
                     self.recheck_updates();
+                    (self.app.recheck_extension_updates()).unwrap_or_else(Self::alert);
                     self.read_wallpaper().unwrap_or_else(Self::alert);
                     self.app.place_tabs();
                     if self.app.started.get() {

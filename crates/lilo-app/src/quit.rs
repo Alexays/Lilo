@@ -33,6 +33,7 @@ impl Keys {
         match (self, event) {
             (Self::Up, KeyEvent::Down(press)) if quits(press) => Self::Held(press.modifiers, now),
             (Self::Held(..) | Self::Spent(_), KeyEvent::Down(press)) if !quits(press) => Self::Up,
+            (Self::Held(..) | Self::Spent(_), KeyEvent::Up(_)) => Self::Up,
             (Self::Held(held, _) | Self::Spent(held), KeyEvent::Modifiers(modifiers))
                 if modifiers & held != held =>
             {
@@ -155,6 +156,10 @@ fn only_the_quit_shortcut_held_to_the_end_quits() {
         assert_eq!(hear(keys, KeyEvent::Modifiers(META | SHIFT)), keys);
         assert_eq!(hear(keys, KeyEvent::Modifiers(SHIFT)), Keys::Up);
         assert_eq!(hear(keys, press("w")), Keys::Up);
+        let KeyEvent::Down(key) = press("q") else {
+            return;
+        };
+        assert_eq!(hear(keys, KeyEvent::Up(key)), Keys::Up);
     }
     // The next press is another hold: the timer of the first one knows it is not its own.
     let later = now + HOLD;

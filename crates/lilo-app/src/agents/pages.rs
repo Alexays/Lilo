@@ -7,19 +7,30 @@ use lilo_core::{
     },
     chrome,
     handler::Core,
+    outside::outside,
     page::{self, Hosted},
 };
 use lilo_store::tabs::Field;
 use std::{
     cell::RefCell,
     collections::HashMap,
-    sync::{Arc, Weak},
+    sync::{Arc, LazyLock, Weak},
 };
 use stitch_sdk::PageStateExt as _;
-use stitch_sdk::{InspectorSession, Navigate, ViewConfig, ViewHandle, ViewState, ViewVisibility};
+use stitch_sdk::{
+    InspectorSession, Navigate, ViewConfig, ViewHandle, ViewState, ViewVisibility,
+    window::{DrawnCursor, MenuIcon},
+};
 
 /// What a page no window shows lays out in.
 const VIEWPORT: (f32, f32) = (1280., 800.);
+
+/// An arrow that a mascot trails, 96 pixels high for the 24 points Stitch draws, with the arrow's tip at `TIP`.
+static CURSOR: LazyLock<MenuIcon> =
+    LazyLock::new(|| MenuIcon::Png(include_bytes!("cursor.png").to_vec()));
+const TIP: (f64, f64) = (0.9, 0.7);
+/// The interface's `--agents`.
+const VIOLET: [u8; 3] = [0x6A, 0x56, 0xEE];
 
 struct Seen {
     view: ViewHandle,
@@ -30,6 +41,8 @@ struct Seen {
     inspector: Option<InspectorSession>,
     /// A page of the agent's own, in no tab.
     _own: Option<Hosted>,
+    /// Where the agent's mouse is, once it used it.
+    mouse: Option<(f64, f64)>,
 }
 
 impl Seen {
@@ -48,6 +61,9 @@ impl Pages {
         let gone = self.0.borrow_mut().remove(&id);
         if let Some(gone) = gone {
             gone.close();
+            if gone.mouse.is_some() {
+                let _ = outside().draw_cursor(&gone.view, None);
+            }
             let _ = gone.view.set_zoom(0.);
         }
     }
@@ -96,6 +112,7 @@ impl Pages {
             _kept: own.is_none().then(|| Arc::clone(&page)),
             inspector: Some(inspector),
             _own: own,
+            mouse: None,
         };
         self.0.borrow_mut().insert(id, seen);
         page.start();
@@ -161,6 +178,16 @@ impl Surface for Shown {
         .flatten()
     }
 
+    fn point(&self, at: (f64, f64)) {
+        let id = self.id;
+        post(move |app| {
+            if let Some(seen) = app.agents.pages.0.borrow_mut().get_mut(&id) {
+                seen.mouse = Some(at);
+            }
+            app.draw_cursor(id);
+        });
+    }
+
     fn go(&self, go: Go) -> Result<(), ToolError> {
         let id = self.id;
         let went = on_main(move |app| {
@@ -191,6 +218,25 @@ impl Surface for Shown {
 }
 
 impl App {
+    /// Draws the cursor of the agent that drives `tab`, on screen: Stitch drops it once the tab leaves.
+    pub(crate) fn draw_cursor(&self, tab: Id) {
+        let pages = self.agents.pages.0.borrow();
+        let seen = pages
+            .get(&tab)
+            .and_then(|seen| Some((seen.view, seen.mouse?)));
+        drop(pages);
+        if let Some((view, (x, y))) = seen.filter(|_| chrome::displaying(tab).is_some()) {
+            let cursor = DrawnCursor {
+                x,
+                y,
+                image: &CURSOR,
+                hot: TIP,
+                color: VIOLET,
+            };
+            let _ = outside().draw_cursor(&view, Some(&cursor));
+        }
+    }
+
     fn agent_view(&self) -> ViewState {
         let scale = self
             .front()

@@ -1,13 +1,15 @@
 //! One run of the app on the folder, in a process of its own.
-use super::fixture::{NOTES, NOTES_PACKAGE};
+use super::fixture::{NOTES, NOTES_KEY, NOTES_PACKAGE};
 use crate::{Result, json, probe};
 use lilo_app::Browser;
 use lilo_core::{
     chrome,
     handler::{Core, app::AppCore, tabs::format_id},
+    outside::{self, Outside},
 };
 use lilo_store::app::App;
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, BufRead, BufReader, Write},
@@ -56,6 +58,18 @@ fn id(name: &'static str, id: &str) -> Value<'static> {
     Value::Object(vec![(name.into(), Value::String(id.to_owned().into()))])
 }
 
+/// The system, but for the store: the server at this address, which has the check's own key.
+struct Store(String);
+
+impl Outside for Store {
+    fn address<'a>(&self, url: &'a str) -> Cow<'a, str> {
+        Cow::Owned(format!("{}{url}", self.0))
+    }
+    fn store_key(&self) -> String {
+        NOTES_KEY.into()
+    }
+}
+
 /// The store of the check, which has one extension.
 fn store() -> Result<String> {
     let server = TcpListener::bind("127.0.0.1:0")?;
@@ -64,7 +78,9 @@ fn store() -> Result<String> {
         for mut stream in server.incoming().flatten() {
             let lines = BufReader::new(&stream).lines().map_while(io::Result::ok);
             let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
-            let found = head.first().is_some_and(|line| line.contains(NOTES));
+            let found = head
+                .first()
+                .is_some_and(|line| line.contains(NOTES) && line.contains("response=redirect"));
             let (status, body) = if found {
                 ("200 OK", NOTES_PACKAGE)
             } else {
@@ -140,7 +156,7 @@ pub fn run(root: &Path, report: &Path, step: &str) -> Result<()> {
     } else {
         store()?
     };
-    let _ = lilo_app::STORE.set(store);
+    outside::replace(Rc::new(Store(store)));
     let context: &Context = Box::leak(Box::new(Context::new()?));
     let app = Rc::new(WindowApp::new(ActivationPolicy::Accessory)?);
     let b = Browser::open(

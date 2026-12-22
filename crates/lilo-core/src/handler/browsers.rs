@@ -607,6 +607,7 @@ mod tests {
                 name: "Default".into(),
                 dir: self.home.join(dir),
                 kinds: Vec::new(),
+                extensions: Vec::new(),
             };
             let source = Source {
                 id,
