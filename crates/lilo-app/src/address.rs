@@ -1,6 +1,6 @@
 use super::{Host, Result, web_url};
-use lilo_core::{chrome, page};
-use stitch_sdk::{PageState, ViewHandle, json, window::Clipboard};
+use lilo_core::{chrome, outside::outside, page};
+use stitch_sdk::{PageState, ViewHandle, json};
 
 const COPIED: &[u8] = br#"{"event":"urlCopied"}"#;
 const FAILED: &[u8] = br#"{"event":"urlCopyFailed"}"#;
@@ -37,7 +37,8 @@ impl Host {
     }
 
     pub(super) fn copy(&self, url: Option<&str>, text: Option<&str>) {
-        chrome::send(self.id, copy_feedback(url, text, Clipboard::write));
+        let write = |items: &[_]| outside().copy(items);
+        chrome::send(self.id, copy_feedback(url, text, write));
     }
 
     pub(super) fn open_address(&self) -> Result<()> {
