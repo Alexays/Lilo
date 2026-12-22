@@ -42,9 +42,11 @@ fn the_records_of_earlier_versions_are_read_as_they_are() {
     let home = Arc::new(AppCore::open(&dir).unwrap());
     let store = home.profile_dir(PROFILE).join("Extensions");
     let path = extension(&store, KNOWN, "");
+    // The folder was copied: the record still names the one it came from.
+    let inside = path.strip_prefix(&dir).unwrap();
     let record = format!(
-        r#"{{"name":"Notes","version":"1.0","path":"{}","enabled":true,"installDate":7}}"#,
-        path.display()
+        r#"{{"name":"Notes","version":"1.0","path":"/elsewhere/{}","enabled":true,"installDate":7}}"#,
+        inside.display()
     );
     keep(&home, &format!("extension {KNOWN}"), &record);
     let access = r#"{"hosts":["a.example"],"allowsPrivateAccess":true,"gapPermissions":["x"]}"#;
@@ -59,6 +61,7 @@ fn the_records_of_earlier_versions_are_read_as_they_are() {
             panic!("{loads}");
         };
         assert_eq!(load.get("id").unwrap().as_str(), Some(KNOWN));
+        assert_eq!(load.get("path").unwrap().as_str(), path.to_str());
         assert_eq!(load.get("incognito"), Some(&Value::Bool(true)));
         let access = load.get("access").unwrap().to_string();
         assert_eq!(access, r#"{"mode":"sites","sites":["*://a.example/*"]}"#);

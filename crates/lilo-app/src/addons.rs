@@ -312,7 +312,16 @@ impl Catalog {
             started: false,
         };
         let mut access = catalog.records("access ");
-        for (id, record) in catalog.records("extension ") {
+        let inside = format!("/Profiles/{}/", catalog.owner);
+        for (id, mut record) in catalog.records("extension ") {
+            // The record holds a whole path; the folder of the profile may have been moved or copied since.
+            if let Value::Object(fields) = &mut record
+                && let Some((_, path)) = fields.iter_mut().find(|(name, _)| name == "path")
+                && let Some(text) = path.as_str()
+                && let Some((_, rest)) = text.rsplit_once(&*inside)
+            {
+                *path = string(&home.profile_dir(profile).join(rest).to_string_lossy());
+            }
             let at = access.iter().position(|(known, _)| *known == id);
             let decided = at.map(|at| access.swap_remove(at).1);
             let decided = decided.filter(|value| value.as_object().is_some());

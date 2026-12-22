@@ -14,8 +14,8 @@ use folder::{
     released, steps,
 };
 use lilo_app::Result;
-use lilo_store::settings::Settings;
 use std::{
+    collections::BTreeMap,
     env, fs,
     hash::RandomState,
     io::{self, Write},
@@ -50,11 +50,6 @@ fn main() -> Result<()> {
     if let Some(copy) = path("LILO_FOLDER_COPY") {
         let real = path("LILO_FOLDER_REAL").ok_or("LILO_FOLDER_REAL names the folder copied")?;
         isolated(&real, &copy)?;
-        let moved = repoint(&copy, &real)?;
-        writeln!(
-            io::stdout(),
-            "{moved} extension records re-pointed to the copy"
-        )?;
         if copy.join("global.db").exists() {
             return Err(
                 "a folder of 0.21.0: open it first, the check counts lilo-core's stores".into(),
@@ -200,8 +195,18 @@ fn storage_of_still_extensions(root: &Path, before: &Census) -> Result<usize> {
     let same = had.iter().filter(|(key, row)| has.get(*key) == Some(row));
     let same = same.count();
     if same != had.len() || has.len() != had.len() {
-        let (had, has) = (had.len(), has.len());
-        return Err(format!("extension storage: {had} items, {has} after, {same} the same").into());
+        let area = |key: &String| key.split(' ').take(2).collect::<Vec<_>>().join(" ");
+        let mut areas = BTreeMap::<String, [usize; 3]>::new();
+        for (key, row) in had {
+            let at = usize::from(has.contains_key(key)) + usize::from(has.get(key) == Some(row));
+            areas.entry(area(key)).or_default()[at] += 1;
+        }
+        let gained = has.keys().filter(|key| !had.contains_key(*key)).map(area);
+        let gained = gained.collect::<Vec<_>>();
+        return Err(format!(
+            "extension storage, [lost, changed, same] by extension: {areas:?}, gained in: {gained:?}"
+        )
+        .into());
     }
     fs::remove_dir_all(root)?;
     fs::rename(&kept, root)?;
@@ -303,26 +308,6 @@ fn isolated(real: &Path, copy: &Path) -> Result<()> {
         writeln!(io::stdout(), "isolated from {what}")?;
     }
     Ok(())
-}
-
-/// The records of extensions hold whole paths, which lead to the real folder.
-fn repoint(copy: &Path, real: &Path) -> Result<usize> {
-    let state = Settings::open(copy, "state")?.0;
-    let (from, to) = (real.to_string_lossy(), copy.to_string_lossy());
-    let mut moved = Vec::new();
-    state.each(|key, value| {
-        let next = value.replace(&*from, &to);
-        let next = next.replace(&from.replace('/', "\\/"), &to.replace('/', "\\/"));
-        if next != value {
-            moved.push((key.to_owned(), next));
-        }
-    });
-    for (key, value) in &moved {
-        state.set(key, Some(value));
-    }
-    drop(state);
-    lilo_store::drain();
-    Ok(moved.len())
 }
 
 fn start(root: &Path, step: &str, report: &Path, quiet: bool) -> Result<Child> {

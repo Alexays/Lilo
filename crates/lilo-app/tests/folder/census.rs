@@ -205,7 +205,8 @@ impl Census {
         }
     }
 
-    /// The storage WebKit left for the extensions that run and have none in Stitch, as the engine is to keep it.
+    /// The storage WebKit left for the extensions that run and have none in Stitch, as the engine is to keep it. That of a
+    /// copy Lilo 0.21.0 changed stays with WebKit until the store gives the extension again.
     pub fn webkit_extensions(&mut self, webkit: &Path) -> Result<()> {
         for (key, row) in self.rows("extensions").clone() {
             let [profile, "extension", id] = key.split(' ').collect::<Vec<_>>()[..] else {
@@ -214,7 +215,10 @@ impl Census {
             let file = webkit.join(format!("WebExtensions/{profile}/{id}/LocalStorage.db"));
             let area = format!("{profile} {id}/storage-local ");
             let mut kept = self.rows("extension storage").keys();
-            if row["value"].contains(r#""enabled":false"#)
+            let copy = format!("{profile} Extensions {id}");
+            let copy = self.rows("extension files").get(&copy);
+            if copy.is_some_and(|row| row["content"].contains("_lilo/"))
+                || row["value"].contains(r#""enabled":false"#)
                 || !file.is_file()
                 || kept.any(|key| key.starts_with(&area))
             {
