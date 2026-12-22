@@ -41,7 +41,7 @@ use std::{
 use stitch_sdk::{
     AppResponse,
     window::{
-        Clipboard, Dialog, FileDialogOptions, MenuItem, Notifications, Rect, Shell, WindowApp,
+        Clipboard, Dialog, FileDialogOptions, MenuItem, Notifications, Quit, Rect, Shell, WindowApp,
     },
 };
 
@@ -415,8 +415,12 @@ impl App {
         }
     }
 
-    /// Whether Lilo may quit: the user is asked when commands or downloads still run.
-    pub fn may_quit(&self) -> bool {
+    /// Whether Lilo may quit: the user is asked when commands or downloads still run, never at a logout or a shutdown,
+    /// which the question would hold.
+    pub fn may_quit(&self, by: Quit) -> bool {
+        if by == Quit::System {
+            return true;
+        }
         let sessions = self.terminals.sessions().into_iter();
         let commands: Vec<_> = sessions.filter_map(|session| session.running()).collect();
         let profiles = self.profiles.opened().into_iter();
@@ -428,7 +432,7 @@ impl App {
     }
 
     /// The open profile with the open tab `id`.
-    fn profile_of(&self, id: Id) -> Option<Rc<Profile>> {
+    pub(super) fn profile_of(&self, id: Id) -> Option<Rc<Profile>> {
         let mut opened = self.profiles.opened().into_iter();
         opened.find(|p| {
             p.core

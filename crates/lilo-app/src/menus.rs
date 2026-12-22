@@ -15,6 +15,15 @@ pub(super) enum Does {
     Stock(MenuAction),
 }
 
+impl Does {
+    fn action(&self) -> MenuAction {
+        match self {
+            Run(command) => MenuAction::Command((*command).to_owned()),
+            Stock(action) => action.clone(),
+        }
+    }
+}
+
 pub(super) enum Entry {
     /// An action by its id, empty when it takes no shortcut, with its title and default keys.
     Item(&'static str, &'static str, &'static [&'static str], Does),
@@ -229,6 +238,47 @@ pub(super) static BAR: &[Entry] = &[
                     ),
                 ],
             ),
+            // Without grammar and the substitutions' panel, which pages leave disabled.
+            Menu(
+                "Spelling and Grammar",
+                Plain,
+                &[
+                    Item(
+                        "spelling.show",
+                        "Show Spelling and Grammar",
+                        &["⌘:"],
+                        Stock(MenuAction::ShowSpelling),
+                    ),
+                    Item(
+                        "spelling.check",
+                        "Check Document Now",
+                        &["⌘;"],
+                        Stock(MenuAction::CheckSpelling),
+                    ),
+                    Line,
+                    Item(
+                        "",
+                        "Check Spelling While Typing",
+                        &[],
+                        Run("checkSpellingWhileTyping"),
+                    ),
+                    Item(
+                        "",
+                        "Correct Spelling Automatically",
+                        &[],
+                        Run("correctSpelling"),
+                    ),
+                ],
+            ),
+            Menu(
+                "Substitutions",
+                Plain,
+                &[
+                    Item("", "Smart Quotes", &[], Run("smartQuotes")),
+                    Item("", "Smart Dashes", &[], Run("smartDashes")),
+                    Item("", "Text Replacement", &[], Run("textReplacement")),
+                ],
+            ),
             Menu(
                 "Transformations",
                 Plain,
@@ -437,7 +487,8 @@ pub(super) static BAR: &[Entry] = &[
                 "split.maximizePane",
                 "Maximize Split Pane",
                 &[],
-                Run("closeSplitView"),
+                // Spelled apart from Separate Split View: a shortcut of System Settings names its item by the command.
+                Run(r#"{"action":"closeSplitView"}"#),
             ),
             // Settings lists the full titles; the menu's come from `Host::item_state`.
             Menu(
@@ -645,32 +696,37 @@ fn reserved(id: &str) -> bool {
 /// The actions a shortcut can run, in the menus' order.
 pub(super) fn actions() -> Vec<Action> {
     fn walk(menu: &str, entries: &[Entry], out: &mut Vec<Action>) {
-        let action = |id: String, title, defaults| Action {
+        let action = |id: String, title, defaults, does| Action {
             id,
             menu: say(menu),
             title,
             defaults,
+            does,
         };
         for entry in entries {
             match entry {
-                Item(id, title, keys, _) | Keys(id, title, keys, _) => {
-                    if !id.is_empty() {
-                        let keys = keys.iter().map(|&key| key.to_owned()).collect();
-                        out.push(action((*id).to_owned(), say(title), keys));
-                    }
+                Item(id, title, keys, does) if !id.is_empty() => {
+                    let keys = keys.iter().map(|&key| key.to_owned()).collect();
+                    out.push(action((*id).to_owned(), say(title), keys, does.action()));
+                }
+                Keys(id, title, keys, command) => {
+                    let keys = keys.iter().map(|&key| key.to_owned()).collect();
+                    let does = Run(command).action();
+                    out.push(action((*id).to_owned(), say(title), keys, does));
                 }
                 Digits(id, title, last, modifier) => {
                     for n in 1..=9 {
                         let title = digit_title(title, last, n);
                         let keys = vec![format!("{modifier}{n}")];
-                        out.push(action(format!("{id}{n}"), title, keys));
+                        let id = format!("{id}{n}");
+                        out.push(action(id.clone(), title, keys, MenuAction::Command(id)));
                     }
                 }
                 Menu(_, _, items) => {
                     walk(menu, items, out);
                 }
                 Developer(items) => walk(menu, items, out),
-                Line | Filled(..) => {}
+                Item(..) | Line | Filled(..) => {}
             }
         }
     }
@@ -741,11 +797,7 @@ pub(super) fn items(
     for entry in entries {
         match entry {
             Item(id, title, _, does) => {
-                let action = match does {
-                    Run(command) => run(command),
-                    Stock(action) => action.clone(),
-                };
-                push(&mut out, keys, id, &say(title), &action, true);
+                push(&mut out, keys, id, &say(title), &does.action(), true);
             }
             Keys(id, title, _, command) => {
                 push(&mut out, keys, id, &say(title), &run(command), false);

@@ -315,6 +315,7 @@ mod tests {
         assert!(!due(settings, 7_200_000 + HOUR - 1));
         assert!(due(settings, 7_200_000 + HOUR));
         assert!(due(settings, 7_199_999));
+        drop(shortcuts);
         fs::remove_dir_all(dir).unwrap();
     }
 }
