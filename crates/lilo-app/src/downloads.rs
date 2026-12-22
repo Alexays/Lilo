@@ -71,8 +71,8 @@ impl Host {
         if action == "removeDownloadFile" {
             return Ok(core.remove_download_file(private, id)?);
         }
-        if action == "retryDownload" {
-            return Ok(core.retry_download(private, id)?);
+        if matches!(action, "retryDownload" | "resumeDownload") {
+            return Ok(core.resume_download(private, id)?);
         }
         let Some(path) = core.downloaded_file(private, id) else {
             return Ok(());

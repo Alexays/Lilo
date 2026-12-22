@@ -7,14 +7,17 @@ use std::{
     sync::{MutexGuard, PoisonError},
 };
 use stitch_embed::{
-    STITCH_DOWNLOAD_DONE, STITCH_DOWNLOAD_FAILED, STITCH_EVENT_DOWNLOAD,
-    STITCH_EVENT_DOWNLOAD_PROGRESS, StitchProfile, StitchStatus, stitch_profile_cancel_download,
+    STITCH_DOWNLOAD_DONE, STITCH_DOWNLOAD_FAILED, STITCH_DOWNLOAD_PAUSED, STITCH_EVENT_DOWNLOAD,
+    STITCH_EVENT_DOWNLOAD_PROGRESS, StitchStatus,
 };
 use stitch_sdk::{
     Decision, HostEvent,
     json::Value,
     window::{Dialog, FileDialogOptions},
 };
+
+/// The source of rows whose resume data is what Stitch names their body with; the Swift app's rows have their own.
+const STITCH: &str = "stitch";
 
 fn safe_name(name: &str) -> &str {
     let name = name.trim();
@@ -108,6 +111,7 @@ impl Core {
 
     fn start_download(&self, private: Option<Id>, e: &mut HostEvent) -> Option<Vec<u8>> {
         let reply = e.reply.take()?;
+        let validator = e.download_validator();
         let retried = self.lists().retried.remove(&(private, e.id));
         if !e.user_gesture && retried.is_none() {
             return None;
@@ -121,7 +125,7 @@ impl Core {
         let source = if e.url.starts_with("blob:") {
             "blob"
         } else {
-            "url"
+            STITCH
         };
         let row = Download {
             id: retried.unwrap_or_default(),
@@ -132,7 +136,7 @@ impl Core {
             total: e.total,
             state: "inProgress".into(),
             error: None,
-            resume: None,
+            resume: (source == STITCH && !validator.is_empty()).then_some(validator),
             started: now(),
             ended: None,
             mime: (!e.text.is_empty()).then(|| std::mem::take(&mut e.text)),
@@ -167,29 +171,34 @@ impl Core {
             lists.retried.remove(&(private, e.id));
         }
         let id = *lists.active.get(&(private, e.id))?;
-        let terminal = match e.download_state {
-            STITCH_DOWNLOAD_DONE => Some("complete"),
-            STITCH_DOWNLOAD_FAILED => Some("interrupted"),
-            _ => None,
+        let state = match e.download_state {
+            STITCH_DOWNLOAD_DONE => "complete",
+            STITCH_DOWNLOAD_FAILED => "interrupted",
+            STITCH_DOWNLOAD_PAUSED => "paused",
+            _ => "inProgress",
         };
-        if terminal.is_some() {
+        let ended = matches!(state, "complete" | "interrupted");
+        if ended {
             lists.active.remove(&(private, e.id));
         }
         let list = lists.of(private);
         let row = list.get(id)?;
         let received = i64::try_from(e.received).unwrap_or(i64::MAX);
-        if terminal.is_none() && row.received == received && row.total == e.total {
+        if row.state == state && row.received == received && row.total == e.total {
             return None;
         }
         list.edit(id, |r| {
             r.received = received;
             r.total = e.total;
-            if let Some(state) = terminal {
-                state.clone_into(&mut r.state);
+            state.clone_into(&mut r.state);
+            if ended {
                 r.ended = Some(now());
-                // Stitch removes the file of a download that failed.
-                r.missing = state != "complete";
                 r.error = (e.error_code != 0).then(|| e.error_code.to_string());
+                // Stitch removes the file of a download that failed, unless it had been taken up again.
+                r.missing = state != "complete" && !Path::new(&r.destination).is_file();
+            }
+            if state == "complete" {
+                r.resume = None;
             }
         });
         let message = updated(list.get(id)?);
@@ -245,40 +254,69 @@ impl Core {
         });
     }
 
-    /// Runs before the Stitch profile goes, which would leave the unfinished files behind.
-    pub fn stop_downloads(&self, private: Option<Id>) {
+    /// Runs before the Stitch profile goes, which leaves the unfinished files behind. With `keep`, those the server
+    /// can give the rest of wait there, paused.
+    pub fn stop_downloads(&self, private: Option<Id>, keep: bool) {
         let Some(profile) = self.profile(private) else {
             return;
         };
-        let profile = StitchProfile { raw: profile.raw() };
-        let transfers: Vec<_> = self
-            .lists()
-            .active
-            .extract_if(|key, _| key.0 == private)
-            .collect();
+        let mut lists = self.lists();
+        let transfers: Vec<_> = lists.active.extract_if(|key, _| key.0 == private).collect();
+        let list = lists.of(private);
         for ((_, transfer), id) in transfers {
-            if stitch_profile_cancel_download(profile, transfer) == StitchStatus::Ok {
-                self.lists().of(private).edit(id, interrupt);
+            if keep && list.get(id).is_some_and(|row| row.resume.is_some()) {
+                list.edit(id, |row| "paused".clone_into(&mut row.state));
+            } else if profile.cancel_download(transfer).is_ok() {
+                list.edit(id, interrupt);
             }
         }
     }
 
-    /// Downloads again what was cut short, on the same row. A blob's bytes came from its page, which its address is not.
-    pub fn retry_download(&self, private: Option<Id>, id: i64) -> io::Result<()> {
-        let row = self.download(private, id);
-        let row = row.filter(|row| row.state == "interrupted" && row.source != "blob");
+    /// Takes a paused or interrupted download up on the same row: from where it stopped, or from its start when the
+    /// server cannot give the rest. A blob's bytes came from its page, which its address is not.
+    pub fn resume_download(&self, private: Option<Id>, id: i64) -> io::Result<()> {
+        let mut lists = self.lists();
+        let row = lists.of(private).get(id).cloned();
         let Some((row, profile)) = row.zip(self.profile(private)) else {
             return Ok(());
         };
-        let mut lists = self.lists();
-        let mut retried = lists.retried.iter();
-        if !retried.any(|(key, &row)| key.0 == private && row == id) {
+        let mine = |(key, known): (&(Option<Id>, u64), &i64)| {
+            (key.0 == private && *known == id).then_some(key.1)
+        };
+        if let Some(transfer) = lists.active.iter().find_map(mine) {
+            return profile.resume_download(transfer).map_err(io::Error::other);
+        }
+        if !matches!(row.state.as_str(), "paused" | "interrupted")
+            || row.source == "blob"
+            || lists.retried.iter().find_map(mine).is_some()
+        {
+            return Ok(());
+        }
+        let path = Path::new(&row.destination);
+        let validator = row.resume.as_deref();
+        let validator = validator.filter(|_| row.source == STITCH && !row.missing);
+        let Some(validator) = validator.filter(|_| path.is_file()) else {
             let transfer = profile.download(&row.url).map_err(io::Error::other)?;
             lists.retried.insert((private, transfer), id);
-        }
+            drop(lists);
+            // The answer comes on this thread later, when its name is free again for the new file.
+            return self.remove_download_file(private, id);
+        };
+        let transfer = profile
+            .continue_download(&row.url, path, validator)
+            .map_err(io::Error::other)?;
+        lists.active.insert((private, transfer), id);
+        let list = lists.of(private);
+        list.edit(id, |row| {
+            "inProgress".clone_into(&mut row.state);
+            (row.ended, row.error) = (None, None);
+        });
+        let message = list.get(id).map(updated);
         drop(lists);
-        // The answer comes on this thread later, when its name is free again for the new file.
-        self.remove_download_file(private, id)
+        if let Some(message) = message {
+            self.tell(private, &message);
+        }
+        Ok(())
     }
 
     pub fn download_command(
@@ -307,24 +345,22 @@ impl Core {
             .iter()
             .find_map(|(key, &v)| (key.0 == private && v == id).then_some(key))
         {
-            if action != "cancelDownload" {
+            let profile = self.profile(private)?;
+            if action == "pauseDownload" {
+                // Its progress tells the row.
+                let _ = profile.pause_download(key.1);
                 return None;
             }
-            drop(lists);
-            let profile = StitchProfile {
-                raw: self.profile(private)?.raw(),
-            };
-            if stitch_profile_cancel_download(profile, key.1) != StitchStatus::Ok {
+            if action != "cancelDownload" || profile.cancel_download(key.1).is_err() {
                 return None;
             }
-            lists = self.lists();
             lists.active.remove(&key)?;
             let list = lists.of(private);
             list.edit(id, interrupt);
             return Some(updated(list.get(id)?));
         }
         let list = lists.of(private);
-        // The Swift app pauses downloads, and Stitch cannot resume them: what is on disk stays the row's.
+        // Paused by an earlier run: what is on disk stays the row's.
         if action == "cancelDownload" && list.get(id)?.state == "paused" {
             list.edit(id, |row| {
                 "interrupted".clone_into(&mut row.state);

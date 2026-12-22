@@ -106,7 +106,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | getStartupMetrics | untested | |
 | getTerminalOptions | missing | |
 | getUpdaterStatus | untested | |
-| getWebsiteData | missing | waits for the sites with data and their kinds |
+| getWebsiteData | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | getZoomLevels | untested | |
 | goBack | done | crates/lilo-app/tests/restore/checkpoint.rs |
 | goForward | done | crates/lilo-app/tests/restore/checkpoint/navigation.rs |
@@ -156,7 +156,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | openPasswordsApp | untested | |
 | openPeek | done | crates/lilo-app/tests/support/peek.rs |
 | pageShellChanged | done | crates/lilo-app/tests/support/peek.rs |
-| pauseDownload | missing | waits for pausing a transfer |
+| pauseDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
 | peekURL | done | crates/lilo-app/tests/restore/checkpoint/snapshot/private.rs |
 | permissionResponse | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | preloadTopHit | untested | |
@@ -173,7 +173,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | removeAgentClient | missing | |
 | removeDownloadFile | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | removeTabFolderLock | untested | |
-| removeWebsiteData | missing | waits for the sites with data and their kinds |
+| removeWebsiteData | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/files.rs |
 | renameTab | untested | |
 | reportChromeError | done | crates/lilo-app/src/diagnostics.rs |
 | reportUnresponsivePage | untested | |
@@ -188,7 +188,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | restoreClosedTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/batch.rs |
 | restoreClosedTerminal | missing | |
 | restoreConversation | missing | |
-| resumeDownload | missing | waits for resuming a transfer |
+| resumeDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
 | retryDownload | done | crates/lilo-app/tests/restore/checkpoint/snapshot/downloads/cancel.rs |
 | returnTabHome | done | crates/lilo-app/tests/restore/checkpoint/snapshot/saved.rs |
 | revealAgentClientConfig | missing | |
@@ -441,13 +441,13 @@ States: `done` names the test that covers it, `untested` is written without one,
 | toggleFindBar | untested | |
 | toggleNewTab | missing | |
 | toolbarVisibilityChanged | untested | |
-| trackersBlockedChanged | missing | waits for the count of blocked requests of a page |
+| trackersBlockedChanged | untested | |
 | updateReady | missing | |
 | updaterStatus | untested | |
 | urlCopied | untested | |
 | urlCopyFailed | untested | |
 | wallpaperColorChanged | missing | waits for `Window::on_wallpaper(done)` |
-| websiteDataLoaded | missing | waits for the sites with data and their kinds |
+| websiteDataLoaded | done | crates/lilo-app/src/browsing.rs |
 | windowChromeStateChanged | missing | |
 | windowFocusChanged | untested | |
 | windowFullscreenChanged | untested | |
@@ -763,7 +763,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | Reader mode, screenshots (a floating capture card and a markup editor), media controls in the sidebar | missing | |
 | Tab lifecycle and memory management, process manager and diagnostics | missing | |
 | Downloads (speed/ETA, quarantine, notifications), find in page, share menu, QR codes | missing | |
-| Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | missing | waits for the sites with data and their kinds |
+| Privacy controls (GPC, HTTPS-Only, clear browsing data, website data manager) | untested | |
 | Terminal tabs (libghostty-vt core, native Metal renderer, zsh shell integration), a Changes view of the working tree's diff, and keep-awake while a command runs | missing | |
 | Split view, page translation | missing | |
 | Tab sharing in screen-share calls (`getDisplayMedia`): a picker with previews, suggestions and folders, and switching the shared tab without a cut from the call card | missing | |

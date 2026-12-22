@@ -1,7 +1,7 @@
 //! What the user clears of the profile's browsing, and what a page's certificate allows.
-use super::{Host, Result, Value, addons, chrome, tabs, words::say};
+use super::{Host, Result, Value, addons, chrome, history::host_of, json, tabs, words::say};
 use lilo_core::session;
-use stitch_sdk::{DataKinds, Navigate};
+use stitch_sdk::{DataKinds, Navigate, SiteData};
 
 /// How far back a range reaches, in milliseconds; none for all time.
 fn reach(range: Option<&str>) -> Option<i64> {
@@ -24,6 +24,24 @@ fn engine_kinds(has: impl Fn(&str) -> bool) -> Option<DataKinds> {
         (Some(cookies), Some(cache)) => Some(cookies | cache),
         (cookies, cache) => cookies.or(cache),
     }
+}
+
+fn listed(sites: &[SiteData]) -> Vec<u8> {
+    let mut out = br#"{"event":"websiteDataLoaded","sites":["#.to_vec();
+    for (at, site) in sites.iter().enumerate() {
+        out.extend_from_slice(if at == 0 { br#"{"name":"# } else { br#",{"name":"# });
+        json::string(&mut out, &site.site);
+        let kinds = [
+            (site.cache, r#""cache""#),
+            (site.cookies, r#""cookies""#),
+            (site.storage, r#""storage""#),
+        ];
+        let kinds = kinds.iter().filter(|(size, _)| *size > 0);
+        let kinds: Vec<_> = kinds.map(|(_, kind)| *kind).collect();
+        out.extend_from_slice(format!(r#","kinds":[{}]}}"#, kinds.join(",")).as_bytes());
+    }
+    out.extend_from_slice(b"]}");
+    out
 }
 
 impl Host {
@@ -69,9 +87,41 @@ impl Host {
             self.core().clear_permissions();
             self.permissions("getSitePermissions", &Value::Null);
         }
-        chrome::send(self.id, &self.core().browsing_data_sizes());
+        self.website_data();
         let told = failure.unwrap_or("Browsing data cleared");
         self.completed("clearBrowsingData", told, failure.is_none());
+    }
+
+    /// Lists the sites with data, and how much the profile keeps.
+    pub(super) fn website_data(&self) {
+        let window = self.id;
+        let done = move |sites: std::result::Result<Vec<SiteData>, String>| {
+            addons::with_window(window, |host| {
+                let storage = sites.as_ref().ok();
+                let storage = storage.map(|sites| sites.iter().map(|site| site.storage).sum());
+                chrome::send(window, &host.core().browsing_data_sizes(storage));
+                if let Ok(sites) = sites {
+                    chrome::send(window, &listed(&sites));
+                }
+                Ok(())
+            });
+        };
+        if self.profile.borrow().web.handle().website_data(done).is_err() {
+            chrome::send(window, &self.core().browsing_data_sizes(None));
+        }
+    }
+
+    pub(super) fn remove_website_data(&self, site: &str) -> Result<()> {
+        let window = self.id;
+        let done = move |removed: std::result::Result<(), String>| {
+            addons::with_window(window, |host| {
+                host.website_data();
+                Ok(removed?)
+            });
+        };
+        let web = self.profile.borrow().web.handle();
+        web.clear_data(DataKinds::ALL, Some(site), 0, done)?;
+        Ok(())
     }
 
     pub(super) fn certificate(&self, action: &str, payload: &Value<'_>) -> Result<()> {
@@ -80,6 +130,20 @@ impl Host {
         };
         let state = view.state()?;
         let Some(shown) = state.certificate() else {
+            if action == "showTabSecurityInfo"
+                && let Some(site) = host_of(state.url())
+            {
+                let window = self.id;
+                view.certificate_chain(move |chain| {
+                    addons::with_window(window, |host| {
+                        // None is kept once the connection closed: there is nothing to show.
+                        if let Ok(chain) = chain {
+                            let _ = host.window.show_certificate(&chain, &site);
+                        }
+                        Ok(())
+                    });
+                })?;
+            }
             return Ok(());
         };
         if action == "showTabSecurityInfo" {
@@ -108,4 +172,18 @@ fn clear_browsing_data_asks_the_engine_for_the_kinds_chosen() {
     assert_eq!(kinds(&["cookies", "siteData"]), Some(DataKinds::ALL));
     assert_eq!(reach(Some("day")), Some(86_400_000));
     assert_eq!(reach(Some("all")), None);
+}
+
+#[test]
+fn website_data_lists_the_kinds_each_site_has() {
+    let site = |site: &str, cookies, storage| SiteData {
+        site: site.into(),
+        cookies,
+        storage,
+        cache: 0,
+    };
+    let sites = [site("a.example", 2, 4096), site("b.example", 0, 1)];
+    let event = String::from_utf8(listed(&sites)).unwrap();
+    let rows = r#"[{"name":"a.example","kinds":["cookies","storage"]},{"name":"b.example","kinds":["storage"]}]"#;
+    assert_eq!(event, format!(r#"{{"event":"websiteDataLoaded","sites":{rows}}}"#));
 }

@@ -39,13 +39,14 @@ impl Core {
         Ok(())
     }
 
-    /// The bytes the profile keeps, for Clear Browsing Data. Stitch does not measure its own yet.
-    pub fn browsing_data_sizes(&self) -> Vec<u8> {
+    /// The bytes the profile keeps, for Clear Browsing Data, with those the engine counted of the sites' storage.
+    pub fn browsing_data_sizes(&self, storage: Option<u64>) -> Vec<u8> {
         let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
         let (pages, bytes) = history.usage();
         drop(history);
+        let storage = storage.map_or_else(String::new, |bytes| format!(r#","storage":{bytes}"#));
         format!(
-            r#"{{"event":"browsingDataSizesLoaded","history":{bytes},"historyEntries":{pages}}}"#
+            r#"{{"event":"browsingDataSizesLoaded"{storage},"history":{bytes},"historyEntries":{pages}}}"#
         )
         .into_bytes()
     }
@@ -80,14 +81,14 @@ fn the_sizes_of_browsing_data_count_the_history() {
     std::fs::create_dir_all(&dir).unwrap();
     let core = Core::open(&dir, |_| {}).unwrap();
     core.handle(br#"{"action":"visit","payload":{"url":"https://example.com/","title":"A"}}"#);
-    let sizes = String::from_utf8(core.browsing_data_sizes()).unwrap();
+    let sizes = String::from_utf8(core.browsing_data_sizes(None)).unwrap();
     let head = r#"{"event":"browsingDataSizesLoaded","history":"#;
     assert!(sizes.starts_with(head), "{sizes}");
     assert!(sizes.ends_with(r#","historyEntries":1}"#), "{sizes}");
 
     // What `clearBrowsingData` asks of the history: nothing is that recent, then all of it.
     let entries = || {
-        let sizes = String::from_utf8(core.browsing_data_sizes()).unwrap();
+        let sizes = String::from_utf8(core.browsing_data_sizes(Some(7))).unwrap();
         sizes.rsplit(':').next().unwrap().to_owned()
     };
     core.clear_history(i64::MAX - 1).unwrap();

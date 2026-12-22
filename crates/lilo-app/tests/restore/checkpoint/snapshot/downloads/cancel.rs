@@ -58,6 +58,25 @@ pub(super) fn check(
     }));
     let payload = format!(r#"{{"id":{}}}"#, id.unwrap());
     let payload = json::parse(payload.as_bytes())?;
+    for (action, wanted) in [
+        ("pauseDownload", "paused"),
+        ("resumeDownload", "inProgress"),
+    ] {
+        b.command(action, &payload)?;
+        let mut state = String::new();
+        let told = app.run_until(WAIT, || {
+            probe::drain(page, |msg| {
+                if msg.get("id").and_then(Value::as_i64) == id
+                    && let Some(now) = msg.get("state").and_then(Value::as_str)
+                {
+                    now.clone_into(&mut state);
+                }
+            })
+            .unwrap();
+            state == wanted
+        });
+        assert!(told, "{action} left it {state}");
+    }
     b.command("cancelDownload", &payload)?;
     let mut cancelled = false;
     assert!(app.run_until(WAIT, || {

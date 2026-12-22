@@ -40,7 +40,7 @@ impl Core {
 
     /// Runs before the Stitch profile is destroyed.
     pub fn close_private(&self, space: Id) {
-        self.stop_downloads(Some(space));
+        self.stop_downloads(Some(space), false);
         self.lists().private.remove(&format_id(space));
         self.privates().remove(&space);
     }

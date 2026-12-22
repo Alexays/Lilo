@@ -3,7 +3,7 @@ use crate::handler::{Core, media, session::Checkpoint, tabs::format_id};
 use lilo_store::{import::host, tabs::Id};
 use std::sync::{Arc, OnceLock};
 use stitch_embed::{
-    STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND, STITCH_CHANGED_HISTORY,
+    STITCH_CHANGED_ACTIVITY, STITCH_CHANGED_BLOCKED, STITCH_CHANGED_ERROR, STITCH_CHANGED_FIND, STITCH_CHANGED_HISTORY,
     STITCH_CHANGED_LOADING, STITCH_CHANGED_TITLE, STITCH_CHANGED_URL,
 };
 use stitch_sdk::{OwnedView, ViewConfig, ViewHandle, json};
@@ -13,6 +13,9 @@ const METADATA: u32 = STITCH_CHANGED_ERROR
     | STITCH_CHANGED_LOADING
     | STITCH_CHANGED_TITLE
     | STITCH_CHANGED_URL;
+
+const HEARD: u32 =
+    METADATA | STITCH_CHANGED_ACTIVITY | STITCH_CHANGED_BLOCKED | STITCH_CHANGED_FIND;
 
 /// The interface names the site by its host: no list of public suffixes is at hand.
 fn responsiveness(tab: Id, responsive: bool, url: &str) -> Vec<u8> {
@@ -48,7 +51,7 @@ impl Hosted {
         let mut controls = None;
         let mut hung = false;
         let view = ViewHandle::create_with(config, move |event| {
-            if (event.changed & (METADATA | STITCH_CHANGED_ACTIVITY | STITCH_CHANGED_FIND) != 0
+            if (event.changed & HEARD != 0
                 || !event.events.is_empty())
                 && let Some(&id) = target.get()
                 && let Some(page) = super::live(id).filter(|p| p.view.raw() == event.view)
@@ -63,6 +66,9 @@ impl Hosted {
                 crate::chrome::find::changed(page.view, &state, event.changed);
                 if event.changed & STITCH_CHANGED_ACTIVITY != 0 {
                     core.page_activity(id, state.activity());
+                }
+                if event.changed & STITCH_CHANGED_BLOCKED != 0 {
+                    core.tell_blocked(id, state.blocked_requests());
                 }
                 if event.changed & METADATA == 0 {
                     return;

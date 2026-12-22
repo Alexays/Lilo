@@ -77,6 +77,14 @@ pub(super) fn check(
     wait(app, page, "browsingDataSizesLoaded", |msg| {
         msg.get("historyEntries").and_then(Value::as_i64) > Some(0)
     });
+    b.command("getWebsiteData", &Value::Null)?;
+    wait(app, page, "websiteDataLoaded", |_| true);
+    b.command("removeWebsiteData", &json::parse(r#"{"name":"127.0.0.1"}"#)?)?;
+    wait(app, page, "websiteDataLoaded", |msg| {
+        let sites = msg.get("sites").and_then(Value::as_array).unwrap();
+        let name = |site: &Value<'_>| site.get("name").and_then(Value::as_str) == Some("127.0.0.1");
+        !sites.iter().any(name)
+    });
     b.command("getContentBlockerStatus", &Value::Null)?;
     wait(app, page, "contentBlockerStatus", |msg| {
         msg.get("lists").and_then(Value::as_i64) == Some(0)

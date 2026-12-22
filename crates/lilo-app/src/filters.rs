@@ -1,7 +1,7 @@
 //! The content blocker's lists: fetched into `filter-lists` of the data folder, which every session blocks from.
 //! A list that cannot be fetched keeps its last copy, over a short list built in.
 use super::{Host, Rc, Result, Value, addons, chrome, history::host_of, json, tabs, windows::App};
-use lilo_core::{extensions, session};
+use lilo_core::session;
 use lilo_store::settings::Settings;
 use std::{
     cell::Cell,
@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
-use stitch_sdk::{Navigate, window::WindowApp};
+use stitch_sdk::{Consent, Navigate, ProfileHandle, window::WindowApp};
 
 /// The settings that choose the lists, and those that change what is made of them.
 pub(super) const CHOICES: [&str; 5] = [
@@ -298,7 +298,8 @@ pub(super) fn start(settings: &Settings, root: &Path, profile: u64) {
 
 fn apply((lists, refuse): &(Vec<String>, bool), profile: u64) {
     let lists: Vec<&str> = lists.iter().map(String::as_str).collect();
-    let _ = extensions::set_filters(profile, &lists, *refuse);
+    let consent = if *refuse { Consent::Refuse } else { Consent::Off };
+    let _ = ProfileHandle::from_raw(profile).set_filters(&lists, consent);
 }
 
 /// When the lists were last fetched, in milliseconds since 1970, and how many were.

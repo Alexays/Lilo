@@ -981,19 +981,19 @@ The sidebar and host use Tabs::locked. Removed duplicate JSON writes for saved t
 A hosted link uses the profile's download folder or Stitch's save dialog. Automatic saves require a gesture and an existing configured directory. Stitch exclusively creates the file. The offscreen fixture checks a name collision, bytes, chrome events, reopening the log and erasing history without deleting the file.
 A stalled local response checks that cancellation interrupts the row and removes the partial file before the server closes. The compacted log lost its last update (0 instead of 42 bytes after reopen). Apply changes before encoding. Map session transfer IDs to durable row IDs and ignore late progress.
 A row says what its file is. After a crash, a transfer left in flight is complete when its file has the announced length, else interrupted with the bytes on disk, or missing. A failed or cancelled transfer has no file, since Stitch removes it. A file found gone when it is opened marks its row, and so does a new download that takes its path. Only a row that still has its file can delete it.
-Transfers stop before their Stitch profile does: when a private space or a profile is deleted, and on quit. Stitch has no resume, so nothing is worth keeping.
-Retry downloads the address again on the same row, whatever the server says of it. Lists::retried lets that transfer in without a gesture. A blob's bytes came from its page, so it offers none.
+Transfers stop before their Stitch profile does: when a private space or a profile is deleted they are cancelled. On quit, those the server can give the rest of stay on disk, paused, and the others are cancelled.
+A row keeps in its resume data what the server names the body with (a strong ETag or Last-Modified). Retry and Resume are one operation, resume_download: it lets a paused transfer go on, continues the file of an earlier run, or starts over on the same row when nothing names the body. A blob's bytes came from its page, so it offers none. Rows of the Swift app (another source) always start over, their resume data being WebKit's. Lists::retried lets a transfer started over in without a gesture.
+A download a form started is asked again with a plain request, since the row does not know. Unlike the Swift app, one the network cuts is not resumed by itself. A paused row whose data the Swift app reads back fails to decode there.
 Programs ask before they open. Show Downloads Folder opens the chosen folder, else the last download's, since without a chosen one each save asks where.
-Waiting for Stitch: pausing and resuming a transfer (pauseDownload, resumeDownload, and unfinished downloads kept over a quit).
 Not checked on screen: the save dialog, the Downloads screen, the row menu, Quick Look, Finder, dragging a file out, and the question before a program.
 
 ## Browsing data
 
 Clear Browsing Data erases the history, then asks the engine for the rest and answers its dialog once that is on the drive. Every path answers, with the first failure if there is one. Cookies also take what the network learned of the sites, site data takes everything the engine keeps, and site permissions when the range is all time. Only the regular profile of the window is cleared.
-Sizes give the history alone, a kind left out being one not measured. The setting that clears site data on quit does nothing yet.
+Sizes give the history and the storage of sites. Cookies come as a count and the cache on disk names no site, so both are left out rather than shown short. The setting that clears site data on quit does nothing yet.
 allowPopups keeps the site's answer and clears the tab's mark. Nothing reads or sets either yet: that comes with opening page popups (STITCH_EVENT_NEW_VIEW).
-A certificate exception holds for the session and that leaf, never for a site that requires HTTPS (HSTS). The certificate sheet shows only for a page that failed on its certificate: Stitch keeps none for a page that loaded, which waits for PageState::certificate to have it.
-Waiting for Stitch: the sites with data and their kinds (getWebsiteData, removeWebsiteData, websiteDataLoaded), and the bytes of cookies, storage and cache.
+A certificate exception holds for the session and that leaf, never for a site that requires HTTPS (HSTS). The certificate sheet shows for a page that failed on its certificate, and for a loaded one while a connection to its server is open.
+A site known only by its files in the HTTP cache on disk is not in the list of website data.
 Not checked on screen: the dialog, the certificate sheet, an exception on a real page.
 
 ## Folder locks
@@ -1011,7 +1011,7 @@ Lists are fetched when they are four hours old, by one timer, only while the blo
 Reading the lists happens on the main thread at the opening of each session: about 25 files. Its time was not measured. Stitch compiles them on its own thread and keeps the result.
 Going past a blocked page leaves its site unfiltered until Lilo quits or a site policy changes; the Swift app does so for one load.
 The lists of the Swift app are in its HTTP cache and are fetched again once. Low Data Mode is not respected.
-Waiting for Stitch: the count of blocked requests of a page (trackersBlockedChanged).
+The count of blocked requests goes to the window that selects the tab, as it changes and when another tab is selected.
 Not checked on screen: the status in Settings, an ad blocked on a real page.
 
 ## Site permissions

@@ -88,6 +88,12 @@ pub fn send(window: u64, event: &[u8]) {
     });
 }
 
+/// How many requests of the page `window` selects were blocked.
+pub fn blocked(window: u64, count: u32) {
+    let event = format!(r#"{{"event":"trackersBlockedChanged","count":{count}}}"#);
+    send(window, event.as_bytes());
+}
+
 /// Sends each window the `mediaActivity` that `write` gives for it when it differs from its last, or `asking` its own.
 pub(crate) fn tell_media(asking: Option<u64>, write: impl Fn(u64, &mut Vec<u8>)) {
     let known: Vec<u64> = WINDOWS.with_borrow(|windows| windows.keys().copied().collect());

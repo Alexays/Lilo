@@ -118,6 +118,17 @@ impl Core {
         }
     }
 
+    /// Tells the window `tab` is selected in how many requests of its page the filter lists blocked.
+    pub(crate) fn tell_blocked(&self, tab: Id, count: u32) {
+        let Some(window) = chrome::displaying(tab) else {
+            return;
+        };
+        let active = |tabs: &Tabs| tabs.active(window, tabs.shown_space(window)?);
+        if self.with_tabs(active) == Some(tab) {
+            chrome::blocked(window, count);
+        }
+    }
+
     pub(super) fn initial_state(&self, window: u64, active: Id) -> io::Result<String> {
         self.with_tabs(|tabs| {
             let mut out = ui::initial(&self.settings);

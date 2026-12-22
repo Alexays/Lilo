@@ -286,13 +286,14 @@ impl Host {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
             }
             "chooseDownloadsFolder" => self.core().choose_downloads_folder()?,
-            "requestDownloadsSnapshot" | "cancelDownload" | "eraseDownload" => {
+            "requestDownloadsSnapshot" | "pauseDownload" | "cancelDownload" | "eraseDownload" => {
                 self.downloads(action, payload);
             }
             "openDownload"
             | "removeDownloadFile"
             | "showDownloadsFolder"
             | "retryDownload"
+            | "resumeDownload"
             | "showDownloadInFinder"
             | "quickLookDownload"
             | "startDownloadDrag" => self.download_files(action, payload)?,
@@ -309,8 +310,11 @@ impl Host {
             | "removeTabFolderLock"
             | "setTabFolderBiometrics"
             | "unlockTabFolder" => self.folder_lock(action, payload)?,
-            "getBrowsingDataSizes" => {
-                chrome::send(self.id, &self.core().browsing_data_sizes());
+            "getBrowsingDataSizes" | "getWebsiteData" => self.website_data(),
+            "removeWebsiteData" => {
+                if let Some(site) = text("name").filter(|name| !name.is_empty()) {
+                    self.remove_website_data(site)?;
+                }
             }
             "allowPopups" => {
                 if let (Some(tab), Some(view)) = (self.active(), self.page().view()) {

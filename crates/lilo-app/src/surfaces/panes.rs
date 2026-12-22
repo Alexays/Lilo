@@ -130,6 +130,8 @@ impl Panes {
             chrome::send(host.id, msg.as_bytes());
         }
         if visible && old != (selected, host.page().view()) {
+            let state = host.page().view().map(ViewHandle::state).transpose()?;
+            chrome::blocked(host.id, state.map_or(0, |state| state.blocked_requests()));
             host.focus(host.page())?;
         }
         Ok(())

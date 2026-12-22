@@ -23,11 +23,11 @@ impl Core {
         Some(path)
     }
 
-    /// Deletes the file of a download that ended, what a crash left of one included.
+    /// Deletes the file of a download that is not running, what an earlier run left of one included.
     pub fn remove_download_file(&self, private: Option<Id>, id: i64) -> io::Result<()> {
         let row = self.download(private, id);
-        let ended = |row: &Download| matches!(row.state.as_str(), "complete" | "interrupted");
-        let Some(row) = row.filter(|row| ended(row) && !row.missing) else {
+        let busy = self.lists().active.iter().any(|(key, &row)| key.0 == private && row == id);
+        let Some(row) = row.filter(|row| !busy && row.state != "inProgress" && !row.missing) else {
             return Ok(());
         };
         if let Err(error) = fs::remove_file(&row.destination)
@@ -121,10 +121,10 @@ fn a_row_follows_its_file() {
     );
     assert!(!missing(paused));
 
-    // `retryDownload` leaves a finished download alone, and keeps what is on disk when nothing can start.
+    // `retryDownload` and `resumeDownload` leave a finished download alone, and keep what is on disk when nothing can start.
     let (whole, kept) = add("whole", "complete", 5);
-    core.retry_download(None, whole).unwrap();
-    assert!(core.retry_download(None, paused).is_err());
+    core.resume_download(None, whole).unwrap();
+    assert!(core.resume_download(None, paused).is_err());
     assert!(kept.exists() && !missing(whole) && !missing(paused));
 
     core.settings.set("downloadsFolder", dir.to_str());
