@@ -71,6 +71,11 @@ impl<'a> Desk<'a> {
         self.around.pick(answer);
     }
 
+    /// Whether the user agrees to the next question.
+    pub fn say(&self, agrees: bool) {
+        self.around.say(agrees);
+    }
+
     /// Waits for the one `call` Lilo made: what it names and its bytes.
     pub fn takes(&self, call: &str) -> (String, Vec<u8>) {
         let (made, what, bytes) = self.made(1).remove(0);

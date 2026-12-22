@@ -3,15 +3,23 @@ import { readFileSync } from "node:fs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { releaseNotesPlugin } from "./releaseNotesPlugin.ts";
 
+/** The bar of DevTools is a page of its own, which loads nothing else. */
+function devToolsBarPlugin(): Plugin {
+	return {
+		name: "lilo-devtools-bar",
+		generateBundle() {
+			this.emitFile({ type: "asset", fileName: "panels.html", source: readFileSync(new URL("./panels.html", import.meta.url), "utf8") });
+		},
+	};
+}
+
 function cspPlugin(): Plugin {
 	return {
 		name: "inject-csp",
 		enforce: "post",
 		generateBundle(_, bundle) {
-			const htmlKey = Object.keys(bundle).find((k) => k.endsWith(".html"));
-			if (!htmlKey) return;
-			const htmlAsset = bundle[htmlKey];
-			if (htmlAsset.type !== "asset") return;
+			const htmlAsset = bundle["index.html"];
+			if (htmlAsset?.type !== "asset") return;
 
 			// Strict CSP for the privileged chrome, served over lilo-chrome://ui/
 			// by the app. The scheme's origin is opaque to Stitch, so 'self' matches
@@ -79,6 +87,7 @@ export default defineConfig({
 		cspPlugin(),
 		stripNativeStringsPlugin(),
 		releaseNotesPlugin(),
+		devToolsBarPlugin(),
 	],
 	build: {
 		outDir: "../build/chrome-ui",

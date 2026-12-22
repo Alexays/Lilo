@@ -28,7 +28,7 @@ GHOSTTY_DIR := build/ghostty
 # Marks a libghostty-vt whose archive exports only ghostty_* (VT_LOCALIZE).
 VT_STAMP := Vendor/.ghostty-vt-sha
 # Stitch, the engine: the commit Cargo.toml pins, which cargo builds with Lilo.
-STITCH_COMMIT := a5d95e7d297f4aa2bf799ea28083267533bae684
+STITCH_COMMIT := f7d5d5f82afce4dab0207321d3332ef39a9cefc0
 # Chromium's DevTools front end, which web tabs open: the devtools-frontend.zip of a Chromium snapshot.
 DEVTOOLS_FRONTEND_REVISION := 1751934
 DEVTOOLS_FRONTEND_SHA256 := 8a788d2a61323e58b974b751071d781d358c64e4c6e7f1e54519c51de8cd073a
@@ -355,7 +355,7 @@ core-test-headless: vt-build $(UI_BUNDLE)
 
 # Lilo as an app (docs/RELEASING.md). lilo-helpers puts Stitch's programs in the workspace: one cargo build compiles the
 # engine once for all of them.
-APP_HELPERS := stitch-helper stitch-media stitch-rtc stitch-gpu
+APP_HELPERS := stitch-helper stitch-media stitch-rtc stitch-gpu stitch-awake
 APP_NAME = $(if $(NIGHTLY),Lilo Rust Nightly,Lilo)
 APP_BUNDLE = build/app/$(APP_NAME).app
 APP_DMG = build/app/$(subst $() ,-,$(APP_NAME)).dmg

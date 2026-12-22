@@ -203,6 +203,10 @@ impl Browser {
     pub fn devtools(&self) -> Vec<ViewHandle> {
         self.app.devtools_views()
     }
+    /// The bar DevTools has for the panels of extensions, and the page of the one it shows.
+    pub fn devtools_panel(&self) -> Option<(Rc<Window>, ChildId, Option<ViewHandle>)> {
+        self.app.devtools_panel()
+    }
     /// Chooses an item of the menu bar, by its command.
     pub fn choose(&self, command: &str) {
         self.app.choose(command);
@@ -322,6 +326,8 @@ impl Host {
             let talks = setting && key == Some("agentsEnabled");
             let hot_key = setting && key == Some("littleWindowHotKey");
             let icon = setting && matches!(key, Some("appIcon" | "seasonalAppIcon"));
+            let theme = setting && key == Some("theme");
+            let lid = setting && key == Some("terminalLidClosed");
             let devices = setting && key == Some(setups::ENABLED);
             let meetings = setting && key == Some(meetings::ENABLED);
             let guards = setting && key == Some("folderAutoLockMinutes");
@@ -360,6 +366,12 @@ impl Host {
             }
             if icon {
                 self.app.show_icon();
+            }
+            if theme {
+                self.app.show_theme();
+            }
+            if lid {
+                self.app.follow_lid().unwrap_or_else(Self::alert);
             }
             if devices {
                 self.app.follow_devices();

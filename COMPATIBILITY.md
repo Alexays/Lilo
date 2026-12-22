@@ -21,8 +21,8 @@ Manifest V3 only. Stitch runs the extension itself (content scripts, worker, pag
 - **Context menus:** items an extension adds show in Lilo's Extensions menu, not in the page's own menu.
 - **Commands:** keys work while Lilo is the active app. Lilo's own shortcuts win over an extension's.
 - **omnibox, side panel, permissions prompts and `debugger`** work through Lilo's own interface: suggestions show in the command bar, a panel docks beside the page, and a bar names the extensions that debug a tab and stops them.
-- **devtools:** `devtools_page` extensions do not load: DevTools runs in a private profile of its own.
-- **Updates:** Lilo looks for new versions when you ask, never by itself. An update that adds permissions waits for your agreement, and one that applies reloads the extension at once, without `runtime.onUpdateAvailable`.
+- **devtools:** the panels of `devtools_page` extensions show in a bar above DevTools. Their sidebar panes, status bar buttons and recorder views do not, and `onShown` gives no window.
+- **Updates:** Lilo looks for new versions when you ask, at launch and when its window comes to the front, at most once every five hours. An update that adds permissions waits for your agreement, and one that applies reloads the extension at once, without `runtime.onUpdateAvailable`.
 - **Content script timing:** `document_start` scripts run once the document is parsed, before the page's own scripts and the first frame. `document_idle` scripts wait for the window's `load`, so they never run on a page whose load does not end.
 - **Extension worker:** its global lacks a service worker's members (`registration`, `clients`, `skipWaiting`, the `install`, `activate` and `fetch` events).
 - **webRequest:** at most 256 listeners per extension. `onAuthRequired` covers sites, not proxies.

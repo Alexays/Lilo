@@ -45,7 +45,8 @@ impl Rig {
         let ways = Ways {
             settings: Arc::new(settings),
             helper: "/helper".into(),
-            fetch: Box::new(|_, _| None),
+            // An agent of the user's own starts without the network.
+            fetch: Box::new(|url, _| panic!("{url} was asked for")),
             tell: Box::new(move |news| {
                 let _ = tell.send(news);
             }),

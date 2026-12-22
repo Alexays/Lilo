@@ -90,7 +90,7 @@ fn main() -> Result<()> {
         support::guard::exercise(&b, &app, &root)?;
     }
     if runs("devtools") {
-        support::devtools::exercise(&b, &app)?;
+        support::devtools::exercise(&b, &app, &root)?;
     }
     if runs("onboarding") {
         support::onboarding::exercise(&b, &app, &root)?;

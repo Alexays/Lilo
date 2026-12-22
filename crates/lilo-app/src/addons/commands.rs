@@ -66,6 +66,7 @@ impl App {
             }
         }
         self.follow_debuggers();
+        self.follow_panels();
         for window in self.windows() {
             if Rc::ptr_eq(&window.profile(), profile) {
                 window.close_stopped().unwrap_or_else(Host::alert);

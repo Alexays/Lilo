@@ -30,7 +30,7 @@ RESOURCES="$APP/Contents/Resources"
 mkdir -p "$APP/Contents/MacOS" "$RESOURCES"
 
 install -m 755 "$PROGRAMS/lilo-app" "$APP/Contents/MacOS/Lilo"
-for program in stitch-helper stitch-media stitch-rtc stitch-gpu lilo-mcp; do
+for program in stitch-helper stitch-media stitch-rtc stitch-gpu stitch-awake lilo-mcp; do
     install -m 755 "$PROGRAMS/$program" "$APP/Contents/MacOS/$program"
 done
 strip "$APP/Contents/MacOS/"*
@@ -67,6 +67,17 @@ for icon in "$RESOURCES/AppIcons/halloween/"*.png; do
     sips -Z 128 "$icon" --out "$SMALL/$(basename "$icon" .png)-seasonal.png" >/dev/null
 done
 
+# The daemon that keeps the machine awake with its lid closed (sdk/README.md of Stitch), once the user approves it.
+AWAKE="$APP/Contents/Library/LaunchDaemons/$ID.awake.plist"
+mkdir -p "${AWAKE%/*}"
+plutil -create xml1 "$AWAKE"
+plutil -insert Label -string "$ID.awake" "$AWAKE"
+plutil -insert BundleProgram -string Contents/MacOS/stitch-awake "$AWAKE"
+plutil -insert AssociatedBundleIdentifiers -json "[\"$ID\"]" "$AWAKE"
+plutil -insert MachServices -json "{\"$ID.awake\":true}" "$AWAKE"
+plutil -insert RunAtLoad -bool true "$AWAKE"
+plutil -insert KeepAlive -json '{"SuccessfulExit":false}' "$AWAKE"
+
 PLIST="$APP/Contents/Info.plist"
 sed -e "s|\$(NAME)|$NAME|; s|\$(ID)|$ID|; s|\$(ICON_NAME)|$ICON_NAME|; s|\$(VERSION)|$VERSION|; s|\$(BUILD)|$BUILD|" \
     -e "s|\$(MACOS)|$MACOS|; s|\$(STITCH_COMMIT)|$STITCH_COMMIT|; s|\$(UPDATE_KEY)|$UPDATE_KEY|" \
@@ -91,6 +102,7 @@ fi
 sign() { codesign --force --sign "$IDENTITY" --options runtime $([ "$IDENTITY" = - ] || echo --timestamp) "$@"; }
 sign --entitlements "$SOURCE/Helper.entitlements" "$APP/Contents/MacOS/stitch-helper"
 sign "$APP/Contents/MacOS/"{stitch-media,stitch-rtc,stitch-gpu,lilo-mcp}
+sign --identifier "$ID.awake" "$APP/Contents/MacOS/stitch-awake"
 sign --entitlements "$SOURCE/Lilo.entitlements" "$APP"
 codesign --verify --deep --strict "$APP"
 echo "$APP ($VERSION, build $BUILD, signed by ${IDENTITY/#-/nobody: ad hoc})"

@@ -54,7 +54,7 @@ const CASCADE: f64 = 24.;
 pub(super) struct App {
     /// Held until exit, so that two Lilos never write one folder.
     _lock: std::fs::File,
-    context: &'static Context,
+    pub context: &'static Context,
     pub(super) create: Create,
     pub package: Package,
     runtime: Weak<WindowApp>,
@@ -76,7 +76,7 @@ pub(super) struct App {
     pub imports: Imports,
     pub agents: Agents,
     pub conversations: Conversations,
-    pub devtools: RefCell<Vec<tools::DevTools>>,
+    pub devtools: RefCell<Vec<Rc<tools::DevTools>>>,
     pub terminals: Terminals,
     pub updates: RefCell<Updates>,
     /// The tabs that run out of sight for the page that shares them.
@@ -179,6 +179,10 @@ impl App {
         share::listen();
         screen_time::listen();
         app.listen(runtime)?;
+        app.show_theme();
+        if app.holds_lid() {
+            app.follow_lid()?;
+        }
         let mut saved = Vec::new();
         for (number, window) in app.profiles.home.index().windows() {
             saved.push((number, window.clone()));
@@ -639,6 +643,9 @@ impl Host {
                         self.app.show_icon();
                     }
                     self.app.extension_keys().unwrap_or_else(Self::alert);
+                    if self.app.holds_lid() {
+                        terminal::awake::tell_lid();
+                    }
                 } else {
                     self.app.end_hold();
                 }

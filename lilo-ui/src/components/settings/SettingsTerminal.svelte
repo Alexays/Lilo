@@ -35,9 +35,9 @@
   const sizeOptions = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22].map((size) => ({ value: String(size), label: `${size} pt` }));
   const preventSleep = $derived(getSetting("terminalPreventSleep", "true") !== "false");
   const lidClosed = $derived(getSetting("terminalLidClosed", "false") === "true");
-  const freezeApps = $derived(getSetting("terminalLidFreezeApps", "true") !== "false");
-  const neverFreeze = $derived(neverFreezeList(getSetting("terminalLidNeverFreeze", "")));
   const keepAwake = $derived(getKeepAwakeState());
+  const freezeApps = $derived(keepAwake.freezesApps && getSetting("terminalLidFreezeApps", "true") !== "false");
+  const neverFreeze = $derived(neverFreezeList(getSetting("terminalLidNeverFreeze", "")));
   // Off keeps the lid choice for next time, as the two switches did; a build that can never run the helper has no lid mode.
   const sleepMode = $derived(!preventSleep ? "off" : lidClosed && keepAwake.helperStatus !== "unsigned" ? "lid" : "command");
   const sleepModes = $derived(keepAwake.helperStatus === "unsigned" ? ["off", "command"] : ["off", "command", "lid"]);
@@ -216,15 +216,17 @@
           />
         {/snippet}
       </UiListRow>
-      <UiListRow title={t("settings.terminalLidFreezeApps")} description={t("settings.terminalLidFreezeAppsDescription")}>
-        {#snippet action()}
-          <UiToggle
-            checked={freezeApps}
-            ariaLabel={t("settings.terminalLidFreezeApps")}
-            onchange={(value) => setSetting("terminalLidFreezeApps", value ? "true" : "false")}
-          />
-        {/snippet}
-      </UiListRow>
+      {#if keepAwake.freezesApps}
+        <UiListRow title={t("settings.terminalLidFreezeApps")} description={t("settings.terminalLidFreezeAppsDescription")}>
+          {#snippet action()}
+            <UiToggle
+              checked={freezeApps}
+              ariaLabel={t("settings.terminalLidFreezeApps")}
+              onchange={(value) => setSetting("terminalLidFreezeApps", value ? "true" : "false")}
+            />
+          {/snippet}
+        </UiListRow>
+      {/if}
       {#if freezeApps}
         <UiListRow title={t("settings.terminalLidNeverFreeze")}>
           {#if neverFreeze.length > 0}

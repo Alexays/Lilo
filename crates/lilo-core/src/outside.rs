@@ -10,8 +10,9 @@ use std::{
 use stitch_sdk::{
     Result, ViewHandle,
     window::{
-        Clipboard, Dialog, DrawnCursor, FileDialogOptions, MenuItem, NotificationButton,
-        Notifications, Rect, SearchIndex, SearchItem, Secrets, ShareItem, Shell, Window, WindowApp,
+        Clipboard, Dialog, DrawnCursor, FileDialogOptions, KeepAwake, LoginItem, MenuItem,
+        NotificationButton, Notifications, Power, Rect, SearchIndex, SearchItem, Secrets,
+        ShareItem, Shell, Window, WindowApp,
     },
 };
 
@@ -83,6 +84,21 @@ pub trait Outside {
     /// Since the user's last key, click or move.
     fn idle_time(&self) -> Duration {
         WindowApp::idle_time()
+    }
+    /// Keeps the machine awake while the answer lives, with its lid closed too when `lid` hears whether it is.
+    fn stay_awake(&self, reason: &str, lid: Option<Box<dyn FnMut(bool)>>) -> KeepAwake {
+        lid.and_then(|heard| KeepAwake::lid_closed(reason, heard).ok())
+            .unwrap_or_else(|| KeepAwake::new(reason, false))
+    }
+    fn power(&self) -> Power {
+        WindowApp::power()
+    }
+    /// Where the daemon that a closed lid needs stands, an error where this build can have none.
+    fn lid_daemon(&self) -> Result<LoginItem> {
+        Shell::lid_daemon()
+    }
+    fn set_lid_daemon(&self, on: bool) -> Result<LoginItem> {
+        Shell::set_lid_daemon(on)
     }
     fn alert(&self, title: &str, text: &str) -> Result<()> {
         Dialog::alert(title, text)

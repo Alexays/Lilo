@@ -534,17 +534,17 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | terminalEnabled | done | crates/lilo-app/tests/support/choices.rs |
 | terminalFontFamily | done | crates/lilo-app/tests/support/choices.rs |
 | terminalFontSize | done | crates/lilo-app/tests/support/choices.rs |
-| terminalLidBatteryFloor | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
-| terminalLidClosed | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
-| terminalLidFreezeApps | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
+| terminalLidBatteryFloor | done | crates/lilo-app/tests/support/choices.rs |
+| terminalLidClosed | done | crates/lilo-app/tests/support/choices.rs |
+| terminalLidFreezeApps | missing | stopping the other apps takes a helper that signals their processes as root: the interface leaves it out |
 | terminalLidMaxHours | done | crates/lilo-app/tests/support/choices.rs |
-| terminalLidNeverFreeze | missing | waits for a helper with more rights, which Stitch does not offer: the interface hides it until then |
+| terminalLidNeverFreeze | missing | stopping the other apps takes a helper that signals their processes as root: the interface leaves it out |
 | terminalNotifyLongCommands | done | crates/lilo-app/tests/support/choices.rs |
 | terminalOptionAsMeta | done | crates/lilo-app/tests/support/choices.rs |
 | terminalPreventSleep | done | crates/lilo-app/tests/support/choices.rs |
 | terminalScrollbackMB | done | crates/lilo-app/tests/support/choices.rs |
 | terminalTheme | done | crates/lilo-app/tests/support/terminals.rs |
-| theme | untested | not applied: only the pickers read it, and the app follows the system until Stitch has `WindowApp::set_appearance(Option<dark>)` |
+| theme | done | crates/lilo-app/tests/support/settings.rs |
 
 ## Shortcuts
 
@@ -868,5 +868,5 @@ Every setting the interface writes. One is `missing` when neither the app nor th
 | Bookmarks in Spotlight | done | crates/lilo-app/tests/support/extensions.rs |
 | Screen Time | done | crates/lilo-app/tests/support/shell.rs |
 | Shortcuts actions and a Focus filter | done | crates/lilo-app/tests/support/intents.rs |
-| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | untested | the tools, their consent, the Agents space, the cursor in pages and the violet edge with its badge are written; the step `cursor` has not run, and nothing was looked at on screen |
+| Opt-in AI agent control over local MCP, with Claude in Chrome's tool set (no AI built in): an Agents Space, agent icons in the bottom bar, agent pages in Lilo violet with a mascot cursor, and an approval gate for consequential actions | done | crates/lilo-app/tests/support/agents.rs |
 | Opt-in conversations with your own agents over the Agent Client Protocol (Claude Agent, Codex, Gemini CLI, Copilot...), with your subscriptions: `⇧⌘A` from any page, conversations as sidebar rows with the pages the agent opens, answers from the sidebar, checkpoints and worktrees; without a project, only the web and Lilo's own tools can be asked for | done | crates/lilo-core/src/conversations/tests.rs |

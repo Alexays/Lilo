@@ -93,6 +93,7 @@ The interface's bundle comes from `build/chrome-ui` (`make ui-build`), beside th
 - **Lilo**: windows, the interface, the network, cookies, storage and every check on what a page asks.
 - **`stitch-helper`**: one for each site of a page, sandboxed. It runs the page's scripts, style and layout, and opens no socket.
 - **`stitch-media`, `stitch-gpu` and `stitch-rtc`**: media files, WebGPU and calls, each started when a page needs it.
+- **`stitch-awake`**: the daemon that keeps the machine awake with its lid closed, started by macOS once you approve it.
 - **`lilo-mcp`**: started by an agent, it hands its input and output to the running Lilo.
 
 ## Data

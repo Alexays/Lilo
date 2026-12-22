@@ -2,7 +2,7 @@
 //!
 //! Owns per-profile extension lifecycle (`STITCH_EXTENSION_RESUME` on regular startup, user flags,
 //! site access), Chrome Web Store install approval (`chrome-webstore`), DevTools extension pages
-//! (`STITCH_VIEW_DEVTOOLS`) and panel/sidebar/button/recorder notices, `action.openPopup` /
+//! (`STITCH_VIEW_DEVTOOLS`) and their panels, `action.openPopup` /
 //! `sidePanel.*` state, batched `place_tabs` placement with `STITCH_EXTENSION_TAB_INDEX_SHIFT`,
 //! direct `history.*` / `bookmarks.*` call dispatch against `handler::Core`, and fail-closed
 //! `stitch_profile_publish_extension_data_event` publishing.
@@ -26,12 +26,14 @@ use stitch_embed::{
     STITCH_EXTENSION_FILE_ACCESS, STITCH_EXTENSION_INCOGNITO, STITCH_EXTENSION_RESUME,
     STITCH_EXTENSION_SAFETY_DISABLED, STITCH_EXTENSION_SAFETY_ENHANCED,
     STITCH_EXTENSION_SAFETY_STANDARD, STITCH_EXTENSION_TAB_INDEX_SHIFT,
-    STITCH_EXTENSION_USER_SCRIPTS, STITCH_VIEW_DEVTOOLS, STITCH_VISIBILITY_HIDDEN, StitchAnswer,
-    StitchDelegate, StitchExtensionTab, StitchProfile, StitchReply, StitchStatus,
-    StitchTabPlacement, StitchText, StitchView, StitchViewConfig, StitchViewState,
+    STITCH_EXTENSION_USER_SCRIPTS, StitchAnswer, StitchExtensionTab, StitchProfile, StitchReply,
+    StitchStatus, StitchTabPlacement, StitchText, StitchView,
 };
 use stitch_sdk::json::{self, Value};
-use stitch_sdk::{ExtensionAccess, ExtensionLoadOptions, ProfileHandle, ViewHandle};
+use stitch_sdk::{
+    ExtensionAccess, ExtensionLoadOptions, ExtensionTab, ExtensionTabFlags, ProfileHandle,
+    ViewConfig, ViewHandle, ViewKind, ViewState, ViewVisibility,
+};
 
 /// What a placed tab is to `chrome.tabs`.
 pub use stitch_embed::{
@@ -164,54 +166,13 @@ struct PrivacyControlled {
     safety_controlled: bool,
 }
 
-#[derive(Clone, Debug)]
-struct DevToolsPanel {
-    panel_id: String,
-    extension_id: String,
-    tab_id: i32,
-    title: String,
-    icon_path: String,
-    page_path: String,
-    url: String,
-}
-
-#[derive(Clone, Debug)]
-struct DevToolsSidebarPane {
-    pane_id: String,
-    host_panel: String,
-    extension_id: String,
-    title: String,
-    height: String,
-    expression: Option<String>,
-    json_object: Option<String>,
-    root_title: String,
-    page_url: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-struct DevToolsStatusButton {
-    button_id: String,
-    panel_id: String,
-    extension_id: String,
-    icon_path: String,
-    tooltip_text: String,
-    disabled: bool,
-}
-
-#[derive(Clone, Debug)]
-struct DevToolsRecorderPlugin {
-    extension_id: String,
-    name: String,
-    media_type: String,
-}
-
-#[derive(Clone, Debug)]
-struct DevToolsRecorderView {
-    view_id: String,
-    extension_id: String,
-    title: String,
-    page_path: String,
-    url: String,
+/// A panel an extension adds to `DevTools`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DevToolsPanel {
+    pub id: String,
+    pub extension: String,
+    pub title: String,
+    pub url: String,
 }
 
 #[derive(Debug, Default)]
@@ -219,12 +180,8 @@ struct DevToolsTabSession {
     /// `(lilo_extension_id, raw_stitch_view)` hidden `STITCH_VIEW_DEVTOOLS` pages.
     extension_views: Vec<(String, u64)>,
     panels: Vec<DevToolsPanel>,
-    sidebars: Vec<DevToolsSidebarPane>,
-    buttons: Vec<DevToolsStatusButton>,
-    active_panel_id: Option<String>,
-    recorder_plugins: Vec<DevToolsRecorderPlugin>,
-    recorder_views: Vec<DevToolsRecorderView>,
-    active_recorder_view_id: Option<String>,
+    /// The panel an extension asks to show.
+    asked: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -395,38 +352,24 @@ pub fn answer_reply(reply_raw: u64, allow: bool, text: &str) -> StitchStatus {
 
 /// Creates a hidden `STITCH_VIEW_DEVTOOLS` view inspecting `inspected_tab_id`.
 fn create_devtools_view(profile: u64, url: &str, inspected_tab_id: i32) -> Option<u64> {
-    let cfg = StitchViewConfig {
-        profile: StitchProfile { raw: profile },
-        url: stitch_text(url),
-        opener: StitchReply { raw: 0 },
-        session_state: ptr::null(),
-        session_state_length: 0,
-        kind: STITCH_VIEW_DEVTOOLS,
-        state: StitchViewState {
-            width: 1.0,
-            height: 1.0,
-            scale: 1.0,
-            visibility: STITCH_VISIBILITY_HIDDEN,
-            zoom_percent: 0,
-            requests: 0,
-            tab: StitchExtensionTab {
-                window: 0,
-                index: 0,
-                opener: inspected_tab_id,
-                group: -1,
-                split_view: -1,
-                flags: 0,
-            },
-        },
-        delegate: StitchDelegate {
-            context: ptr::null_mut(),
-            update: None,
-        },
-    };
-    let mut out = StitchView::default();
-    // SAFETY: `cfg`, its borrowed `url`, and `out` stay valid for the call.
-    let status = unsafe { stitch_embed::stitch_view_create(&raw const cfg, &raw mut out) };
-    (status == StitchStatus::Ok && out.raw != 0).then_some(out.raw)
+    let mut state = ViewState::new(1.0, 1.0, 1.0);
+    state.visibility = ViewVisibility::Hidden;
+    state.tab = Some(inspecting(inspected_tab_id));
+    let config =
+        ViewConfig::new(ProfileHandle::from_raw(profile), url, state).kind(ViewKind::DevTools);
+    ViewHandle::create(&config).ok().map(ViewHandle::raw)
+}
+
+/// What ties a page of `DevTools` to the tab it inspects.
+pub fn inspecting(tab: i32) -> ExtensionTab {
+    ExtensionTab {
+        window: 0,
+        index: 0,
+        opener: tab,
+        group: -1,
+        split_view: -1,
+        flags: ExtensionTabFlags::default(),
+    }
 }
 
 fn apply_access(profile: u64, stitch_id: &str, access: &SiteAccessConfig) {
@@ -702,11 +645,7 @@ pub fn sync_extensions(profile: u64, wanted_json: &[u8]) {
                         true
                     }
                 });
-                dt.panels.retain(|p| p.extension_id != id);
-                dt.sidebars.retain(|s| s.extension_id != id);
-                dt.buttons.retain(|b| b.extension_id != id);
-                dt.recorder_plugins.retain(|p| p.extension_id != id);
-                dt.recorder_views.retain(|v| v.extension_id != id);
+                dt.panels.retain(|p| p.extension != id);
             }
         }
 
@@ -1138,8 +1077,7 @@ pub fn devtools_open(profile: u64, inspected_tab_id: i32) -> u32 {
     created
 }
 
-/// Destroys every `STITCH_VIEW_DEVTOOLS` page and clears all panels, sidebars, buttons and recorder
-/// entries registered for `inspected_tab_id`.
+/// Ends every `STITCH_VIEW_DEVTOOLS` page opened for `inspected_tab_id`, and forgets its panels.
 pub fn devtools_close(profile: u64, inspected_tab_id: i32) {
     let removed = {
         let mut profiles = PROFILES.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1155,131 +1093,19 @@ pub fn devtools_close(profile: u64, inspected_tab_id: i32) {
     }
 }
 
-/// Serializes the current DevTools extension UI state for `inspected_tab_id`.
-pub fn devtools_state_json(profile: u64, inspected_tab_id: i32) -> Vec<u8> {
-    let profiles = PROFILES.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some(session) = profiles
-        .as_ref()
-        .and_then(|map| map.get(&profile))
-        .and_then(|state| state.devtools.get(&inspected_tab_id))
-    else {
-        return br#"{"panels":[],"sidebars":[],"buttons":[],"recorderPlugins":[],"recorderViews":[]}"#
-            .to_vec();
-    };
-    let mut out = Vec::with_capacity(256);
-    out.extend_from_slice(br#"{"panels":["#);
-    for (i, p) in session.panels.iter().enumerate() {
-        if i > 0 {
-            out.push(b',');
-        }
-        out.extend_from_slice(br#"{"panelId":"#);
-        json::string(&mut out, &p.panel_id);
-        out.extend_from_slice(br#","extensionId":"#);
-        json::string(&mut out, &p.extension_id);
-        out.extend_from_slice(br#","tabId":"#);
-        json::integer(&mut out, u64::try_from(p.tab_id).unwrap_or(0));
-        out.extend_from_slice(br#","title":"#);
-        json::string(&mut out, &p.title);
-        out.extend_from_slice(br#","iconPath":"#);
-        json::string(&mut out, &p.icon_path);
-        out.extend_from_slice(br#","pagePath":"#);
-        json::string(&mut out, &p.page_path);
-        out.extend_from_slice(br#","url":"#);
-        json::string(&mut out, &p.url);
-        out.push(b'}');
-    }
-    out.extend_from_slice(br#"],"sidebars":["#);
-    for (i, s) in session.sidebars.iter().enumerate() {
-        if i > 0 {
-            out.push(b',');
-        }
-        out.extend_from_slice(br#"{"paneId":"#);
-        json::string(&mut out, &s.pane_id);
-        out.extend_from_slice(br#","hostPanel":"#);
-        json::string(&mut out, &s.host_panel);
-        out.extend_from_slice(br#","extensionId":"#);
-        json::string(&mut out, &s.extension_id);
-        out.extend_from_slice(br#","title":"#);
-        json::string(&mut out, &s.title);
-        out.extend_from_slice(br#","height":"#);
-        json::string(&mut out, &s.height);
-        out.extend_from_slice(br#","rootTitle":"#);
-        json::string(&mut out, &s.root_title);
-        if let Some(expr) = &s.expression {
-            out.extend_from_slice(br#","expression":"#);
-            json::string(&mut out, expr);
-        }
-        if let Some(obj) = &s.json_object {
-            out.extend_from_slice(br#","jsonObject":"#);
-            json::string(&mut out, obj);
-        }
-        if let Some(url) = &s.page_url {
-            out.extend_from_slice(br#","pageUrl":"#);
-            json::string(&mut out, url);
-        }
-        out.push(b'}');
-    }
-    out.extend_from_slice(br#"],"buttons":["#);
-    for (i, b) in session.buttons.iter().enumerate() {
-        if i > 0 {
-            out.push(b',');
-        }
-        out.extend_from_slice(br#"{"buttonId":"#);
-        json::string(&mut out, &b.button_id);
-        out.extend_from_slice(br#","panelId":"#);
-        json::string(&mut out, &b.panel_id);
-        out.extend_from_slice(br#","extensionId":"#);
-        json::string(&mut out, &b.extension_id);
-        out.extend_from_slice(br#","iconPath":"#);
-        json::string(&mut out, &b.icon_path);
-        out.extend_from_slice(br#","tooltipText":"#);
-        json::string(&mut out, &b.tooltip_text);
-        out.extend_from_slice(br#","disabled":"#);
-        out.extend_from_slice(if b.disabled { b"true" } else { b"false" });
-        out.push(b'}');
-    }
-    out.extend_from_slice(br#"],"recorderPlugins":["#);
-    for (i, r) in session.recorder_plugins.iter().enumerate() {
-        if i > 0 {
-            out.push(b',');
-        }
-        out.extend_from_slice(br#"{"extensionId":"#);
-        json::string(&mut out, &r.extension_id);
-        out.extend_from_slice(br#","name":"#);
-        json::string(&mut out, &r.name);
-        out.extend_from_slice(br#","mediaType":"#);
-        json::string(&mut out, &r.media_type);
-        out.push(b'}');
-    }
-    out.extend_from_slice(br#"],"recorderViews":["#);
-    for (i, r) in session.recorder_views.iter().enumerate() {
-        if i > 0 {
-            out.push(b',');
-        }
-        out.extend_from_slice(br#"{"viewId":"#);
-        json::string(&mut out, &r.view_id);
-        out.extend_from_slice(br#","extensionId":"#);
-        json::string(&mut out, &r.extension_id);
-        out.extend_from_slice(br#","title":"#);
-        json::string(&mut out, &r.title);
-        out.extend_from_slice(br#","pagePath":"#);
-        json::string(&mut out, &r.page_path);
-        out.extend_from_slice(br#","url":"#);
-        json::string(&mut out, &r.url);
-        out.push(b'}');
-    }
-    out.push(b']');
-    if let Some(active) = &session.active_panel_id {
-        out.extend_from_slice(br#","activePanelId":"#);
-        json::string(&mut out, active);
-    }
-    if let Some(active_rec) = &session.active_recorder_view_id {
-        out.extend_from_slice(br#","activeRecorderViewId":"#);
-        json::string(&mut out, active_rec);
-    }
-    out.push(b'}');
-    drop(profiles);
-    out
+/// The panels extensions added for `inspected_tab_id`, and once, the one an extension asks to show.
+pub fn devtools_panels(
+    profile: u64,
+    inspected_tab_id: i32,
+) -> (Vec<DevToolsPanel>, Option<String>) {
+    let mut profiles = PROFILES.lock().unwrap_or_else(PoisonError::into_inner);
+    profiles
+        .as_mut()
+        .and_then(|map| map.get_mut(&profile))
+        .and_then(|state| state.devtools.get_mut(&inspected_tab_id))
+        .map_or_else(Default::default, |open| {
+            (open.panels.clone(), open.asked.take())
+        })
 }
 
 // MARK: - Batched Tab Placement with STITCH_EXTENSION_TAB_INDEX_SHIFT
@@ -1858,6 +1684,7 @@ fn try_handle_core_data_call(
     true
 }
 
+/// Keeps the panels `DevTools` shows. The sidebar panes, buttons and recorder views of extensions have no place in Lilo.
 fn handle_devtools_notice(
     state: &mut ProfileState,
     extension_id: &str,
@@ -1865,283 +1692,37 @@ fn handle_devtools_notice(
     args: &[Value<'_>],
 ) -> Vec<u8> {
     let first = args.first().unwrap_or(&Value::Null);
-    let mut target_tab_id = first
-        .get("tabId")
-        .and_then(Value::as_i64)
-        .and_then(|n| i32::try_from(n).ok())
-        .filter(|&t| t > 0);
-
-    // If tabId is omitted (e.g. sidebarSetHeight, panelShow, openResource, recorder.*), find the
-    // DevTools session owning the referenced panel/pane/button/view, or the sole open session.
-    if target_tab_id.is_none() {
-        let panel_id = first.get("panelId").and_then(Value::as_str);
-        let pane_id = first.get("paneId").and_then(Value::as_str);
-        let button_id = first.get("buttonId").and_then(Value::as_str);
-        let view_id = first.get("viewId").and_then(Value::as_str);
-        for (&tab_id, dt) in &state.devtools {
-            let matched = panel_id.is_some_and(|pid| dt.panels.iter().any(|p| p.panel_id == pid))
-                || pane_id.is_some_and(|pid| dt.sidebars.iter().any(|s| s.pane_id == pid))
-                || button_id.is_some_and(|bid| dt.buttons.iter().any(|b| b.button_id == bid))
-                || view_id.is_some_and(|vid| dt.recorder_views.iter().any(|v| v.view_id == vid));
-            if matched {
-                target_tab_id = Some(tab_id);
-                break;
+    let text = |key| first.get(key).and_then(Value::as_str).unwrap_or_default();
+    let id = text("panelId");
+    match method {
+        "devtools.panels.create" => {
+            let tab = first.get("tabId").and_then(Value::as_i64);
+            let tab = tab.and_then(|tab| i32::try_from(tab).ok());
+            let url = text("url");
+            if let Some(open) = tab.and_then(|tab| state.devtools.get_mut(&tab))
+                && !id.is_empty()
+                && url.starts_with("chrome-extension://")
+                && open.panels.len() < MAX_DEVTOOLS_ITEMS
+            {
+                open.panels.push(DevToolsPanel {
+                    id: id.to_owned(),
+                    extension: extension_id.to_owned(),
+                    title: text("title").to_owned(),
+                    url: url.to_owned(),
+                });
             }
         }
-        if target_tab_id.is_none() && state.devtools.len() == 1 {
-            target_tab_id = state.devtools.keys().next().copied();
+        "devtools.panels.panelShow" => {
+            let own = |panel: &DevToolsPanel| panel.id == id && panel.extension == extension_id;
+            for open in state.devtools.values_mut() {
+                if open.panels.iter().any(own) {
+                    open.asked = Some(id.to_owned());
+                }
+            }
         }
+        _ => {}
     }
-
-    let tab_id = target_tab_id.unwrap_or(-1);
-    if let Some(dt) = state.devtools.get_mut(&tab_id) {
-        match method {
-            "devtools.panels.create" => {
-                let panel_id = first
-                    .get("panelId")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                let url = first
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                if !panel_id.is_empty()
-                    && url.starts_with("chrome-extension://")
-                    && dt.panels.len() < MAX_DEVTOOLS_ITEMS
-                {
-                    dt.panels.push(DevToolsPanel {
-                        panel_id,
-                        extension_id: extension_id.to_owned(),
-                        tab_id,
-                        title: first
-                            .get("title")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        icon_path: first
-                            .get("iconPath")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        page_path: first
-                            .get("pagePath")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        url,
-                    });
-                }
-            }
-            "devtools.panels.createSidebarPane" => {
-                let pane_id = first
-                    .get("paneId")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                if !pane_id.is_empty() && dt.sidebars.len() < MAX_DEVTOOLS_ITEMS {
-                    dt.sidebars.push(DevToolsSidebarPane {
-                        pane_id,
-                        host_panel: first
-                            .get("hostPanel")
-                            .and_then(Value::as_str)
-                            .unwrap_or("elements")
-                            .to_owned(),
-                        extension_id: extension_id.to_owned(),
-                        title: first
-                            .get("title")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        height: String::new(),
-                        expression: None,
-                        json_object: None,
-                        root_title: String::new(),
-                        page_url: None,
-                    });
-                }
-            }
-            "devtools.panels.sidebarSetHeight" => {
-                let pane_id = first.get("paneId").and_then(Value::as_str).unwrap_or("");
-                if let Some(pane) = dt.sidebars.iter_mut().find(|s| s.pane_id == pane_id) {
-                    first
-                        .get("height")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .clone_into(&mut pane.height);
-                }
-            }
-            "devtools.panels.sidebarSetExpression" => {
-                let pane_id = first.get("paneId").and_then(Value::as_str).unwrap_or("");
-                if let Some(pane) = dt.sidebars.iter_mut().find(|s| s.pane_id == pane_id) {
-                    pane.expression = first
-                        .get("expression")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned);
-                    pane.json_object = None;
-                    pane.page_url = None;
-                    first
-                        .get("rootTitle")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .clone_into(&mut pane.root_title);
-                }
-            }
-            "devtools.panels.sidebarSetObject" => {
-                let pane_id = first.get("paneId").and_then(Value::as_str).unwrap_or("");
-                if let Some(pane) = dt.sidebars.iter_mut().find(|s| s.pane_id == pane_id) {
-                    pane.json_object = first
-                        .get("jsonObject")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned);
-                    pane.expression = None;
-                    pane.page_url = None;
-                    first
-                        .get("rootTitle")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .clone_into(&mut pane.root_title);
-                }
-            }
-            "devtools.panels.sidebarSetPage" => {
-                let pane_id = first.get("paneId").and_then(Value::as_str).unwrap_or("");
-                let url = first
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .filter(|u| u.starts_with("chrome-extension://"));
-                if let (Some(pane), Some(url)) =
-                    (dt.sidebars.iter_mut().find(|s| s.pane_id == pane_id), url)
-                {
-                    pane.page_url = Some(url.to_owned());
-                    pane.expression = None;
-                    pane.json_object = None;
-                }
-            }
-            "devtools.panels.panelShow" => {
-                let panel_id = first.get("panelId").and_then(Value::as_str).unwrap_or("");
-                if !panel_id.is_empty() {
-                    dt.active_panel_id = Some(panel_id.to_owned());
-                }
-            }
-            "devtools.panels.createStatusBarButton" => {
-                let button_id = first
-                    .get("buttonId")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                if !button_id.is_empty() && dt.buttons.len() < MAX_DEVTOOLS_ITEMS {
-                    dt.buttons.push(DevToolsStatusButton {
-                        button_id,
-                        panel_id: first
-                            .get("panelId")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        extension_id: extension_id.to_owned(),
-                        icon_path: first
-                            .get("iconPath")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        tooltip_text: first
-                            .get("tooltipText")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        disabled: first.get("disabled") == Some(&Value::Bool(true)),
-                    });
-                }
-            }
-            "devtools.panels.buttonUpdate" => {
-                let button_id = first.get("buttonId").and_then(Value::as_str).unwrap_or("");
-                if let Some(btn) = dt.buttons.iter_mut().find(|b| b.button_id == button_id) {
-                    if let Some(icon) = first.get("iconPath").and_then(Value::as_str) {
-                        icon.clone_into(&mut btn.icon_path);
-                    }
-                    if let Some(tip) = first.get("tooltipText").and_then(Value::as_str) {
-                        tip.clone_into(&mut btn.tooltip_text);
-                    }
-                    if let Some(Value::Bool(disabled)) = first.get("disabled") {
-                        btn.disabled = *disabled;
-                    }
-                }
-            }
-            "devtools.recorder.registerPlugin" => {
-                if dt.recorder_plugins.len() < MAX_DEVTOOLS_ITEMS {
-                    dt.recorder_plugins.push(DevToolsRecorderPlugin {
-                        extension_id: extension_id.to_owned(),
-                        name: first
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        media_type: first
-                            .get("mediaType")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                    });
-                }
-            }
-            "devtools.recorder.createView" => {
-                let view_id = first
-                    .get("viewId")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                let url = first
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                if !view_id.is_empty()
-                    && url.starts_with("chrome-extension://")
-                    && dt.recorder_views.len() < MAX_DEVTOOLS_ITEMS
-                {
-                    dt.recorder_views.push(DevToolsRecorderView {
-                        view_id,
-                        extension_id: extension_id.to_owned(),
-                        title: first
-                            .get("title")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        page_path: first
-                            .get("pagePath")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                        url,
-                    });
-                }
-            }
-            "devtools.recorder.viewShow" => {
-                let view_id = first.get("viewId").and_then(Value::as_str).unwrap_or("");
-                if !view_id.is_empty() {
-                    dt.active_recorder_view_id = Some(view_id.to_owned());
-                }
-            }
-            "devtools.panels.openResource" => {}
-            _ => return Vec::new(),
-        }
-    }
-
-    let mut out = Vec::with_capacity(256);
-    out.extend_from_slice(br#"{"action":"devtoolsNotice","method":"#);
-    json::string(&mut out, method);
-    out.extend_from_slice(br#","extensionId":"#);
-    json::string(&mut out, extension_id);
-    out.extend_from_slice(br#","tabId":"#);
-    if tab_id >= 0 {
-        json::integer(&mut out, tab_id.cast_unsigned().into());
-    } else {
-        out.extend_from_slice(b"-1");
-    }
-    out.extend_from_slice(br#","data":"#);
-    out.extend_from_slice(first.to_string().as_bytes());
-    out.push(b'}');
-    out
+    br#"{"action":"devtoolsNotice"}"#.to_vec()
 }
 
 fn resolve_side_panel_url(
@@ -2627,135 +2208,68 @@ mod tests {
     }
 
     #[test]
-    fn devtools_notices_track_panels_sidebars_buttons_recorder_and_clean_up_on_close() {
+    fn devtools_keeps_the_panels_of_extensions_until_it_closes() {
         let profile = test_profile_id();
         register_profile(profile, false, None);
-        let ext_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let own = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let other = "cccccccccccccccccccccccccccccccc";
         {
             let mut profiles = PROFILES.lock().unwrap();
             let state = profiles.as_mut().unwrap().get_mut(&profile).unwrap();
-            state.extensions.insert(
-                ext_id.to_owned(),
-                LoadedExtension {
-                    path: "/tmp/react-devtools".to_owned(),
-                    version: "1.0".to_owned(),
-                    flags: UserFlags::default(),
-                    access: SiteAccessConfig::All,
-                    stitch_id: ext_id.to_owned(),
-                    devtools_page: Some("devtools.html".to_owned()),
-                    side_panel_default_path: None,
-                },
-            );
+            for id in [own, other] {
+                state.extensions.insert(
+                    id.to_owned(),
+                    LoadedExtension {
+                        path: "/tmp/panels".to_owned(),
+                        version: "1.0".to_owned(),
+                        flags: UserFlags::default(),
+                        access: SiteAccessConfig::All,
+                        stitch_id: id.to_owned(),
+                        devtools_page: Some("devtools.html".to_owned()),
+                        side_panel_default_path: None,
+                    },
+                );
+            }
             state.devtools.insert(42, DevToolsTabSession::default());
             drop(profiles);
         }
-
-        let create_panel = format!(
-            r#"[{{"panelId":"panel-1","tabId":42,"title":"Components","iconPath":"icon.png","pagePath":"panel.html","url":"chrome-extension://{ext_id}/panel.html"}}]"#
-        );
-        let dir = handle_event(
-            profile,
-            None,
-            true,
-            0,
-            ext_id,
+        let tell = |id: &str, method: &str, args: &str| {
+            let directive = handle_event(profile, None, true, 0, id, method, args, -1);
+            assert_eq!(directive, br#"{"action":"devtoolsNotice"}"#);
+        };
+        let panel = |tab: i32, url: &str| {
+            format!(r#"[{{"panelId":"one","tabId":{tab},"title":"Components","url":"{url}"}}]"#)
+        };
+        let url = format!("chrome-extension://{own}/panel.html");
+        tell(own, "devtools.panels.create", &panel(41, &url));
+        tell(
+            own,
             "devtools.panels.create",
-            &create_panel,
-            -1,
+            &panel(42, "https://example.com/"),
         );
-        assert!(String::from_utf8_lossy(&dir).contains(r#""action":"devtoolsNotice""#));
+        assert_eq!(devtools_panels(profile, 42), (Vec::new(), None));
+        tell(own, "devtools.panels.create", &panel(42, &url));
+        let added = vec![DevToolsPanel {
+            id: "one".to_owned(),
+            extension: own.to_owned(),
+            title: "Components".to_owned(),
+            url,
+        }];
+        assert_eq!(devtools_panels(profile, 42), (added.clone(), None));
 
-        let _ = handle_event(
-            profile,
-            None,
-            true,
-            0,
-            ext_id,
-            "devtools.panels.createSidebarPane",
-            r#"[{"paneId":"sidebar-1","hostPanel":"elements","tabId":42,"title":"Props"}]"#,
-            -1,
-        );
-        let _ = handle_event(
-            profile,
-            None,
-            true,
-            0,
-            ext_id,
-            "devtools.panels.sidebarSetHeight",
-            r#"[{"paneId":"sidebar-1","height":"240px"}]"#,
-            -1,
-        );
-        let _ = handle_event(
-            profile,
-            None,
-            true,
-            0,
-            ext_id,
-            "devtools.panels.sidebarSetObject",
-            r#"[{"paneId":"sidebar-1","jsonObject":"{\"a\":1}","rootTitle":"State"}]"#,
-            -1,
-        );
-        let _ = handle_event(
-            profile,
-            None,
-            true,
-            0,
-            ext_id,
-            "devtools.panels.createStatusBarButton",
-            r#"[{"panelId":"panel-1","buttonId":"btn-1","iconPath":"b.png","tooltipText":"Inspect","disabled":false}]"#,
-            -1,
-        );
-        let _ = handle_event(
-            profile,
-            None,
-            true,
-            0,
-            ext_id,
-            "devtools.panels.buttonUpdate",
-            r#"[{"buttonId":"btn-1","iconPath":"b2.png","tooltipText":"Paused","disabled":true}]"#,
-            -1,
-        );
-        let _ = handle_event(
-            profile,
-            None,
-            true,
-            0,
-            ext_id,
-            "devtools.panels.panelShow",
-            r#"[{"panelId":"panel-1"}]"#,
-            -1,
-        );
-        let _ = handle_event(
-            profile,
-            None,
-            true,
-            0,
-            ext_id,
-            "devtools.recorder.registerPlugin",
-            r#"[{"name":"Replay","mediaType":"application/json"}]"#,
-            -1,
-        );
-
-        let snapshot = String::from_utf8(devtools_state_json(profile, 42)).unwrap();
-        assert!(snapshot.contains(r#""title":"Components""#), "{snapshot}");
-        assert!(snapshot.contains(r#""height":"240px""#), "{snapshot}");
-        assert!(snapshot.contains(r#""rootTitle":"State""#), "{snapshot}");
-        assert!(snapshot.contains(r#""tooltipText":"Paused""#), "{snapshot}");
-        assert!(snapshot.contains(r#""disabled":true"#), "{snapshot}");
-        assert!(
-            snapshot.contains(r#""activePanelId":"panel-1""#),
-            "{snapshot}"
-        );
-        assert!(snapshot.contains(r#""name":"Replay""#), "{snapshot}");
-
-        // Close destroys session and drops all state (zero cost when DevTools is closed).
-        devtools_close(profile, 42);
-        let after_close = String::from_utf8(devtools_state_json(profile, 42)).unwrap();
+        // Only its own extension shows it, once.
+        let show = r#"[{"panelId":"one"}]"#;
+        tell(other, "devtools.panels.panelShow", show);
+        assert_eq!(devtools_panels(profile, 42).1, None);
+        tell(own, "devtools.panels.panelShow", show);
         assert_eq!(
-            after_close,
-            r#"{"panels":[],"sidebars":[],"buttons":[],"recorderPlugins":[],"recorderViews":[]}"#
+            devtools_panels(profile, 42),
+            (added, Some("one".to_owned()))
         );
+        assert_eq!(devtools_panels(profile, 42).1, None);
 
+        devtools_close(profile, 42);
+        assert_eq!(devtools_panels(profile, 42), (Vec::new(), None));
         unregister_profile(profile);
     }
 

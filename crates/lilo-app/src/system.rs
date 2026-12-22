@@ -137,6 +137,17 @@ fn names(ids: &[Value<'_>], name: impl Fn(&str) -> Option<String>) -> Vec<u8> {
 }
 
 impl App {
+    pub fn show_theme(&self) {
+        if let Some(runtime) = self.runtime() {
+            let dark = |theme: Option<&str>| match theme {
+                Some("dark") => Some(true),
+                Some("light") => Some(false),
+                _ => None,
+            };
+            runtime.set_appearance(self.profiles.home.settings.get("theme", dark));
+        }
+    }
+
     /// Gives the app's keys to `handler`. Without one only ⌘ is heard, which shows where a hovered link would open.
     pub fn hear_keys(self: &Rc<Self>, handler: Option<Keys>) {
         let handler = handler.unwrap_or_else(|| {
