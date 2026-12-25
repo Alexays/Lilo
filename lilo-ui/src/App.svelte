@@ -606,6 +606,7 @@
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.bookmark-placeholder),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.pinned-list),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.bookmarked-list),
+  .sidebar:is(.sidebar-hidden, .rail-folded) :global(.space-drag-wrapper[data-activity="agent"]::before),
   .sidebar:is(.sidebar-hidden, .rail-folded) :global(.mascot *) {
     animation-play-state: paused !important;
   }
