@@ -115,3 +115,13 @@ test("the loading line shows while the page loads and holds still under Reduce m
 	await sendState(page, { mode: "page", url: "https://example.com/", loading: false });
 	await expect(progress).toHaveCSS("opacity", "0");
 });
+
+test("the loading line sweeps only while the page loads", async ({ page }) => {
+	const loops = () => page.evaluate(() => document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations === Infinity).length);
+	await bootLittle(page, { mode: "page", url: "https://example.com/", loading: true });
+	await expect.poll(loops).toBe(1);
+
+	await sendState(page, { mode: "page", url: "https://example.com/", loading: false });
+	await expect(page.locator(".little-bar .progress")).toHaveCSS("opacity", "0");
+	expect(await loops()).toBe(0);
+});

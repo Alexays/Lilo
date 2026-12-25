@@ -148,13 +148,14 @@
     width: 35%;
     height: 100%;
     background: var(--accent);
-    animation: little-sweep 1.2s ease-in-out infinite;
   }
+  .progress.loading::before { animation: little-sweep 1.2s ease-in-out infinite; }
   @keyframes little-sweep {
     from { transform: translateX(-100%); }
     to { transform: translateX(300%); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .progress::before { width: 100%; animation: none; }
+    .progress::before { width: 100%; }
+    .progress.loading::before { animation: none; }
   }
 </style>
