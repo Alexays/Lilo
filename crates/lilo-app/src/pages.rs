@@ -1,7 +1,10 @@
 //! Pages the window makes ready before it shows them, files it opens and the report of a page that hangs.
 use super::{Host, Id, Result, page, surfaces::detached, web_url};
 use lilo_core::{chrome, outside::outside};
-use lilo_store::{import::host, tabs::Field};
+use lilo_store::{
+    import::host,
+    tabs::{Field, Section},
+};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -14,6 +17,8 @@ use stitch_sdk::{ViewConfig, ViewHandle, ViewState, ViewVisibility, window::File
 const PRECONNECT_COOLDOWN: Duration = Duration::from_secs(30);
 /// Upper bound on tracked warmed origins per window.
 const WARMED_CAP: usize = 32;
+/// Most unique `https://` favorite/pinned origins warmed shortly after a window paints.
+const COLD_WARM_ORIGINS: usize = 6;
 
 /// The command bar's top hit, loading for the blank tab it would replace or for a new `Cmd+T` tab.
 struct Preload {
@@ -86,6 +91,23 @@ fn origin_of(url: &str) -> Option<String> {
     Some(format!("{scheme}://{}", host_port.to_ascii_lowercase()))
 }
 
+/// Deduplicated `https://` origins in priority order, capped at `limit`, for post-launch preconnect.
+fn collect_warm_origins<'a>(urls: impl IntoIterator<Item = &'a str>, limit: usize) -> Vec<String> {
+    let mut origins = Vec::with_capacity(limit);
+    for url in urls {
+        if origins.len() >= limit {
+            break;
+        }
+        let Some(origin) = origin_of(url).filter(|origin| origin.starts_with("https://")) else {
+            continue;
+        };
+        if !origins.iter().any(|known| known == &origin) {
+            origins.push(origin);
+        }
+    }
+    origins
+}
+
 /// `text` in a URL: every byte escaped but the unreserved ones and `kept`.
 pub(super) fn escaped(text: &str, kept: u8) -> String {
     let mut out = String::with_capacity(text.len());
@@ -141,6 +163,49 @@ impl Host {
             Some(web && tab.get(Field::Url).is_none_or(str::is_empty))
         });
         blank.filter(|blank| *blank).map(|_| id)
+    }
+
+    /// Preconnects up to `COLD_WARM_ORIGINS` unique `https://` origins from the active regular
+    /// space's favorites and pinned tabs once the window is visually ready.
+    pub(super) fn warm_origins(&self) {
+        if self.private_space().is_some()
+            || !self
+                .core()
+                .settings
+                .get("preloadTopHit", |value| value != Some("false"))
+        {
+            return;
+        }
+        let Some(space) = self.space() else { return };
+        let origins = self.core().with_tabs(|tabs| {
+            let (mut bookmarked, mut pinned) = (Vec::new(), Vec::new());
+            tabs.walk(space, |id, node, _| {
+                if !matches!(node.section, Section::Bookmarked | Section::Pinned)
+                    || tabs.locked(id)
+                    || page::view(id).is_some()
+                {
+                    return;
+                }
+                let Some(tab) = node.tab() else { return };
+                if !matches!(tab.get(Field::Kind), None | Some("web")) {
+                    return;
+                }
+                if let Some(url) = tab.get(Field::Url).filter(|url| !url.is_empty()) {
+                    if node.section == Section::Bookmarked {
+                        bookmarked.push(url.to_owned());
+                    } else {
+                        pinned.push(url.to_owned());
+                    }
+                }
+            });
+            collect_warm_origins(
+                bookmarked.iter().chain(&pinned).map(String::as_str),
+                COLD_WARM_ORIGINS,
+            )
+        });
+        for origin in origins {
+            let _ = self.warm_origin(None, &origin);
+        }
     }
 
     /// Preconnects `url`'s origin in `private` (or the regular session), rate-limited per origin.
@@ -369,5 +434,32 @@ mod tests {
             );
         }
         assert!(early.warmed.borrow().len() <= WARMED_CAP);
+    }
+
+    #[test]
+    fn collect_warm_origins_prefers_https_deduplicates_and_caps() {
+        let urls = [
+            "https://GitHub.com/org/a",
+            "https://github.com/org/b",
+            "http://insecure.example/",
+            "file:///tmp/local.html",
+            "https://two.example/x",
+            "https://three.example/x",
+            "https://four.example/x",
+            "https://five.example/x",
+            "https://six.example/x",
+            "https://seven.example/x",
+        ];
+        assert_eq!(
+            collect_warm_origins(urls, COLD_WARM_ORIGINS),
+            vec![
+                "https://github.com",
+                "https://two.example",
+                "https://three.example",
+                "https://four.example",
+                "https://five.example",
+                "https://six.example",
+            ]
+        );
     }
 }

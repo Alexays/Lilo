@@ -442,6 +442,7 @@ impl Host {
                 }
                 self.tell_meeting();
                 self.list_addons();
+                self.soon(Self::warm_origins)?;
             }
             "pageShellChanged" => {
                 self.shell_changed(payload.get("open").is_some_and(Value::truthy))?;
