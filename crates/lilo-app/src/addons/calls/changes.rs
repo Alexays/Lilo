@@ -95,17 +95,24 @@ impl Caller<'_> {
 impl App {
     /// Tells what changed since the last look. The first look at a kind tells nothing.
     pub fn tell_changes(&self) {
+        let state = &self.addons.held.changes.0;
+        if self.addons.held.events.borrow().is_empty() && state.borrow().is_empty() {
+            return;
+        }
         for (kind, events) in KINDS {
             let mut raws: Vec<u64> = events
                 .iter()
+                .filter(|event| !event.is_empty())
                 .flat_map(|event| self.listeners(event))
                 .map(|(raw, _)| raw)
                 .collect();
+            raws.sort_unstable();
             raws.dedup();
-            let state = &self.addons.held.changes.0;
-            state
-                .borrow_mut()
-                .retain(|(raw, known), _| *known != kind || raws.contains(raw));
+            if !state.borrow().is_empty() {
+                state
+                    .borrow_mut()
+                    .retain(|(raw, known), _| *known != kind || raws.contains(raw));
+            }
             for raw in raws {
                 self.tell_kind(raw, kind, events);
             }
@@ -126,11 +133,16 @@ impl App {
             tab: -1,
         };
         let now = session.seen(kind);
-        let state = &self.addons.held.changes.0;
-        let before = state.borrow_mut().insert((raw, kind), now.clone());
-        let Some(before) = before.filter(|before| *before != now) else {
-            return;
+        let mut state = self.addons.held.changes.0.borrow_mut();
+        let before = match state.get_mut(&(raw, kind)) {
+            Some(prev) if *prev == now => return,
+            Some(prev) => std::mem::replace(prev, now.clone()),
+            None => {
+                state.insert((raw, kind), now);
+                return;
+            }
         };
+        drop(state);
         let find = |seen: &Seen, key| {
             let known = seen.iter().find(|(known, _)| *known == key);
             known.map(|(_, value)| value.clone())

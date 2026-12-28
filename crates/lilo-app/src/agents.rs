@@ -473,17 +473,19 @@ impl App {
         let driven = members.iter().flat_map(|member| self.agent_tabs(member));
         let driven: HashSet<Id> = driven.map(|place| place.tab).collect();
         drop(members);
-        let before = self.agents.controlled.replace(driven.clone());
-        for &tab in driven.symmetric_difference(&before) {
-            let on = driven.contains(&tab);
-            if let Some((profile, ..)) = self.holder(tab) {
-                profile.core.set_agent_controlled(tab, on);
-            }
-            self.tell_screen_time(tab);
-            if !on {
-                self.agents.pages.forget(tab);
-                if let Some(office) = self.office() {
-                    office.recordings.forget(self.agents.number(tab));
+        if *self.agents.controlled.borrow() != driven {
+            let before = self.agents.controlled.replace(driven.clone());
+            for &tab in driven.symmetric_difference(&before) {
+                let on = driven.contains(&tab);
+                if let Some((profile, ..)) = self.holder(tab) {
+                    profile.core.set_agent_controlled(tab, on);
+                }
+                self.tell_screen_time(tab);
+                if !on {
+                    self.agents.pages.forget(tab);
+                    if let Some(office) = self.office() {
+                        office.recordings.forget(self.agents.number(tab));
+                    }
                 }
             }
         }

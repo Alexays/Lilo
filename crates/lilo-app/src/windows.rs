@@ -349,6 +349,14 @@ impl App {
         self.windows.borrow().clone()
     }
 
+    pub fn window_ids(&self) -> Vec<u64> {
+        self.windows
+            .borrow()
+            .iter()
+            .map(|window| window.id)
+            .collect()
+    }
+
     /// The windows on `space`.
     pub fn showing(&self, space: Id) -> Vec<Rc<Host>> {
         let mut windows = self.windows();
@@ -486,19 +494,23 @@ impl App {
     /// Settles, and ends the pages of tabs that are gone: before placing the rest, as a page may be another profile's.
     pub fn release(&self, tabs: &[Id]) -> Result<()> {
         let mut result = Ok(());
-        for window in self.windows() {
-            if window.panes.stale(&window) {
+        let windows = self.windows();
+        for window in &windows {
+            if window.panes.stale(window) {
                 let shown = window.show();
                 result = result.and(shown);
             }
         }
-        for window in self.windows() {
-            if window.glanced.get().is_some_and(|id| tabs.contains(&id)) {
-                let ended = window.end_glance();
-                result = result.and(ended);
+        if !tabs.is_empty() {
+            for window in &windows {
+                if window.glanced.get().is_some_and(|id| tabs.contains(&id)) {
+                    let ended = window.end_glance();
+                    result = result.and(ended);
+                }
             }
+            tabs.iter().copied().for_each(page::detach);
         }
-        tabs.iter().copied().for_each(page::detach);
+        drop(windows);
         self.place_tabs();
         self.tell_activity();
         self.settle_devtools();

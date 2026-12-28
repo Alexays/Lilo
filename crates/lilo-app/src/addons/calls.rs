@@ -242,7 +242,13 @@ impl App {
 impl App {
     /// The extensions that run and listen to `event`.
     fn listeners(&self, event: &str) -> Vec<Who> {
+        if event.is_empty() {
+            return Vec::new();
+        }
         let events = self.addons.held.events.borrow();
+        if events.is_empty() {
+            return Vec::new();
+        }
         let from = (event.to_owned(), (0, String::new()));
         let known = events.range(from..).take_while(|(known, _)| known == event);
         known.map(|(_, who)| who.clone()).collect()

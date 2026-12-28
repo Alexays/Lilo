@@ -1,7 +1,7 @@
 //! Where the loaded tabs are, for `chrome.tabs`. A space is a window to extensions. The muted flag is also how the
 //! app silences a page.
 use super::{Id, Profile, calls::group_of};
-use crate::{page, tabs::open_tabs, windows::App};
+use crate::{page, windows::App};
 use lilo_core::extensions::{
     self, PlacedTab, TAB_ACTIVE, TAB_AUDIBLE, TAB_FOCUSED_WINDOW, TAB_HIGHLIGHTED, TAB_INCOGNITO,
     TAB_MUTED, TAB_PINNED,
@@ -71,7 +71,7 @@ pub(super) fn window_id(space: Id) -> i32 {
 impl App {
     /// The loaded tabs of a profile's regular spaces, or of its private space `private`, in the sidebar's order.
     pub(super) fn loaded_tabs(&self, profile: &Profile, private: Option<Id>) -> Vec<Loaded> {
-        let windows: Vec<u64> = self.windows().iter().map(|window| window.id).collect();
+        let windows = self.window_ids();
         let core = &profile.core;
         let peeks = core.settings.get(PEEKS, |on| on != Some("false"));
         core.with_tabs(|tabs| {
@@ -84,36 +84,41 @@ impl App {
                 let mut on = windows.iter().rev().copied();
                 let on = on.find(|&window| tabs.shown_space(window) == Some(space));
                 let active = tabs.active(on.unwrap_or_default(), space);
-                for (index, id) in open_tabs(tabs, space).into_iter().enumerate() {
-                    let Some(view) = page::view(id) else { continue };
+                let mut index = 0i32;
+                tabs.walk(space, |id, node, _| {
+                    if !node.open_tab() || tabs.locked(id) {
+                        return;
+                    }
+                    let at = index;
+                    index = index.saturating_add(1);
+                    let Some(view) = page::view(id) else { return };
                     let (audible, muted) = core.sound(id);
-                    let section = tabs.node(id).map(|node| node.section);
-                    let kept = matches!(section, Some(Section::Pinned | Section::Bookmarked));
+                    let section = node.section;
+                    let kept = matches!(section, Section::Pinned | Section::Bookmarked);
                     let flags = [
                         (active == Some(id), TAB_ACTIVE | TAB_HIGHLIGHTED),
-                        (section == Some(Section::Pinned), TAB_PINNED),
+                        (section == Section::Pinned, TAB_PINNED),
                         (audible, TAB_AUDIBLE),
                         (muted, TAB_MUTED),
                         (private.is_some(), TAB_INCOGNITO),
                         (front == Some(space), TAB_FOCUSED_WINDOW),
                     ];
                     let flags = flags.iter().filter(|(on, _)| *on);
-                    let index = i32::try_from(index).unwrap_or(i32::MAX);
                     loaded.push(Loaded {
                         id,
-                        place: Place { space, index },
+                        place: Place { space, index: at },
                         view,
                         links_out: peeks && kept && !self.drives(id),
                         placed: PlacedTab {
                             window: window_id(space),
-                            index,
+                            index: at,
                             opener: -1,
                             group: group_of(tabs, id).map_or(-1, short),
                             split_view: tabs.split_of(id).map_or(-1, |(split, ..)| short(split)),
                             flags: flags.fold(0, |all, (_, flag)| all | flag),
                         },
                     });
-                }
+                });
             }
             loaded
         })
