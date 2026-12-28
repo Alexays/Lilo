@@ -2,6 +2,7 @@
 // and the Site and blocked pop-up drawers the user opens. One drawer shows at a time, picked by priority. An agent asking
 // to connect is no drawer: it waits here too, but shows as a modal.
 
+import { untrack } from "svelte";
 import { on } from "../lib/bridge";
 import { agentActions, chromeActions, extensionActions, settingsActions } from "../lib/bridge/actions";
 import type { BridgeAgentAction } from "../lib/bridge/protocol";
@@ -236,11 +237,15 @@ export const hasOpenUrlSurface = (): boolean => _openSurfaceCount > 0;
 
 /** Attachment keeping `_openSurfaceCount` in sync with the DOM lifetime of `.url-details` and `.url-drawer`. */
 export function trackOpenUrlSurface(): () => void {
-	_openSurfaceCount += 1;
+	untrack(() => {
+		_openSurfaceCount += 1;
+	});
 	let open = true;
 	return () => {
 		if (!open) return;
 		open = false;
-		_openSurfaceCount -= 1;
+		untrack(() => {
+			_openSurfaceCount -= 1;
+		});
 	};
 }
