@@ -34,6 +34,11 @@ fn a_row_draws_its_styles_links_and_wide_characters() {
     let line = term.line(2).unwrap();
     assert!(line.html.contains("background:#010203;"), "{}", line.html);
     assert!(line.html.contains(&" ".repeat(39)), "{}", line.html);
+    for y in 0..3 {
+        let full = term.line(y).unwrap();
+        assert_eq!(term.line_html(y), Some((full.html, full.wrapped)));
+        assert_eq!(term.line_text(y), Some((full.text, full.wrapped)));
+    }
 }
 
 #[test]

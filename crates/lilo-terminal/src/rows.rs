@@ -88,6 +88,22 @@ const fn steady(c: char) -> bool {
 impl Terminal {
     /// The row `y` counted from the oldest kept. Its blank end is left out.
     pub fn line(&self, y: usize) -> Option<Line> {
+        self.line_with(y, true, true)
+    }
+
+    /// Only the markup of row `y` and whether it wraps, skipping plain-text assembly.
+    pub fn line_html(&self, y: usize) -> Option<(String, bool)> {
+        let line = self.line_with(y, true, false)?;
+        Some((line.html, line.wrapped))
+    }
+
+    /// Only the plain text of row `y` and whether it wraps, skipping style/hyperlink FFI and markup.
+    pub fn line_text(&self, y: usize) -> Option<(String, bool)> {
+        let line = self.line_with(y, false, true)?;
+        Some((line.text, line.wrapped))
+    }
+
+    fn line_with(&self, y: usize, want_html: bool, want_text: bool) -> Option<Line> {
         let rows = usize::from(self.get(&ffi::ROWS));
         let history = self.get(&ffi::TOTAL_ROWS).saturating_sub(rows);
         // The library finds a row of the screen without going through the history.
@@ -109,16 +125,26 @@ impl Terminal {
         let mut raw = 0;
         // SAFETY: the reference found above, the terminal unchanged since.
         unsafe { ffi::ghostty_grid_ref_row(&raw const at, &raw mut raw) };
+        let cols = self.get(&ffi::COLS);
         let mut line = Line {
+            html: if want_html {
+                String::with_capacity(usize::from(cols))
+            } else {
+                String::new()
+            },
+            text: if want_text {
+                String::with_capacity(usize::from(cols))
+            } else {
+                String::new()
+            },
             wrapped: row(raw, &ffi::ROW_WRAPPED),
             prompt: row(raw, &ffi::ROW_PROMPT) == 1,
-            ..Line::default()
         };
         let mut open = Paint::default();
         let mut link = String::new();
         let mut blanks = 0;
         let mut cluster = [0u32; CLUSTER];
-        for x in 0..self.get(&ffi::COLS) {
+        for x in 0..cols {
             at.x = x;
             let mut raw = 0;
             // SAFETY: a cell of the same row, below its width.
@@ -129,7 +155,36 @@ impl Terminal {
                 // The blank left where a wide character did not fit ends the row.
                 _ => continue,
             };
-            let fill = match cell(raw, &ffi::CELL_CONTENT) {
+            let content = cell(raw, &ffi::CELL_CONTENT);
+            let fill_only = matches!(content, 2 | 3);
+            let mut len = 0;
+            if !fill_only {
+                let out = cluster.as_mut_ptr();
+                // SAFETY: a buffer of `CLUSTER` code points.
+                let read = unsafe {
+                    ffi::ghostty_grid_ref_graphemes(&raw const at, out, CLUSTER, &raw mut len)
+                };
+                len = if read == ffi::SUCCESS { len } else { 0 };
+            }
+            let mut chars = cluster[..len.min(CLUSTER)]
+                .iter()
+                .filter_map(|&c| char::from_u32(c).filter(|c| !c.is_control()));
+            let first = chars.next().unwrap_or(' ');
+            if !want_html {
+                if first == ' ' {
+                    blanks += 1;
+                    continue;
+                }
+                for _ in 0..blanks {
+                    line.text.push(' ');
+                }
+                blanks = 0;
+                for c in std::iter::once(first).chain(chars) {
+                    line.text.push(c);
+                }
+                continue;
+            }
+            let fill = match content {
                 2 => Some(Fill::Palette(cell(raw, &ffi::CELL_PALETTE))),
                 3 => Some(Fill::Color(cell(raw, &ffi::CELL_RGB))),
                 _ => None,
@@ -142,20 +197,7 @@ impl Terminal {
                 },
                 fill,
             };
-            let mut len = 0;
-            if fill.is_none() {
-                let out = cluster.as_mut_ptr();
-                // SAFETY: a buffer of `CLUSTER` code points.
-                let read = unsafe {
-                    ffi::ghostty_grid_ref_graphemes(&raw const at, out, CLUSTER, &raw mut len)
-                };
-                len = if read == ffi::SUCCESS { len } else { 0 };
-            }
             let linked = cell(raw, &ffi::CELL_LINKED);
-            let mut chars = cluster[..len.min(CLUSTER)]
-                .iter()
-                .filter_map(|&c| char::from_u32(c).filter(|c| !c.is_control()));
-            let first = chars.next().unwrap_or(' ');
             if paint == Paint::default() && first == ' ' && !linked && link.is_empty() {
                 blanks += 1;
                 continue;
@@ -174,7 +216,9 @@ impl Terminal {
             }
             for _ in 0..blanks {
                 line.html.push(' ');
-                line.text.push(' ');
+                if want_text {
+                    line.text.push(' ');
+                }
             }
             blanks = 0;
             let relinked = uri != link;
@@ -193,22 +237,32 @@ impl Terminal {
             }
             for c in std::iter::once(first).chain(chars) {
                 escape(&mut line.html, c);
-                line.text.push(c);
+                if want_text {
+                    line.text.push(c);
+                }
             }
             if boxed {
                 line.html.push_str(if width == 2 { "</b>" } else { "</u>" });
             }
         }
-        close(&mut line.html, open);
-        if !link.is_empty() {
-            line.html.push_str("</a>");
+        if want_html {
+            close(&mut line.html, open);
+            if !link.is_empty() {
+                line.html.push_str("</a>");
+            }
         }
-        line.text.truncate(line.text.trim_end_matches(' ').len());
+        if want_text {
+            line.text.truncate(line.text.trim_end_matches(' ').len());
+        }
         if line.wrapped {
             // The blanks between two words cut by the edge belong to the text.
             for _ in 0..blanks {
-                line.html.push(' ');
-                line.text.push(' ');
+                if want_html {
+                    line.html.push(' ');
+                }
+                if want_text {
+                    line.text.push(' ');
+                }
             }
         }
         Some(line)

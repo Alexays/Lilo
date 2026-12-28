@@ -4,6 +4,7 @@ use super::session::{Session, State};
 use lilo_terminal::{ALT, Extent, Key, Mouse, Palette};
 use std::{
     fmt::Write as _,
+    io::Write as _,
     sync::{Arc, PoisonError},
     time::{Duration, Instant},
 };
@@ -89,22 +90,18 @@ impl Joined {
     }
 }
 
-fn quoted(text: &str) -> String {
-    let mut out = Vec::new();
-    json::string(&mut out, text);
-    String::from_utf8(out).unwrap_or_default()
-}
-
 fn integer(ask: &Value<'_>, key: &str) -> i64 {
     ask.get(key).and_then(Value::as_i64).unwrap_or_default()
 }
 
-/// Appends `[number,"markup",wrapped]`.
-fn row(out: &mut String, number: u64, html: &str, wrapped: bool) {
-    if !out.ends_with('[') {
-        out.push(',');
+/// Appends `[number,"markup",wrapped]` straight into `out` without allocating an escaped copy.
+fn row(out: &mut Vec<u8>, number: u64, html: &str, wrapped: bool) {
+    if !out.ends_with(b"[") {
+        out.push(b',');
     }
-    let _ = write!(out, "[{number},{},{}]", quoted(html), u8::from(wrapped));
+    let _ = write!(out, "[{number},");
+    json::string(out, html);
+    let _ = write!(out, ",{}]", u8::from(wrapped));
 }
 
 impl super::session::Screen {
@@ -150,26 +147,30 @@ impl super::session::Screen {
         let from = if moved { top } else { last_top.min(top) };
         let from = from.max(top.saturating_sub(extent.rows as u64));
         let from = from.max(extent.first);
-        let mut lines = String::from("[");
+        let mut lines = Vec::from(*b"[");
         let mut rows = Vec::with_capacity(extent.rows);
         for number in from..end {
             let y = usize::try_from(number - extent.first).unwrap_or(usize::MAX);
-            let line = self.terminal.line(y).unwrap_or_default();
+            let (html, wrapped) = self.terminal.line_html(y).unwrap_or_default();
             let known = number.checked_sub(last_top).filter(|_| !moved);
             let known = known.and_then(|at| self.sent.rows.get(usize::try_from(at).ok()?));
-            if known.is_none_or(|(html, wrapped)| *html != line.html || *wrapped != line.wrapped) {
-                row(&mut lines, number, &line.html, line.wrapped);
+            if known
+                .is_none_or(|(old_html, old_wrapped)| *old_html != html || *old_wrapped != wrapped)
+            {
+                row(&mut lines, number, &html, wrapped);
             }
             if number >= top {
-                rows.push((line.html, line.wrapped));
+                rows.push((html, wrapped));
             }
         }
         let (cursor, palette) = self.terminal.look();
         let modes = u8::from(self.terminal.alternate())
             | u8::from(self.terminal.tracks_mouse()) << 1
             | u8::from(self.terminal.hears_releases()) << 2;
-        let mut out = format!(
-            r#"{{"seq":{seq},"epoch":{},"first":{},"history":{},"rows":{},"from":{from},"cursor":[{},{},{},{},{}],"modes":{modes},"lines":{lines}]"#,
+        let mut out = Vec::with_capacity(lines.len() + 256);
+        let _ = write!(
+            out,
+            r#"{{"seq":{seq},"epoch":{},"first":{},"history":{},"rows":{},"from":{from},"cursor":[{},{},{},{},{}],"modes":{modes},"lines":"#,
             extent.epoch,
             extent.first,
             extent.history,
@@ -180,13 +181,13 @@ impl super::session::Screen {
             u8::from(cursor.blinking),
             cursor.shape,
         );
+        out.extend_from_slice(&lines);
+        out.push(b']');
         if !self.sent.style || self.sent.palette != Some(palette) {
-            let style = quoted(&self.style(&palette));
-            let _ = write!(
-                out,
-                r#","style":{style},"option":{}"#,
-                quoted(&self.look.option)
-            );
+            out.extend_from_slice(br#","style":"#);
+            json::string(&mut out, &self.style(&palette));
+            out.extend_from_slice(br#","option":"#);
+            json::string(&mut out, &self.look.option);
             self.sent.style = true;
             self.sent.palette = Some(palette);
         }
@@ -196,7 +197,7 @@ impl super::session::Screen {
         let commands = self.terminal.commands(&extent, self.sent.command);
         if let Some(last) = commands.last() {
             self.sent.command = last.id;
-            out.push_str(r#","marks":["#);
+            out.extend_from_slice(br#","marks":["#);
             for (at, mark) in commands.iter().enumerate() {
                 let comma = if at > 0 { "," } else { "" };
                 let (prompt, output) = (mark.prompt, mark.output);
@@ -206,15 +207,15 @@ impl super::session::Screen {
                     mark.last, mark.exit
                 );
             }
-            out.push(']');
+            out.push(b']');
         }
         if !self.asks.is_empty() {
             let _ = write!(out, r#","asks":[{}]"#, self.asks.join(","));
             self.asks.clear();
         }
-        out.push('}');
+        out.push(b'}');
         (self.sent.extent, self.sent.rows) = (extent, rows);
-        out
+        String::from_utf8(out).unwrap_or_default()
     }
 }
 
@@ -305,16 +306,19 @@ impl Session {
         let number = |key| u64::try_from(integer(ask, key)).unwrap_or_default();
         let from = number("from").max(extent.first);
         let end = extent.first + (extent.history + extent.rows) as u64;
-        let mut out = format!(r#"{{"epoch":{},"lines":["#, extent.epoch);
-        for number in from..number("to").min(end).min(from.saturating_add(ROWS)) {
+        let to = number("to").min(end).min(from.saturating_add(ROWS));
+        let mut out =
+            Vec::with_capacity(usize::try_from(to.saturating_sub(from)).unwrap_or(0) * 64 + 32);
+        let _ = write!(out, r#"{{"epoch":{},"lines":["#, extent.epoch);
+        for number in from..to {
             let y = usize::try_from(number - extent.first).unwrap_or(usize::MAX);
-            if let Some(line) = screen.terminal.line(y) {
-                row(&mut out, number, &line.html, line.wrapped);
+            if let Some((html, wrapped)) = screen.terminal.line_html(y) {
+                row(&mut out, number, &html, wrapped);
             }
         }
         drop(screen);
-        out.push_str("]}");
-        out
+        out.extend_from_slice(b"]}");
+        String::from_utf8(out).unwrap_or_default()
     }
 
     /// The text of the screen and its history, rows cut by the edge joined.
@@ -323,9 +327,9 @@ impl Session {
         let extent = screen.terminal.extent();
         let mut out = String::new();
         for y in 0..extent.history + extent.rows {
-            let line = screen.terminal.line(y).unwrap_or_default();
-            out.push_str(&line.text);
-            if !line.wrapped {
+            let (text, wrapped) = screen.terminal.line_text(y).unwrap_or_default();
+            out.push_str(&text);
+            if !wrapped {
                 out.push('\n');
             }
         }
@@ -339,7 +343,7 @@ impl Session {
         let mut screen = self.screen();
         let extent = screen.terminal.extent();
         let rows = extent.history..extent.history + extent.rows;
-        let rows = rows.filter_map(|y| Some(screen.terminal.line(y)?.text));
+        let rows = rows.filter_map(|y| Some(screen.terminal.line_text(y)?.0));
         let rows = rows.collect();
         drop(screen);
         rows
@@ -438,10 +442,10 @@ impl Session {
             }
             let from = usize::try_from(next - extent.first).unwrap_or(usize::MAX);
             let lines = (from..from.saturating_add(SEARCHED))
-                .map_while(|y| screen.terminal.line(y))
+                .map_while(|y| screen.terminal.line_text(y))
                 .collect::<Vec<_>>();
             drop(screen);
-            for line in lines {
+            for (text, wrapped) in lines {
                 // Rows of the history can be dropped between two reads.
                 if joined.row + joined.rows.len() as u64 != next {
                     joined.search(&wanted, &mut hits);
@@ -450,9 +454,9 @@ impl Session {
                     joined.row = next;
                 }
                 joined.rows.push(joined.text.len());
-                joined.text.extend(line.text.chars().map(fold));
+                joined.text.extend(text.chars().map(fold));
                 next += 1;
-                if !line.wrapped {
+                if !wrapped {
                     joined.search(&wanted, &mut hits);
                 }
             }
