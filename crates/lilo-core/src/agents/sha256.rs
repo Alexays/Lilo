@@ -27,17 +27,22 @@ pub fn digest(bytes: &[u8]) -> [u8; 32] {
         padded.push(0);
     }
     padded.extend_from_slice(&(bytes.len() as u64 * 8).to_be_bytes());
-    for block in bytes.chunks_exact(64).chain(padded.chunks_exact(64)) {
+    for block in bytes
+        .as_chunks::<64>()
+        .0
+        .iter()
+        .chain(padded.as_chunks::<64>().0)
+    {
         compress(&mut state, block);
     }
     let mut out = [0; 32];
-    for (out, word) in out.chunks_exact_mut(4).zip(state) {
-        out.copy_from_slice(&word.to_be_bytes());
+    for (out, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
+        *out = word.to_be_bytes();
     }
     out
 }
 
-fn compress(state: &mut [u32; 8], block: &[u8]) {
+fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
     #[rustfmt::skip]
     const K: [u32; 64] = [
         0x428a_2f98, 0x7137_4491, 0xb5c0_fbcf, 0xe9b5_dba5, 0x3956_c25b, 0x59f1_11f1, 0x923f_82a4, 0xab1c_5ed5,
@@ -50,10 +55,8 @@ fn compress(state: &mut [u32; 8], block: &[u8]) {
         0x748f_82ee, 0x78a5_636f, 0x84c8_7814, 0x8cc7_0208, 0x90be_fffa, 0xa450_6ceb, 0xbef9_a3f7, 0xc671_78f2,
     ];
     let mut words = [0_u32; 64];
-    for (word, bytes) in words.iter_mut().zip(block.chunks_exact(4)) {
-        *word = bytes
-            .iter()
-            .fold(0, |word, byte| word << 8 | u32::from(*byte));
+    for (word, &bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
+        *word = u32::from_be_bytes(bytes);
     }
     for at in 16..64 {
         let (a, b) = (words[at - 15], words[at - 2]);

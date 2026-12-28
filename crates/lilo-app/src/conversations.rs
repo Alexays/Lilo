@@ -338,7 +338,7 @@ impl App {
         sound: bool,
         buttons: &[(String, String)],
     ) {
-        let title = host.row(tab).map(|row| row.title).unwrap_or_default();
+        let title = host.row(tab).map_or_default(|row| row.title);
         let title = if title.is_empty() {
             host.agent_name(tab).unwrap_or_else(|| "Agent".to_owned())
         } else {

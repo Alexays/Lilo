@@ -1723,7 +1723,7 @@ impl Tabs {
                 spilled.push(child);
             }
         }
-        for pane in layout.as_ref().map(Layout::panes).unwrap_or_default() {
+        for pane in layout.as_ref().map_or_default(Layout::panes) {
             if !panes.contains(&pane) {
                 layout = layout.and_then(|layout| layout.removing(pane));
             }
@@ -2825,16 +2825,13 @@ impl Tabs {
     /// The subtree of `id`, to carry to another profile.
     pub fn subtree(&self, id: Id) -> Option<NewNode> {
         let node = self.nodes.get(&id)?;
-        let children = node
-            .folder()
-            .map(|folder| {
-                folder
-                    .children
-                    .iter()
-                    .filter_map(|&child| self.subtree(child))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let children = node.folder().map_or_default(|folder| {
+            folder
+                .children
+                .iter()
+                .filter_map(|&child| self.subtree(child))
+                .collect()
+        });
         let kind = match &node.kind {
             Kind::Tab(tab) => Kind::Tab(tab.clone()),
             Kind::Folder(folder) => Kind::Folder(Folder {
@@ -2923,8 +2920,7 @@ impl Tabs {
         let roots = self
             .spaces
             .get(&space)
-            .map(|space| space.roots(Section::Unpinned).to_vec())
-            .unwrap_or_default();
+            .map_or_default(|space| space.roots(Section::Unpinned).to_vec());
         let mut archived = Vec::new();
         for &id in ids {
             let Some(at) = roots.iter().position(|&root| root == id) else {

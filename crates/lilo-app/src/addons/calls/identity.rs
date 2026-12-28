@@ -146,7 +146,7 @@ impl Caller<'_> {
                 let addon = catalog
                     .get(&self.id)
                     .and_then(|addon| addon.manifest.as_ref());
-                let (client, own) = addon.map(|addon| addon.oauth.clone()).unwrap_or_default();
+                let (client, own) = addon.map_or_default(|addon| addon.oauth.clone());
                 drop(catalog);
                 let asked = manifest::strings(details.get("scopes"));
                 let scopes = if asked.is_empty() { own } else { asked };

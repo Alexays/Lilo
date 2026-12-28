@@ -123,10 +123,7 @@ impl Work<'_> {
             let mut details = vec![
                 request.kind.clone(),
                 request.mime.clone().unwrap_or_default(),
-                request
-                    .size
-                    .map(|size| format!("{size} B"))
-                    .unwrap_or_default(),
+                request.size.map_or_default(|size| format!("{size} B")),
             ];
             details.retain(|detail| !detail.is_empty());
             if let Some(ms) = request.headers_ms {

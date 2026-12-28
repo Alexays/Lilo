@@ -294,7 +294,7 @@ impl Census {
             self.put("spaces", format_id(space.id), fields);
         }
         for (number, window) in app.windows() {
-            let space = window.space.map(format_id).unwrap_or_default();
+            let space = window.space.map_or_default(format_id);
             let fields = row([("frame", window.frame.to_string()), ("space", space)]);
             self.put("windows", number.to_string(), fields);
         }
@@ -382,7 +382,7 @@ impl Census {
         for space in spaces {
             let mut lists: BTreeMap<_, Vec<String>> = BTreeMap::new();
             tabs.walk(space, |id, node, _| {
-                let parent = node.parent.map(format_id).unwrap_or_default();
+                let parent = node.parent.map_or_default(format_id);
                 let list = (parent.clone(), node.section.name());
                 lists.entry(list).or_default().push(format_id(id));
                 let mut fields = row([

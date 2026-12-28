@@ -59,7 +59,7 @@ done
 [ ! -e "$real/Chromium" ] || echo "left out, read by neither app: the user data of a Chromium engine"
 mkdir -p "$run/home" "$run/tmp" "$run/helpers"
 # Stitch links its programs under other names. A file linked from elsewhere too could run under a path the sandbox denies.
-/bin/cp -c "$helpers"/{stitch-helper,stitch-media,stitch-gpu,icudtl.dat} "$run/helpers"
+/bin/cp -c "$helpers"/{stitch-helper,stitch-media,stitch-gpu} "$run/helpers"
 # The one of calls is the only one that reaches the network by itself: nothing runs in its place.
 : >"$run/helpers/stitch-rtc"
 env -i PATH=/usr/bin:/bin HOME="$run/home" CFFIXED_USER_HOME="$run/home" TMPDIR="$run/tmp" LANG=en_US.UTF-8 \

@@ -355,8 +355,7 @@ impl Work<'_> {
         let hit = self.page.text("hitAt", &object! { "x" => x, "y" => y });
         hit.ok()
             .filter(|hit| !hit.is_empty())
-            .map(|hit| hit + " ")
-            .unwrap_or_default()
+            .map_or_default(|hit| hit + " ")
     }
 
     /// Asks before a click or Enter on a control that signs in, pays, deletes, publishes or sends.

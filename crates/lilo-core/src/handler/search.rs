@@ -32,7 +32,7 @@ fn is_word_separator(unit: u16) -> bool {
         || char::from_u32(u32::from(unit)).is_some_and(char::is_whitespace)
 }
 
-fn is_subsequence(query: &[u16], target: &[u16], start: usize, end: usize) -> bool {
+const fn is_subsequence(query: &[u16], target: &[u16], start: usize, end: usize) -> bool {
     let mut qi = 0;
     let mut ti = start;
     while ti < end && qi < query.len() {

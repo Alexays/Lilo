@@ -14,11 +14,7 @@ pub fn bookmarks(bytes: &[u8]) -> io::Result<(Vec<Bookmark>, Vec<Bookmark>)> {
         return Err(malformed("Bookmarks.plist"));
     }
     let (mut bar, mut other) = (Vec::new(), Vec::new());
-    for child in root
-        .get("Children")
-        .map(Plist::as_array)
-        .unwrap_or_default()
-    {
+    for child in root.get("Children").map_or_default(Plist::as_array) {
         match child.get("Title").and_then(Plist::as_str) {
             Some("BookmarksBar") => bar = items(child, 0),
             Some("com.apple.ReadingList") => {}
@@ -38,8 +34,7 @@ pub fn bookmarks(bytes: &[u8]) -> io::Result<(Vec<Bookmark>, Vec<Bookmark>)> {
 
 fn items(list: &Plist, depth: usize) -> Vec<Bookmark> {
     list.get("Children")
-        .map(Plist::as_array)
-        .unwrap_or_default()
+        .map_or_default(Plist::as_array)
         .iter()
         .filter_map(|node| item(node, depth))
         .collect()
@@ -74,15 +69,9 @@ pub fn tabs(bytes: &[u8]) -> io::Result<Vec<Bookmark>> {
     let session = plist::parse(bytes)?;
     Ok(session
         .get("SessionWindows")
-        .map(Plist::as_array)
-        .unwrap_or_default()
+        .map_or_default(Plist::as_array)
         .iter()
-        .flat_map(|window| {
-            window
-                .get("TabStates")
-                .map(Plist::as_array)
-                .unwrap_or_default()
-        })
+        .flat_map(|window| window.get("TabStates").map_or_default(Plist::as_array))
         .filter_map(|tab| {
             let url = tab
                 .get("TabURL")

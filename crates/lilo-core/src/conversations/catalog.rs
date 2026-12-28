@@ -382,7 +382,7 @@ impl Catalog {
         let print = format!("printf '{mark}%s{mark}' \"$PATH\"");
         let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_owned());
         let said = run(&shell, &["-ilc", &print], Duration::from_secs(5));
-        let said = said.map(|(_, said)| said).unwrap_or_default();
+        let said = said.map_or_default(|(_, said)| said);
         let found = said.split(mark).nth(1).filter(|path| !path.is_empty());
         let path = found.map_or_else(|| USUAL.to_owned(), |path| format!("{path}:{USUAL}"));
         self.known().path = Some(path.clone());

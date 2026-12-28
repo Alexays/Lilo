@@ -350,7 +350,7 @@ impl Registry {
                 Duration::from_secs(15),
             );
             if !matches!(added, Some((true, _))) {
-                let said = added.map(|(_, output)| output).unwrap_or_default();
+                let said = added.map_or_default(|(_, output)| output);
                 return Err(Failure::new(
                     "Claude Code refused the server: %@",
                     &[said.trim()],

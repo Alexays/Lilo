@@ -131,7 +131,7 @@ impl Panes {
             host.recent.note(id);
         }
         if self.waiting.replace(waiting) != waiting {
-            let id = |id: Option<Id>| id.map(format_id).unwrap_or_default();
+            let id = |id: Option<Id>| id.map_or_default(format_id);
             let (tab, folder) = waiting.unzip();
             let (tab, folder) = (id(tab), id(folder.flatten()));
             let msg = format!(

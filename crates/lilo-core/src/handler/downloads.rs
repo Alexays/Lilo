@@ -141,8 +141,7 @@ pub(super) fn run(
                 .map_or(usize::MAX, |limit| usize::try_from(limit).unwrap_or(0));
             out.push(b'[');
             for row in list
-                .map(|list| list.newest())
-                .unwrap_or_default()
+                .map_or_default(|list| list.newest())
                 .into_iter()
                 .filter(|row| matches(row, payload))
                 .take(limit)

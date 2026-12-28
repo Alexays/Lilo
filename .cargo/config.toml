@@ -3,6 +3,8 @@
 git-fetch-with-cli = true
 
 [env]
-# Stitch's own build setting (its .cargo/config.toml), which a dependency's config does not carry: aws-lc seeds its
-# DRBG from the operating system instead of CPU jitter entropy, whose start-up sampling delays the first TLS connection.
+# Stitch's own build settings (its .cargo/config.toml), which a dependency's config does not carry:
+# Meega's interpreter needs guaranteed tail calls, preserve_none and portable_simd.
+RUSTC_BOOTSTRAP = "1"
+# aws-lc seeds its DRBG from the operating system instead of CPU jitter entropy, whose start-up sampling delays the first TLS connection.
 AWS_LC_SYS_NO_JITTER_ENTROPY = "1"

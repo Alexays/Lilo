@@ -44,7 +44,7 @@ pub(super) struct Usage {
 fn share(before: Reading, after: Reading) -> Option<f64> {
     let time = after.0.checked_duration_since(before.0)?.as_secs_f64();
     let spent = after.1.checked_sub(before.1)?.as_secs_f64();
-    (time > 0.0).then(|| spent / time * 100.0)
+    (time > 0.0).then_some(spent / time * 100.0)
 }
 
 fn recording_changed(started: Option<f64>) -> String {
@@ -234,7 +234,7 @@ impl Host {
     pub(super) fn soon(&self, work: impl FnOnce(&Self) + 'static) -> Result<()> {
         let (app, id) = (Rc::downgrade(&self.app), self.id);
         WindowApp::after(SHORT, move || {
-            let windows = app.upgrade().map(|app| app.windows()).unwrap_or_default();
+            let windows = app.upgrade().map_or_default(|app| app.windows());
             if let Some(host) = windows.iter().find(|host| host.id == id) {
                 work(host);
             }

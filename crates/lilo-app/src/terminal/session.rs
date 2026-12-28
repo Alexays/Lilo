@@ -451,7 +451,7 @@ impl Session {
         let folder = self.screen().status.folder.clone().unwrap_or_default();
         let root = git::root(&folder);
         let branch = root.and_then(git::branch).unwrap_or_default();
-        let project = root.map(git::project).unwrap_or_default();
+        let project = root.map_or_default(git::project);
         let mut screen = self.screen();
         screen.status.project = project.to_string_lossy().into_owned();
         if branch.is_empty() {

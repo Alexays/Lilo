@@ -534,13 +534,12 @@ fn parse_wanted_list(raw: &[u8]) -> Option<HashMap<String, WantedExtension>> {
                     .get("access")
                     .and_then(|a| a.get("sites"))
                     .and_then(Value::as_array)
-                    .map(|arr| {
+                    .map_or_default(|arr| {
                         arr.iter()
                             .filter_map(Value::as_str)
                             .map(str::to_owned)
                             .collect()
-                    })
-                    .unwrap_or_default();
+                    });
                 SiteAccessConfig::Sites(sites)
             }
             _ => SiteAccessConfig::All,
@@ -1372,13 +1371,12 @@ fn parse_webstore_manifest(details: &Value<'_>) -> Result<PendingWebStoreInstall
     let permissions: Vec<String> = parsed
         .get("permissions")
         .and_then(Value::as_array)
-        .map(|arr| {
+        .map_or_default(|arr| {
             arr.iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
 
     let mut seen_hosts = HashSet::new();
     let mut host_permissions = Vec::new();
@@ -1995,8 +1993,7 @@ pub fn handle_event(
             let res = profiles
                 .as_mut()
                 .and_then(|map| map.get_mut(&profile))
-                .map(|state| handle_devtools_notice(state, &lilo_id, method, args))
-                .unwrap_or_default();
+                .map_or_default(|state| handle_devtools_notice(state, &lilo_id, method, args));
             drop(profiles);
             return res;
         }
@@ -2005,8 +2002,7 @@ pub fn handle_event(
             let res = profiles
                 .as_mut()
                 .and_then(|map| map.get_mut(&profile))
-                .map(|state| handle_side_panel_notice(state, &lilo_id, method, args))
-                .unwrap_or_default();
+                .map_or_default(|state| handle_side_panel_notice(state, &lilo_id, method, args));
             drop(profiles);
             return res;
         }

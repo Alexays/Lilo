@@ -24,8 +24,7 @@ pub fn exercise(b: &Browser, app: &WindowApp) -> Result<()> {
     let (call, page) = (b.active().unwrap(), b.view().unwrap());
     let title = || {
         page.state()
-            .map(|state| state.title().to_owned())
-            .unwrap_or_default()
+            .map_or_default(|state| state.title().to_owned())
     };
     let click = || -> Result<()> {
         let (width, height) = b.window().content_size();

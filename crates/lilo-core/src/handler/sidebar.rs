@@ -318,7 +318,7 @@ fn list<T>(out: &mut Vec<u8>, key: &str, items: &[T], mut write: impl FnMut(&mut
 }
 
 fn site_of(tab: &Tab) -> String {
-    tab.get(Field::Url).map(site_host).unwrap_or_default()
+    tab.get(Field::Url).map_or_default(site_host)
 }
 
 pub(super) fn partition(tabs: &Tabs, space: Id) -> Option<String> {

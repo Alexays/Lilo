@@ -83,7 +83,7 @@ fn translate(page: Translation, texts: Vec<String>, at: usize) {
             WindowApp::post(move || {
                 let added = added.ok();
                 let added = added.as_deref().and_then(|added| json::parse(added).ok());
-                let added = added.as_ref().map(strings).unwrap_or_default();
+                let added = added.as_ref().map_or_default(strings);
                 if !added.is_empty() {
                     translate(page, added, 0);
                 }

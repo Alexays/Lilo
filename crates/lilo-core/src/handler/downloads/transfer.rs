@@ -225,7 +225,7 @@ impl Core {
                 return available(folder, last);
             }
             let taken = target.exists() && wish.conflict == Conflict::Ask;
-            path = Some(target).filter(|_| !taken);
+            path = (!taken).then_some(target);
         }
         let path = path.or_else(|| {
             let options = FileDialogOptions {

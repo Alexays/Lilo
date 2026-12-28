@@ -228,8 +228,7 @@ fn children(by_parent: &HashMap<i64, Vec<Node>>, id: i64, depth: usize) -> Vec<B
     }
     by_parent
         .get(&id)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
+        .map_or_default(Vec::as_slice)
         .iter()
         .filter_map(|node| match (node.kind, &node.url) {
             (2, _) => Some(Bookmark::folder(
@@ -266,8 +265,7 @@ fn bookmarks(db: &crate::sqlite::Db) -> io::Result<Places> {
     let root = |guid: &str| {
         roots
             .get(guid)
-            .map(|&id| children(&by_parent, id, 0))
-            .unwrap_or_default()
+            .map_or_default(|&id| children(&by_parent, id, 0))
     };
     let other = ["menu________", "unfiled_____", "mobile______"]
         .into_iter()

@@ -543,7 +543,7 @@ impl Listed {
                 ("extensions", Value::Array(changed)),
                 ("updateCheck", check),
                 ("downloadUiEnabled", Value::Bool(downloads)),
-                ("spaceId", string(&space.map(format_id).unwrap_or_default())),
+                ("spaceId", string(&space.map_or_default(format_id))),
             ],
         ))
     }

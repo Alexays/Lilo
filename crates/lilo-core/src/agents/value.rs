@@ -55,13 +55,13 @@ impl ToJson for f64 {
 
 impl ToJson for i64 {
     fn json(self) -> Json {
-        i32::try_from(self).map_or_else(|_| Json::Number(self as f64), Json::Int)
+        i32::try_from(self).map_or(Json::Number(self as f64), Json::Int)
     }
 }
 
 impl ToJson for usize {
     fn json(self) -> Json {
-        i32::try_from(self).map_or_else(|_| Json::Number(self as f64), Json::Int)
+        i32::try_from(self).map_or(Json::Number(self as f64), Json::Int)
     }
 }
 

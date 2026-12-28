@@ -535,7 +535,7 @@ fn sidebar(out: &mut String, state: &Plist) {
     // A dictionary keyed by UUID encodes as an array of keys and values in turn.
     let viewed = state.get("viewedAt").map_or(&[][..], Plist::as_array);
     let mut first = true;
-    for pair in viewed.chunks_exact(2) {
+    for pair in viewed.as_chunks::<2>().0 {
         if let (Some(id), Plist::Date(at)) = (pair[0].as_str(), &pair[1]) {
             if !first {
                 out.push(',');

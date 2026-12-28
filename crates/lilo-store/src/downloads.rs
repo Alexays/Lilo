@@ -160,7 +160,7 @@ impl Downloads {
         self.rows.get(&id)
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
@@ -331,7 +331,6 @@ fn record(bytes: &[u8]) -> Option<(i64, Record, &[u8])> {
 #[cfg(test)]
 mod tests {
     use std::fs::OpenOptions;
-    use std::io::Write as _;
 
     use super::*;
 

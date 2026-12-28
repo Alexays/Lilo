@@ -44,7 +44,7 @@ fn color(context: &Context, dir: &Path, png: &[u8]) -> Result<&'static str> {
         size,
     )?;
     let mut pixels = vec![0; 40000];
-    page.draw_rgba(0, &mut pixels, 100, 100, 400, 0)?;
+    page.draw_rgba(0, &mut pixels, 100, 100, 400)?;
     let pixel = |(x, y): (usize, usize)| {
         let i = (100 * y + x) * 4;
         [pixels[i], pixels[i + 1], pixels[i + 2]]

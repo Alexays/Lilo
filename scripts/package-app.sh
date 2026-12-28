@@ -41,11 +41,9 @@ done
 # The setups' icons and the release's media (make release-media-stage).
 ditto lilo-ui/public "$RESOURCES/chrome-ui"
 /bin/rm -f "$RESOURCES/chrome-ui/release-media/.gitkeep"
-# Stitch maps ICU's data from here (sdk/README.md of Stitch).
-install -m 644 "$PROGRAMS/icudtl.dat" "$RESOURCES/icudtl.dat"
 install -m 644 LICENSE THIRD-PARTY-NOTICES.md "$SOURCE/Lilo.sdef" "$RESOURCES/"
 # What the system reads of the Shortcuts actions (crates/lilo-app/build.rs), the same for every architecture.
-ACTIONS="$(ls -td "$CARGO_TARGET_DIR"/*-apple-darwin/embed/build/lilo-app-*/out/Metadata.appintents | head -1)"
+ACTIONS="$(/usr/bin/find "$CARGO_TARGET_DIR"/*-apple-darwin/embed/build -maxdepth 4 -type d -name Metadata.appintents -exec /bin/ls -td {} + | head -1)"
 ditto "$ACTIONS" "$RESOURCES/Metadata.appintents"
 for language in "$SOURCE/"*.lproj; do
     mkdir "$RESOURCES/${language##*/}"
@@ -97,7 +95,7 @@ if grep -n '\$(' "$PLIST"; then
     exit 1
 fi
 
-# The hardened runtime even ad hoc, so that a missing entitlement shows before a release. Only V8's hosts get JIT.
+# The hardened runtime even ad hoc, so that a missing entitlement shows before a release. Only the JS engine's hosts get JIT.
 sign() { codesign --force --sign "$IDENTITY" --options runtime $([ "$IDENTITY" = - ] || echo --timestamp) "$@"; }
 sign --entitlements "$SOURCE/Helper.entitlements" "$APP/Contents/MacOS/stitch-helper"
 sign "$APP/Contents/MacOS/"{stitch-media,stitch-rtc,stitch-gpu,lilo-mcp}

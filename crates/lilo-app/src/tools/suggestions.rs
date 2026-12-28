@@ -128,7 +128,7 @@ impl Host {
             LARGEST,
             move |found| {
                 super::back(window, move |window| {
-                    let found = found.map(|found| parse(&found.body)).unwrap_or_default();
+                    let found = found.map_or_default(|found| parse(&found.body));
                     chrome::send(window.id, &answer(&query, &found));
                     window.next_suggestions()
                 });

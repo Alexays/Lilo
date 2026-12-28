@@ -133,7 +133,7 @@ fn a_snapshot_brings_back_the_screen_and_its_history() {
 fn keys_and_pastes_follow_what_the_program_asked() {
     let mut term = terminal(20, 3);
     let key = |term: &Terminal, code, text, mods, option_is_meta| {
-        let plain = Some('b').filter(|_| code == "KeyB");
+        let plain = (code == "KeyB").then_some('b');
         let key = Key {
             code,
             text,

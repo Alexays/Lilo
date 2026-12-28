@@ -116,8 +116,7 @@ pub fn sidebar(
         let mut container = |label| {
             let at = containers.iter().position(|id| id.as_str() == Some(label));
             at.and_then(|at| containers.get(at + 1)?.as_str())
-                .map(|id| items.children(id, 0))
-                .unwrap_or_default()
+                .map_or_default(|id| items.children(id, 0))
         };
         let (pinned, unpinned) = (container("pinned"), container("unpinned"));
         let info = space.get("customInfo");

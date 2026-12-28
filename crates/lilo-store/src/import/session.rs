@@ -56,8 +56,10 @@ fn text(bytes: &[u8], at: usize, unit: usize) -> Option<(&[u8], usize)> {
 
 fn utf16(bytes: &[u8]) -> String {
     let units = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c));
     char::decode_utf16(units)
         .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect()

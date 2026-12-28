@@ -120,7 +120,7 @@ pub(crate) fn receive(
             continue;
         };
         let id = NEXT.with(|next| next.replace(next.get() + 1));
-        let tab = tab.map(format_id).unwrap_or_default();
+        let tab = tab.map_or_default(format_id);
         let mut msg = format!(r#"{{"event":"permissionRequest","requestId":"{id}","tabId":"{tab}","type":"{kind}","origin":"#).into_bytes();
         json::string(&mut msg, &origin);
         msg.push(b'}');

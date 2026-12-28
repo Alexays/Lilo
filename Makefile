@@ -28,7 +28,7 @@ GHOSTTY_DIR := build/ghostty
 # Marks a libghostty-vt whose archive exports only ghostty_* (VT_LOCALIZE).
 VT_STAMP := Vendor/.ghostty-vt-sha
 # Stitch, the engine: the commit Cargo.toml pins, which cargo builds with Lilo.
-STITCH_COMMIT := b212f1ba85844ab60dc12350445ac3abf3cdd5ab
+STITCH_COMMIT := 2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b
 # Chromium's DevTools front end, which web tabs open: the devtools-frontend.zip of a Chromium snapshot.
 DEVTOOLS_FRONTEND_REVISION := 1751934
 DEVTOOLS_FRONTEND_SHA256 := 8a788d2a61323e58b974b751071d781d358c64e4c6e7f1e54519c51de8cd073a
@@ -280,29 +280,10 @@ devtools-frontend:
 	/bin/mv -f "$$out/devtools-frontend/front_end" Vendor/devtools-frontend && /bin/rm -rf "$$out" "$$zip"; \
 	echo $(DEVTOOLS_FRONTEND_SHA256) > $(DEVTOOLS_FRONTEND_STAMP)
 
-# Stitch's build inputs for $$arch, read from its source at $$stitch: the V8, WebRTC and ANGLE archives its Makefile pins
-# for it (V8_ARCHIVE_SHA256, WEBRTC_ARCHIVE_SHA256, ANGLE_ARCHIVE_SHA256 and their _X86_64), which must then be in
-# V8_ARCHIVE_DIR, WEBRTC_ARCHIVE_DIR and ANGLE_ARCHIVE_DIR, and ICU's data. V8_ARCHIVE_SHA256_X86_64 given to this make
-# names one for a commit that pins none. Without a pin, the v8 crate's prebuilt archive, which its build script refuses
-# for x86_64 on Apple silicon (it expects the arm64 checksum). The v8 crate publishes no binding for its sandbox on
-# macOS: as Stitch's Makefile does, both CPUs take the one of pointer compression alone, which differs only in what
-# Stitch does not read. No sccache: it serves the v8 crate from its cache without hashing the V8 archive bundled into
-# it, so a changed archive would not be linked.
-STITCH_ENV = v8=$$(sed -n '/^name = "v8"$$/{n;s/^version = "\(.*\)"$$/\1/p;}' "$$stitch/Cargo.lock"); \
-	binding=$$(ls $${CARGO_HOME:-$$HOME/.cargo}/registry/src/*/v8-$$v8/gen/src_binding_ptrcomp_release_aarch64-apple-darwin.rs 2>/dev/null | head -1); \
-	if [ -n "$$binding" ]; then export RUSTY_V8_SRC_BINDING_PATH="$$binding"; \
-	else export RUSTY_V8_SRC_BINDING_URL=https://github.com/denoland/rusty_v8/releases/download/v$$v8/src_binding_ptrcomp_release_aarch64-apple-darwin.rs; fi; \
-	icu=$$(sed -n 's/^ICU_DATA_SHA256 := //p' "$$stitch/Makefile"); \
-	export STITCH_ICU_DATA=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/icudtl-$$icu.dat; \
-	pin=$$(sed -n "s/^V8_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" "$$stitch/Makefile"); \
-	[ $$arch = x86_64 ] && [ -z "$$pin" ] && pin='$(V8_ARCHIVE_SHA256_X86_64)'; \
-	unset RUSTY_V8_ARCHIVE RUSTY_V8_ARCHIVE_SHA256; \
-	if [ -n "$$pin" ]; then \
-		archive=$${V8_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/v8}/librusty_v8-$$pin.a.gz; \
-		[ -f "$$archive" ] || { echo "make: no V8 archive $$archive: run make v8-archive in a Stitch checkout at $(STITCH_COMMIT)." >&2; exit 1; }; \
-		export RUSTY_V8_ARCHIVE="$$archive" RUSTY_V8_ARCHIVE_SHA256="$$pin"; \
-	fi; \
-	rtc=$$(sed -n "s/^WEBRTC_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" "$$stitch/Makefile"); \
+# Stitch's build inputs for $$arch, read from its source at $$stitch: the WebRTC and ANGLE archives its Makefile pins
+# for it (WEBRTC_ARCHIVE_SHA256, ANGLE_ARCHIVE_SHA256 and their _X86_64), which must then be in WEBRTC_ARCHIVE_DIR and
+# ANGLE_ARCHIVE_DIR.
+STITCH_ENV = rtc=$$(sed -n "s/^WEBRTC_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" "$$stitch/Makefile"); \
 	export STITCH_WEBRTC_ARCHIVE=$${WEBRTC_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/webrtc}/webrtc-$$rtc.tar.gz; \
 	angle=$$(sed -n "s/^ANGLE_ARCHIVE_SHA256$$([ $$arch = x86_64 ] && echo _X86_64) := //p" "$$stitch/Makefile"); \
 	export STITCH_ANGLE_ARCHIVE=$${ANGLE_ARCHIVE_DIR:-$$HOME/Library/Caches/stitch/angle}/angle-$$angle.tar.gz; \
@@ -368,7 +349,6 @@ app: vt-build devtools-frontend $(UI_BUNDLE)
 		($(STITCH_ENV); cargo build --bins --profile embed --locked $(CORE_CONFIG) --target $$arch-apple-darwin -p lilo-app -p lilo-helpers $(addprefix -p ,$(APP_HELPERS))); \
 	done; \
 	$(foreach program,lilo-app lilo-mcp $(APP_HELPERS),lipo -create $(foreach arch,$(STITCH_ARCHS),"$$CARGO_TARGET_DIR/$(arch)-apple-darwin/embed/$(program)") -output $$programs/$(program);) \
-	/bin/cp -f "$$CARGO_TARGET_DIR/$(firstword $(STITCH_ARCHS))-apple-darwin/embed/icudtl.dat" $$programs/; \
 	LILO_SIGN_IDENTITY='$(LILO_SIGN_IDENTITY)' scripts/package-app.sh $$programs '$(APP_BUNDLE)' $(if $(NIGHTLY),nightly)
 
 ## Build Lilo.app and install it as /Applications/Lilo.app, replacing the DMG's copy
@@ -385,9 +365,9 @@ nightly: app
 nightly-install: NIGHTLY := 1
 nightly-install: install
 
-## Download the engine's prebuilt V8, WebRTC and ANGLE archives of both architectures (GH_TOKEN: Stitch is private)
+## Download the engine's prebuilt WebRTC and ANGLE archives of both architectures (GH_TOKEN: Stitch is private)
 stitch-archives:
-	@$(CORE_STITCH); $(MAKE) --no-print-directory -C "$$stitch" v8-archive-fetch webrtc-archive-fetch angle-archive-fetch
+	@$(CORE_STITCH); $(MAKE) --no-print-directory -C "$$stitch" webrtc-archive-fetch angle-archive-fetch
 
 # Run make app first. Its own cargo profile is the checks': only the example is compiled here.
 ## Check the packaged app on a throwaway folder, home and keychain: a page, DevTools, a terminal, lilo-mcp (NIGHTLY=1 for the Nightly)

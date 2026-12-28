@@ -19,13 +19,12 @@ fn id_time_map(value: &Value<'_>, key: &str) -> HashMap<Id, f64> {
     value
         .get(key)
         .and_then(Value::as_object)
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .iter()
                 .filter_map(|(k, v)| Some((parse_id(k)?, v.as_f64().filter(|n| n.is_finite())?)))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn parse_grace(payload: &Value<'_>) -> GracePeriods {

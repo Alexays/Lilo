@@ -142,9 +142,8 @@ impl App {
         }
         let within = |app: &Self| {
             let mut places = app.places(session);
-            let own = folder
-                .map(|folder| profile.core.open_tabs_in(space, Some(folder)))
-                .unwrap_or_default();
+            let own =
+                folder.map_or_default(|folder| profile.core.open_tabs_in(space, Some(folder)));
             places.retain(|place| place.isolated || own.contains(&place.tab));
             places
         };
@@ -229,9 +228,7 @@ impl App {
     fn places(&self, session: u64) -> Vec<Place> {
         let members = self.agents.members.borrow();
         let member = members.iter().find(|member| member.session.id == session);
-        member
-            .map(|member| self.agent_tabs(member))
-            .unwrap_or_default()
+        member.map_or_default(|member| self.agent_tabs(member))
     }
 
     /// The tab of the agent's own that `number` names: it reaches no other.

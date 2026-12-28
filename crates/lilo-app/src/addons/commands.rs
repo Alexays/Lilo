@@ -84,7 +84,7 @@ impl App {
                 }
             }
             let owner = profile.core.profile_id();
-            let error = Some(&*error).filter(|_| !runs);
+            let error = (!runs).then_some(&*error);
             let told = action == "install" && self.end_install(owner, &id, error);
             if action != "reinstall" && !told {
                 acknowledge(&id, action, error);

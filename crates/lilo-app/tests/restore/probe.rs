@@ -86,7 +86,7 @@ pub fn open(context: &Context) -> Result<ScriptedPage<'_>> {
 pub fn drain(page: &mut ScriptedPage<'_>, mut inspect: impl FnMut(&json::Value<'_>)) -> Result<()> {
     let ui = page.ui_handle();
     ui.call_global(0, "__lilo.receive", r#"{"event":"end"}"#)?;
-    page.draw_rgba(1, &mut [0; 4], 1, 1, 4, 0)?;
+    page.draw_rgba(1, &mut [0; 4], 1, 1, 4)?;
     let mut end = false;
     ui.drain_messages(|_, raw| {
         let msg = json::parse(raw).unwrap();

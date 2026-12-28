@@ -578,7 +578,7 @@ impl App {
             "clients" => clients,
             "drivers" => Json::Object(drivers.into_iter().map(driver).collect()),
             "agentsSpaceIds" => spaces.into_iter().map(format_id).collect::<Vec<_>>(),
-            "agentsProfileId" => home.agents_profile().map(format_id).unwrap_or_default(),
+            "agentsProfileId" => home.agents_profile().map_or_default(format_id),
             "hiddenAgentsSpaceIds" => hidden,
             "isolatedSpaceIds" => isolated,
             "moods" => Json::Object(moods.into_iter().map(mood).collect()),

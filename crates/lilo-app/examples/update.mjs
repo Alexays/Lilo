@@ -32,7 +32,6 @@ function bundle(at, build) {
   fs.mkdirSync(resources);
   fs.copyFileSync(join(programs, "examples/update"), join(at, "Contents/MacOS/Example"));
   execFileSync("strip", ["-S", join(at, "Contents/MacOS/Example")]);
-  fs.copyFileSync(join(programs, "icudtl.dat"), join(resources, "icudtl.dat"));
   fs.cpSync("build/chrome-ui", join(resources, "chrome-ui"), { recursive: true });
   const about = { build, data, feed: `${origin}/appcast.xml`, key };
   fs.writeFileSync(join(resources, "package.json"), JSON.stringify(about));

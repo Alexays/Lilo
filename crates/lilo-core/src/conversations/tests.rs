@@ -554,7 +554,7 @@ fn the_user_s_prompt_takes_the_place_of_the_agent_s_unless_it_keeps_its_own() {
         let prompt = new
             .get("params")
             .and_then(|params| params.get("systemPrompt"));
-        let said = prompt.map(value::text).unwrap_or_default();
+        let said = prompt.map_or_default(value::text);
         assert_eq!(!wanted.is_empty(), !said.is_empty(), "{kind} {said}");
         assert!(said.contains(wanted), "{said}");
     }
