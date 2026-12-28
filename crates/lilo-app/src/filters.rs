@@ -277,9 +277,11 @@ fn compose(settings: &Settings, dir: &Path, languages: &[String]) -> (Vec<String
         if let Ok(text) = fs::read_to_string(file(dir, &url)) {
             lists.push(if url.starts_with(TRUSTED) {
                 format!("!#trusted on\n{text}\n!#trusted off")
-            } else {
+            } else if text.contains("!#trusted") {
                 // Another list cannot claim the trust itself.
                 text.replace("!#trusted", "! #trusted")
+            } else {
+                text
             });
         }
     }
@@ -328,7 +330,9 @@ fn save(dir: &Path, lists: &[(String, Vec<u8>)], now: i64) -> io::Result<bool> {
     };
     for (url, bytes) in lists {
         let path = file(dir, url);
-        if fs::read(&path).ok().as_ref() != Some(bytes) {
+        let same = fs::metadata(&path).is_ok_and(|meta| meta.len() == bytes.len() as u64)
+            && fs::read(&path).ok().as_deref() == Some(bytes.as_slice());
+        if !same {
             keep(&path, bytes)?;
             changed = true;
         }
@@ -407,6 +411,9 @@ impl App {
         if !on(settings, "contentBlockerEnabled") {
             return self.tell_lists();
         }
+        let Some(profile) = self.profiles.opened().first().map(|p| p.web.handle()) else {
+            return;
+        };
         if self.lists.updating.replace(true) {
             return self.lists.again.set(true);
         }
@@ -415,9 +422,6 @@ impl App {
             dir: self.lists_dir(),
             came: Mutex::default(),
         });
-        let Some(profile) = self.profiles.opened().first().map(|p| p.web.handle()) else {
-            return;
-        };
         for url in sources(settings, &WindowApp::languages()) {
             let (held, name) = (Arc::clone(&round), url.clone());
             // A request that cannot start drops its answer, and its hold with it.
@@ -562,6 +566,12 @@ mod tests {
         let (lists, _) = compose(&settings, &dir, &[]);
         assert_eq!(lists[0], "!#trusted on\n||a.test^\n!#trusted off");
         assert_eq!(lists[1], "! #trusted on\n");
+
+        // An untrusted list without `!#trusted` passes through verbatim.
+        let clean = (format!("{EASYLIST}easylist.txt"), b"||ads.test^\n".to_vec());
+        assert!(save(&dir, &[clean], 8_000).unwrap());
+        let (lists, _) = compose(&settings, &dir, &[]);
+        assert_eq!(lists[1], "||ads.test^\n");
 
         settings.set("blockerTrackers", Some("false"));
         settings.set("blockerCookieNotices", Some("false"));
