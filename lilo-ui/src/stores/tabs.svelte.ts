@@ -21,7 +21,7 @@ export type TabState = BridgeTabSnapshot;
 
 export function activateTab(id: string): void {
 	// Hiding a closed favorite first would destroy the view Stitch can transfer to the page.
-	clearTabPreview(getTabPreviewTabId() !== id);
+	clearTabPreview(getTabPreviewTabId() !== id, id);
 	if (optimisticallyActivateTab(getActiveSpaceId(), id)) tabActions.switchTo(id);
 }
 

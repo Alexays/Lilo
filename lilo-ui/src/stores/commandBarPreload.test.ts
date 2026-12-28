@@ -5,7 +5,10 @@ import type { BridgeInitialStatePayload } from "../lib/bridge/protocol";
 import { tab } from "./testFixtures";
 import { freshStores, stubBridgeWindow } from "./testHarness";
 
-async function withBar(settings: Record<string, string> = {}) {
+async function withBar(
+	settings: Record<string, string> = {},
+	activeUrl = "",
+) {
 	// In the test, not a beforeEach: tests share one process, and a top-level hook runs around every file's tests.
 	mock.timers.reset();
 	mock.timers.enable({ apis: ["setTimeout"] });
@@ -27,7 +30,7 @@ async function withBar(settings: Record<string, string> = {}) {
 		sidebarVisible: true,
 		spaces: [{ id: "home", name: "Home", icon: "🏠", color: "#5865f2", profileId: "personal", isPrivate: false, sortOrder: 0 }],
 		profiles: [{ id: "personal", name: "Personal", isDefault: true }],
-		tabs: [tab("blank", "home", { title: "New Tab", url: "" })],
+		tabs: [tab("blank", "home", { title: activeUrl ? "Page" : "New Tab", url: activeUrl })],
 		treeItems: [],
 	} as unknown as BridgeInitialStatePayload;
 	spaces.applySpaceInitialState(initial);
@@ -39,7 +42,7 @@ async function withBar(settings: Record<string, string> = {}) {
 	).window.__lilo!.receive;
 	receive({ event: "settingsLoaded", settings });
 	const preloads = () => sent.filter((message) => message.action === "preloadTopHit").map((message) => message.payload.url);
-	return { bar, receive, preloads };
+	return { bar, receive, preloads, sent };
 }
 
 const video = (visitCount: number) => ({
@@ -65,6 +68,16 @@ test("a site visited often preloads once typing settles, and is dropped when the
 
 	bar.executeSelected();
 	assert.deepEqual(preloads(), ["https://www.videos.example/", ""]);
+});
+
+test("Cmd+T over a non-blank tab flags preloadTopHit with newTab", async () => {
+	const { bar, receive, sent } = await withBar({}, "https://active.example/");
+	bar.openCommandBar("", false, false, true);
+	bar.setQuery("vid");
+	receive({ event: "historyResults", query: "vid", results: [video(12)] });
+	mock.timers.tick(150);
+	const hit = sent.find((message) => message.action === "preloadTopHit");
+	assert.deepEqual(hit?.payload, { url: "https://www.videos.example/", newTab: true });
 });
 
 test("no preload for a site seen once, a search, a page matched by its title, or with the setting off", async () => {

@@ -67,6 +67,7 @@
         url: tab.url ?? "",
         favicon: faviconOf(tab),
         glance: (tab.isPinned || tab.isBookmarked) && tab.kind === "web" && !!tab.url && !active,
+        active,
       },
       e.currentTarget,
     )}

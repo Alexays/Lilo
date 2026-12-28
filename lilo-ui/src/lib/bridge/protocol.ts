@@ -727,6 +727,8 @@ export interface BridgeCommandPayloadMap {
 	restoreArchivedTabs: { ids: string[] };
 	clearArchivedTabs: EmptyPayload;
 	requestTabPreview: { tabId: string };
+	/** Readies a hovered tab (waking a frozen view or warming its origin); an empty `id` lets it rest. */
+	prepareTab: { id: string };
 	// Shows a saved tab's live page in the hover card's surface, until hideTabGlance.
 	showTabGlance: { tabId: string };
 	hideTabGlance: EmptyPayload;
@@ -850,7 +852,7 @@ export interface BridgeCommandPayloadMap {
 	searchHistory: { query: string };
 	searchSuggestions: { query: string; engine: string };
 	/** The command bar's top hit to load out of sight; an empty `url` drops it. */
-	preloadTopHit: { url: string };
+	preloadTopHit: { url: string; newTab?: boolean };
 	deleteHistoryEntry: { url: string; query: string };
 	loadHistoryPage: { requestId: number; before?: number } & BridgeHistoryFilter;
 	loadHistoryDiff: EmptyPayload;

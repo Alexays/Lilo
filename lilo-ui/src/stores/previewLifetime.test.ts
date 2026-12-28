@@ -53,7 +53,8 @@ test("only the current element can retire a preview, even for the same tab", asy
 			t.mock.timers.tick(1000);
 			assert.equal(store.getTabPreview(), null);
 			const pair = ["showTabGlance", "hideTabGlance"];
-			assert.deepEqual(posted.map(m => m.action), pair, JSON.stringify({ before, after }));
+			const glances = posted.filter(m => m.action === "showTabGlance" || m.action === "hideTabGlance").map(m => m.action);
+			assert.deepEqual(glances, pair, JSON.stringify({ before, after }));
 		}
 	}
 });

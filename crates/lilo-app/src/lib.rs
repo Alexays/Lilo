@@ -597,8 +597,11 @@ impl Host {
             }
             "restoreClosedTab" => self.reopen(None)?,
             "openFile" => self.open_files()?,
-            "preloadTopHit" => self.preload(url)?,
+            "preloadTopHit" => {
+                self.preload(url, payload.get("newTab").is_some_and(Value::truthy))?;
+            }
             "prepareSpaceSwitch" => self.prepare_space(id())?,
+            "prepareTab" => self.prepare_tab(id())?,
             "reportUnresponsivePage" => self.report_hang()?,
             "lockTabFolder" => {
                 if let Some(id) = id() {
@@ -771,7 +774,14 @@ impl Host {
     }
 
     fn new_tab(&self, url: &str, background: bool) -> Result<()> {
+        let early = (!background && !url.is_empty())
+            .then(|| self.take_preload(None, url))
+            .flatten();
         let id = self.core().new_tab(self.id, url, background)?;
+        if let Some(page) = early {
+            page.adopt(&self.core(), id)?;
+            self.keep_awake(id);
+        }
         if background {
             self.recent.note_background(id);
         } else {

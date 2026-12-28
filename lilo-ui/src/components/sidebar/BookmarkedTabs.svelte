@@ -344,6 +344,7 @@
                         url: bookmark.url ?? "",
                         favicon: faviconOf(bookmark),
                         glance: bookmark.kind === "web" && !!bookmark.url && bookmark.id !== activeTabId,
+                        active: bookmark.id === activeTabId,
                       },
                       e.currentTarget,
                     );

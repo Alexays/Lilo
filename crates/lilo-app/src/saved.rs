@@ -3,7 +3,7 @@ use lilo_store::tabs::Section;
 
 impl Host {
     pub(super) fn navigate_tab(&self, id: Id, url: &str) -> Result<()> {
-        let early = self.take_preload(id, url);
+        let early = self.take_preload(Some(id), url);
         let pending = page::load(id, url)?;
         self.core().edit_tabs(|tabs, _| tabs.update(id, &pending))?;
         if let Some(page) = early {

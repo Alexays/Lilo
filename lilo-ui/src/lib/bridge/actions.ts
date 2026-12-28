@@ -137,6 +137,7 @@ export const tabActions = {
 	restoreArchived: (ids: string[]): void => emit("restoreArchivedTabs", { ids }),
 	clearArchived: emitEmpty("clearArchivedTabs"),
 	requestPreview: (tabId: string): void => emit("requestTabPreview", { tabId }),
+	prepare: emitId("prepareTab"),
 	showGlance: (tabId: string): void => emit("showTabGlance", { tabId }),
 	hideGlance: emitEmpty("hideTabGlance"),
 	findInPage: (query: string, options: { caseSensitive?: boolean } = {}): void =>
@@ -313,7 +314,7 @@ export const searchActions = {
 		emit("deleteHistoryEntry", { url, query }),
 	searchSuggestions: (query: string, engine: string): void =>
 		emit("searchSuggestions", { query, engine }),
-	preloadTopHit: (url: string): void => emit("preloadTopHit", { url }),
+	preloadTopHit: (url: string, newTab?: boolean): void => emit("preloadTopHit", newTab ? { url, newTab } : { url }),
 };
 
 export const historyActions = {

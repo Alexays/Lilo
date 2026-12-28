@@ -4,13 +4,21 @@ use lilo_core::{chrome, outside::outside};
 use lilo_store::{import::host, tabs::Field};
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     fmt::Write as _,
+    time::{Duration, Instant},
 };
 use stitch_sdk::{ViewConfig, ViewHandle, ViewState, ViewVisibility, window::FileDialogOptions};
 
-/// The command bar's top hit, loading for the blank tab it would replace.
+/// How long an origin stays warm before another hover or boot preconnects it again.
+const PRECONNECT_COOLDOWN: Duration = Duration::from_secs(30);
+/// Upper bound on tracked warmed origins per window.
+const WARMED_CAP: usize = 32;
+
+/// The command bar's top hit, loading for the blank tab it would replace or for a new `Cmd+T` tab.
 struct Preload {
-    tab: Id,
+    tab: Option<Id>,
+    space: Option<Id>,
     url: String,
     page: page::Hosted,
 }
@@ -20,13 +28,62 @@ pub(super) struct Early {
     preload: RefCell<Option<Preload>>,
     /// The tab whose page runs out of sight, which its surface takes over or `rest` freezes.
     awake: Cell<Option<Id>>,
+    /// Recently preconnected origins, rate-limited and bounded so repeated hovers cost nothing.
+    warmed: RefCell<HashMap<String, Instant>>,
 }
 
 impl Early {
     pub fn clear(&self) {
         self.preload.take();
         self.awake.take();
+        self.warmed.borrow_mut().clear();
     }
+
+    /// Records `origin` as warmed at `now` and returns whether a fresh preconnect should run.
+    fn should_warm(&self, origin: &str, now: Instant) -> bool {
+        let mut warmed = self.warmed.borrow_mut();
+        if warmed
+            .get(origin)
+            .is_some_and(|at| now.saturating_duration_since(*at) < PRECONNECT_COOLDOWN)
+        {
+            return false;
+        }
+        if warmed.len() >= WARMED_CAP {
+            warmed.retain(|_, at| now.saturating_duration_since(*at) < PRECONNECT_COOLDOWN);
+            if warmed.len() >= WARMED_CAP
+                && let Some(oldest) = warmed
+                    .iter()
+                    .min_by_key(|&(_, at)| *at)
+                    .map(|(k, _)| k.clone())
+            {
+                warmed.remove(&oldest);
+            }
+        }
+        warmed.insert(origin.to_owned(), now);
+        true
+    }
+}
+
+/// Normalized `http(s)://host[:port]` origin for `preconnect`, stripping credentials, path, and query.
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = if scheme.eq_ignore_ascii_case("https") {
+        "https"
+    } else if scheme.eq_ignore_ascii_case("http") {
+        "http"
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    if host_port.is_empty()
+        || host_port
+            .bytes()
+            .any(|b| b <= b' ' || b == b'\\' || b == 0x7f)
+    {
+        return None;
+    }
+    Some(format!("{scheme}://{}", host_port.to_ascii_lowercase()))
 }
 
 /// `text` in a URL: every byte escaped but the unreserved ones and `kept`.
@@ -86,41 +143,98 @@ impl Host {
         blank.filter(|blank| *blank).map(|_| id)
     }
 
-    /// Loads `url` out of sight when the window is on a blank tab, else only connects to its site. Any other call drops
-    /// the page loaded before.
-    pub(super) fn preload(&self, url: &str) -> Result<()> {
+    /// Preconnects `url`'s origin in `private` (or the regular session), rate-limited per origin.
+    pub(super) fn warm_origin(&self, private: Option<Id>, url: &str) -> Result<()> {
+        let Some(origin) = origin_of(url) else {
+            return Ok(());
+        };
+        if !self.early.should_warm(&origin, Instant::now()) {
+            return Ok(());
+        }
+        self.session(private)?.preconnect(&origin)?;
+        Ok(())
+    }
+
+    /// Loads `url` out of sight when the window is on a blank tab or opening a new `Cmd+T` tab,
+    /// else only warms its origin. Any other call drops the page loaded before.
+    pub(super) fn preload(&self, url: &str, for_new_tab: bool) -> Result<()> {
+        let space = self.space();
+        let target_tab = self.blank_tab();
         let early = &self.early.preload;
-        if early
-            .borrow()
-            .as_ref()
-            .is_some_and(|early| early.url == url)
-        {
+        if early.borrow().as_ref().is_some_and(|early| {
+            early.url == url && early.space == space && early.tab == target_tab
+        }) {
             return Ok(());
         }
         early.take();
         if !url.starts_with("http") {
             return Ok(());
         }
-        let (profile, mut state) = self.view_context(self.private_space())?;
-        let Some(tab) = self.blank_tab() else {
-            profile.preconnect(url)?;
-            return Ok(());
-        };
+        let private = self.private_space();
+        if target_tab.is_none() && !for_new_tab {
+            return self.warm_origin(private, url);
+        }
+        let (profile, mut state) = self.view_context(private)?;
         state.visibility = ViewVisibility::Hidden;
         state.requests.permission = true;
         state.requests.geolocation = true;
         let page = page::Hosted::new(&self.core(), &ViewConfig::new(profile, url, state))?;
-        let url = url.to_owned();
-        early.replace(Some(Preload { tab, url, page }));
+        early.replace(Some(Preload {
+            tab: target_tab,
+            space,
+            url: url.to_owned(),
+            page,
+        }));
         Ok(())
     }
 
-    /// The page loaded ahead for `tab` when it goes to `url`; it runs until it is on screen.
-    pub(super) fn take_preload(&self, tab: Id, url: &str) -> Option<page::Hosted> {
+    /// The page loaded ahead for `tab` (or a new tab when `None`) when it goes to `url`.
+    pub(super) fn take_preload(&self, tab: Option<Id>, url: &str) -> Option<page::Hosted> {
+        let space = self.space();
         let early = self.early.preload.take();
-        let early = early.filter(|early| early.tab == tab && early.url == url)?;
-        self.early.awake.set(Some(tab));
+        let early =
+            early.filter(|early| early.tab == tab && early.space == space && early.url == url)?;
+        if let Some(id) = tab {
+            self.early.awake.set(Some(id));
+        }
         Some(early.page)
+    }
+
+    /// Marks `tab` as running out of sight until its surface mounts it or `rest` freezes it.
+    pub(super) fn keep_awake(&self, tab: Id) {
+        self.early.awake.set(Some(tab));
+    }
+
+    /// Readies a hovered tab: wakes a loaded frozen view offscreen, or warms the origin of an
+    /// unloaded tab or favorite. Passing `None` lets any prepared tab rest.
+    pub(super) fn prepare_tab(&self, tab: Option<Id>) -> Result<()> {
+        self.rest();
+        let Some(id) = tab.filter(|&id| chrome::displaying(id).is_none()) else {
+            return Ok(());
+        };
+        if page::view(id).is_some() {
+            self.set_visibility(id, ViewVisibility::Visible)?;
+            self.early.awake.set(Some(id));
+            return Ok(());
+        }
+        let target = self.core().with_tabs(|tabs| {
+            if tabs.locked(id) {
+                return None;
+            }
+            let node = tabs.node(id)?;
+            let tab = node.tab()?;
+            let web = matches!(tab.get(Field::Kind), None | Some("web"));
+            let url = tab.get(Field::Url).filter(|url| web && !url.is_empty())?;
+            let private = tabs
+                .space(node.space)
+                .is_some_and(|space| space.props.private)
+                .then_some(node.space);
+            Some((private, url.to_owned()))
+        });
+        if let Some((private, url)) = target {
+            let _ = self.warm_origin(private, &url);
+        }
+        Ok(())
     }
 
     /// Wakes the page a slide to `space` ends on, so that it is laid out when it shows. Any call puts the last one back.
@@ -150,9 +264,11 @@ impl Host {
             // Its page can have ended meanwhile.
             let _ = self.set_visibility(id, ViewVisibility::Frozen);
         }
-        let active = self.active();
+        let (active, space) = (self.active(), self.space());
         let mut early = self.early.preload.borrow_mut();
-        drop(early.take_if(|early| Some(early.tab) != active));
+        drop(early.take_if(|early| {
+            early.space != space || early.tab.is_some_and(|tab| Some(tab) != active)
+        }));
     }
 
     /// What the page of `id` does while no surface shows it.
@@ -221,5 +337,37 @@ mod tests {
     fn a_file_s_address_escapes_what_a_url_reads() {
         let path = "/a b/é#1?.html";
         assert_eq!(escaped(path, b'/'), "/a%20b/%C3%A9%231%3F.html");
+    }
+
+    #[test]
+    fn origin_of_normalizes_http_and_strips_credentials_and_path() {
+        assert_eq!(
+            origin_of("HTTPS://user:pw@GitHub.COM:443/org/repo?x=1#top").as_deref(),
+            Some("https://github.com:443")
+        );
+        assert_eq!(
+            origin_of("http://Example.ORG/path").as_deref(),
+            Some("http://example.org")
+        );
+        assert_eq!(origin_of("file:///tmp/a.html"), None);
+        assert_eq!(origin_of("about:blank"), None);
+        assert_eq!(origin_of("https://bad host/"), None);
+    }
+
+    #[test]
+    fn early_warm_rate_limits_and_bounds_tracked_origins() {
+        let early = Early::default();
+        let t0 = Instant::now();
+        assert!(early.should_warm("https://a.example", t0));
+        assert!(!early.should_warm("https://a.example", t0 + Duration::from_secs(10)));
+        assert!(early.should_warm("https://a.example", t0 + PRECONNECT_COOLDOWN));
+
+        for i in 0..40 {
+            early.should_warm(
+                &format!("https://s{i}.example"),
+                t0 + PRECONNECT_COOLDOWN + Duration::from_millis(i),
+            );
+        }
+        assert!(early.warmed.borrow().len() <= WARMED_CAP);
     }
 }

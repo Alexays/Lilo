@@ -329,7 +329,7 @@ function computeResults(options: { pinSelection?: boolean } = {}): void {
 	_preloadTimer = setTimeout(() => {
 		_preloadTimer = null;
 		_preloadURL = preloadURL;
-		searchActions.preloadTopHit(preloadURL);
+		searchActions.preloadTopHit(preloadURL, preloadURL ? _createOnSubmit : false);
 	}, 150);
 }
 

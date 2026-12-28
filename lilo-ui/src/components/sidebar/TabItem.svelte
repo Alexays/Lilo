@@ -471,6 +471,7 @@
           url: tab.url ?? "",
           favicon: isTerminal ? "" : faviconOf(tab),
           glance: (tab.isPinned || tab.isBookmarked) && tab.kind === "web" && !!tab.url && !isActive,
+          active: isActive,
         },
         e.currentTarget,
       );

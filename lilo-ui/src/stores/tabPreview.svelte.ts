@@ -7,6 +7,7 @@ import type { BridgeTerminalPrompt } from "../lib/bridge/protocol";
 import { getSetting } from "./settings.svelte";
 
 const TAB_PREVIEW_HOVER_DELAY_MS = 520;
+const TAB_PREPARE_HOVER_DELAY_MS = 70;
 const TAB_PREVIEW_CACHE_TTL_MS = 30_000;
 // A new hover can reuse an old image immediately and refresh it once.
 const TAB_PREVIEW_REFRESH_MS = 1_000;
@@ -25,6 +26,7 @@ interface TabPreviewTarget {
 	favicon?: string;
 	/** A pinned tab or a favorite: the card embeds its live page. */
 	glance?: boolean;
+	active?: boolean;
 }
 
 interface ShownTabPreview {
@@ -53,6 +55,8 @@ let _preview = $state.raw<ShownTabPreview | null>(null);
 const previewTabId = $derived(_preview?.tabId ?? null);
 let hovered: { target: TabPreviewTarget; source: HTMLElement; delayElapsed: boolean } | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+let warmTimer: ReturnType<typeof setTimeout> | null = null;
+let warmedTabId: string | null = null;
 let inFlight: { tabId: string; url: string; at: number } | null = null;
 
 on("tabPreviewReady", (data) => {
@@ -133,6 +137,14 @@ export function hoverTabPreview(target: TabPreviewTarget, source: HTMLElement): 
 	}
 	clearTabPreview();
 	hovered = { target, source, delayElapsed: false };
+	if (!target.active && target.url) {
+		warmTimer = setTimeout(() => {
+			warmTimer = null;
+			if (hovered?.target.id !== target.id) return;
+			warmedTabId = target.id;
+			tabActions.prepare(target.id);
+		}, TAB_PREPARE_HOVER_DELAY_MS);
+	}
 	hoverTimer = setTimeout(() => {
 		hoverTimer = null;
 		if (hovered) hovered.delayElapsed = true;
@@ -164,8 +176,14 @@ on("tabGlanceEnded", () => {
 });
 
 /** Hide the card and cancel any pending hover. An in-flight request just fills the cache. */
-export function clearTabPreview(hideGlance = true): void {
+export function clearTabPreview(hideGlance = true, keepPreparedId?: string): void {
 	if (hideGlance && _preview?.glance) tabActions.hideGlance();
+	if (warmTimer !== null) clearTimeout(warmTimer);
+	warmTimer = null;
+	if (warmedTabId !== null) {
+		if (warmedTabId !== keepPreparedId) tabActions.prepare("");
+		warmedTabId = null;
+	}
 	presence.focus = false;
 	holdTabPreview();
 	if (hoverTimer !== null) clearTimeout(hoverTimer);
