@@ -119,7 +119,9 @@ pub(crate) fn changed(view: ViewHandle, state: &PageState, changes: u32) {
                 let mut event = format!(r#"{{"event":"findInPageResult","matchFound":{},"matchCount":{count},"matchIndex":{index},"query":"#, count > 0).into_bytes();
                 json::string(&mut event, &s.query);
                 event.push(b'}');
-                deliver(window.page, std::str::from_utf8(&event).unwrap());
+                if let Ok(text) = std::str::from_utf8(&event) {
+                    deliver(window.page, text);
+                }
             }
         }
     });

@@ -437,11 +437,14 @@ pub(super) fn ordered(tabs: &Tabs, regular: bool) -> Vec<(i64, Id)> {
 pub(super) fn space_list(out: &mut Vec<u8>, tabs: &Tabs, ids: Vec<(i64, Id)>, profile: Option<Id>) {
     out.push(b'[');
     for (_, id) in ids {
+        let Some(space) = tabs.space(id) else {
+            continue;
+        };
         if out.last() != Some(&b'[') {
             out.push(b',');
         }
         out.push(b'{');
-        space_fields(out, id, profile, &tabs.space(id).unwrap().props);
+        space_fields(out, id, profile, &space.props);
         out.push(b'}');
     }
     out.push(b']');

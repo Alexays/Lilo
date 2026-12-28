@@ -181,7 +181,9 @@ impl Host {
             self.peek.replace(self, None)?;
             chrome::send(self.id, Self::PEEK_CLOSED);
         }
-        let page = self.peek.owned.take().expect("mounted Peek");
+        let Some(page) = self.peek.owned.take() else {
+            return Ok(());
+        };
         page.adopt(&self.core(), id)?;
         self.show()
     }

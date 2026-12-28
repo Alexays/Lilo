@@ -574,7 +574,9 @@ impl Little {
                 core.edit_tabs(|tabs, _| tabs.update(id, &title))?;
             }
             self.window.unembed_view(self.child, "page")?;
-            let page = self.page.take().expect("the page shown");
+            let Some(page) = self.page.take() else {
+                return Ok(());
+            };
             page.adopt(&core, id)?;
             host.show()?;
         } else {
