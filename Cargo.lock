@@ -60,16 +60,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "app_units"
-version = "0.7.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "467b60e4ee6761cd6fd4e03ea58acefc8eec0d1b1def995c1b3b783fa7be8a60"
-dependencies = [
- "num-traits",
- "serde",
-]
-
-[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -625,7 +615,7 @@ dependencies = [
 [[package]]
 name = "harfrust"
 version = "0.12.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "bitflags",
  "bytemuck",
@@ -1810,7 +1800,7 @@ checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 [[package]]
 name = "rav1d"
 version = "1.1.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "bitflags",
  "cc",
@@ -1932,7 +1922,7 @@ dependencies = [
 [[package]]
 name = "rustls"
 version = "0.23.46"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "aws-lc-rs",
  "once_cell",
@@ -2012,7 +2002,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 [[package]]
 name = "ruzstd"
 version = "0.9.1"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 
 [[package]]
 name = "ryu"
@@ -2199,12 +2189,12 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 [[package]]
 name = "stitch-ac3"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 
 [[package]]
 name = "stitch-angle"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "stitch-hack",
  "stitch-webgl",
@@ -2213,7 +2203,7 @@ dependencies = [
 [[package]]
 name = "stitch-av1"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "rav1d",
 ]
@@ -2221,7 +2211,7 @@ dependencies = [
 [[package]]
 name = "stitch-awake"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "block2",
  "dispatch2",
@@ -2234,7 +2224,7 @@ dependencies = [
 [[package]]
 name = "stitch-bindings"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "encoding_rs",
  "rustc-hash 2.1.5",
@@ -2260,7 +2250,7 @@ dependencies = [
 [[package]]
 name = "stitch-bytes"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "memmap2",
  "stitch-hack",
@@ -2269,7 +2259,7 @@ dependencies = [
 [[package]]
 name = "stitch-cpu"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "libc",
  "stitch-hack",
@@ -2278,7 +2268,7 @@ dependencies = [
 [[package]]
 name = "stitch-dom"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "meega-rows",
  "rustc-hash 2.1.5",
@@ -2291,7 +2281,7 @@ dependencies = [
 [[package]]
 name = "stitch-dts"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "fearless_simd",
 ]
@@ -2299,13 +2289,11 @@ dependencies = [
 [[package]]
 name = "stitch-embed"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "app_units",
  "aws-lc-rs",
  "block2",
  "dispatch2",
- "euclid",
  "indexmap",
  "jni-sys",
  "kurbo",
@@ -2335,6 +2323,7 @@ dependencies = [
  "stitch-engine",
  "stitch-extensions",
  "stitch-filter",
+ "stitch-geom",
  "stitch-gpu",
  "stitch-hack",
  "stitch-host",
@@ -2359,11 +2348,9 @@ dependencies = [
 [[package]]
 name = "stitch-engine"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "app_units",
  "encoding_rs",
- "euclid",
  "flate2",
  "gif",
  "icu_casemap",
@@ -2379,6 +2366,7 @@ dependencies = [
  "stitch-cpu",
  "stitch-dom",
  "stitch-filter",
+ "stitch-geom",
  "stitch-hack",
  "stitch-html",
  "stitch-jpeg",
@@ -2398,7 +2386,7 @@ dependencies = [
 [[package]]
 name = "stitch-extensions"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "aws-lc-rs",
  "flate2",
@@ -2414,7 +2402,7 @@ dependencies = [
 [[package]]
 name = "stitch-filter"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "bytemuck",
  "foldhash",
@@ -2427,9 +2415,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "stitch-geom"
+version = "1.0.0"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
+dependencies = [
+ "stitch-hack",
+]
+
+[[package]]
 name = "stitch-gpu"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "block2",
  "libc",
@@ -2450,7 +2446,7 @@ dependencies = [
 [[package]]
 name = "stitch-hack"
 version = "0.1.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "arrayvec",
  "aws-lc-rs",
@@ -2474,7 +2470,6 @@ dependencies = [
  "log",
  "memchr",
  "miniz_oxide 0.9.1",
- "num-traits",
  "objc2",
  "objc2-app-kit",
  "objc2-core-audio-types",
@@ -2503,7 +2498,7 @@ dependencies = [
 [[package]]
 name = "stitch-helper"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "libc",
  "stitch-bindings",
@@ -2530,7 +2525,7 @@ dependencies = [
 [[package]]
 name = "stitch-host"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "icu_properties",
  "libc",
@@ -2557,7 +2552,7 @@ dependencies = [
 [[package]]
 name = "stitch-html"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "encoding_rs",
  "memchr",
@@ -2570,15 +2565,15 @@ dependencies = [
 [[package]]
 name = "stitch-inspect"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "euclid",
  "png",
  "sha1",
  "stitch-bytes",
  "stitch-cpu",
  "stitch-dom",
  "stitch-engine",
+ "stitch-geom",
  "stitch-hack",
  "stitch-html",
  "stitch-json",
@@ -2589,12 +2584,12 @@ dependencies = [
 [[package]]
 name = "stitch-ipc"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "euclid",
  "libc",
  "stitch-bytes",
  "stitch-engine",
+ "stitch-geom",
  "stitch-hack",
  "stitch-json",
  "stitch-link",
@@ -2607,7 +2602,7 @@ dependencies = [
 [[package]]
 name = "stitch-jpeg"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "fearless_simd",
  "memchr",
@@ -2616,7 +2611,7 @@ dependencies = [
 [[package]]
 name = "stitch-js"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "meega",
  "meega-inspector",
@@ -2628,16 +2623,14 @@ dependencies = [
 [[package]]
 name = "stitch-json"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 
 [[package]]
 name = "stitch-layout"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "app_units",
  "bytemuck",
- "euclid",
  "fdeflate",
  "harfrust",
  "icu_casemap",
@@ -2653,6 +2646,7 @@ dependencies = [
  "stitch-bytes",
  "stitch-cpu",
  "stitch-dom",
+ "stitch-geom",
  "stitch-hack",
  "stitch-style",
  "stitch-sys",
@@ -2662,7 +2656,7 @@ dependencies = [
 [[package]]
 name = "stitch-link"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "libc",
  "stitch-hack",
@@ -2671,7 +2665,7 @@ dependencies = [
 [[package]]
 name = "stitch-loader"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "libc",
  "sha2",
@@ -2685,7 +2679,7 @@ dependencies = [
 [[package]]
 name = "stitch-media"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "libc",
  "miniz_oxide 0.9.1",
@@ -2701,12 +2695,12 @@ dependencies = [
 [[package]]
 name = "stitch-mpeg4"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 
 [[package]]
 name = "stitch-names"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "stitch-bytes",
  "stitch-hack",
@@ -2715,7 +2709,7 @@ dependencies = [
 [[package]]
 name = "stitch-net"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "aws-lc-rs",
  "brotli-decompressor",
@@ -2743,14 +2737,13 @@ dependencies = [
 [[package]]
 name = "stitch-paint"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "app_units",
- "euclid",
  "kurbo",
  "rustc-hash 2.1.5",
  "skrifa",
  "stitch-dom",
+ "stitch-geom",
  "stitch-hack",
  "stitch-layout",
  "stitch-style",
@@ -2761,7 +2754,7 @@ dependencies = [
 [[package]]
 name = "stitch-player"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "fearless_simd",
  "stitch-av1",
@@ -2771,7 +2764,7 @@ dependencies = [
 [[package]]
 name = "stitch-pool"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "stitch-cpu",
  "stitch-hack",
@@ -2780,10 +2773,8 @@ dependencies = [
 [[package]]
 name = "stitch-raster"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "app_units",
- "euclid",
  "fearless_simd",
  "kurbo",
  "png",
@@ -2791,6 +2782,7 @@ dependencies = [
  "skrifa",
  "stitch-bytes",
  "stitch-dom",
+ "stitch-geom",
  "stitch-hack",
  "stitch-layout",
  "stitch-paint",
@@ -2800,10 +2792,8 @@ dependencies = [
 [[package]]
 name = "stitch-render"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "app_units",
- "euclid",
  "fearless_simd",
  "image-webp",
  "kurbo",
@@ -2816,6 +2806,7 @@ dependencies = [
  "stitch-bytes",
  "stitch-cpu",
  "stitch-dom",
+ "stitch-geom",
  "stitch-hack",
  "stitch-layout",
  "stitch-paint",
@@ -2828,7 +2819,7 @@ dependencies = [
 [[package]]
 name = "stitch-rtc"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "cc",
  "stitch-hack",
@@ -2840,7 +2831,7 @@ dependencies = [
 [[package]]
 name = "stitch-sdk"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "gif",
  "stitch-embed",
@@ -2853,16 +2844,15 @@ dependencies = [
 [[package]]
 name = "stitch-style"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
- "app_units",
- "euclid",
  "hashbrown 0.17.2",
  "icu_properties",
  "icu_segmenter",
  "rustc-hash 2.1.5",
  "smallvec",
  "stitch-dom",
+ "stitch-geom",
  "stitch-hack",
  "stitch-loader",
  "stitch-url",
@@ -2871,7 +2861,7 @@ dependencies = [
 [[package]]
 name = "stitch-surface"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "kurbo",
  "libc",
@@ -2895,7 +2885,7 @@ dependencies = [
 [[package]]
 name = "stitch-svg"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "kurbo",
  "stitch-dom",
@@ -2908,7 +2898,7 @@ dependencies = [
 [[package]]
 name = "stitch-swift"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "stitch-json",
 ]
@@ -2916,7 +2906,7 @@ dependencies = [
 [[package]]
 name = "stitch-sys"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "libc",
  "objc2-core-foundation",
@@ -2928,7 +2918,7 @@ dependencies = [
 [[package]]
 name = "stitch-translate"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "stitch-hack",
 ]
@@ -2936,7 +2926,7 @@ dependencies = [
 [[package]]
 name = "stitch-url"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
@@ -2945,12 +2935,11 @@ dependencies = [
 [[package]]
 name = "stitch-webapi"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "aws-lc-rs",
  "aws-lc-sys",
  "encoding_rs",
- "euclid",
  "fearless_simd",
  "flate2",
  "getrandom 0.4.4",
@@ -2961,6 +2950,7 @@ dependencies = [
  "stitch-bytes",
  "stitch-dom",
  "stitch-engine",
+ "stitch-geom",
  "stitch-gpu",
  "stitch-hack",
  "stitch-html",
@@ -2975,7 +2965,7 @@ dependencies = [
 [[package]]
 name = "stitch-webgl"
 version = "1.0.0"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "stitch-hack",
 ]
@@ -3231,7 +3221,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "wgpu"
 version = "30.0.2"
-source = "git+https://github.com/Alexays/Stitch.git?rev=2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b#2d5b8cc9444bef6385310d94dcbeefdacc6e7a2b"
+source = "git+https://github.com/Alexays/Stitch.git?rev=2d707b2ae70bddcb37c0f5a327233fa3f0f8df44#2d707b2ae70bddcb37c0f5a327233fa3f0f8df44"
 dependencies = [
  "arrayvec",
  "bitflags",
