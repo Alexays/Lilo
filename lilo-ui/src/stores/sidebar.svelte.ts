@@ -140,12 +140,13 @@ const sameViewFlags = (a: BridgeTabSnapshot, b: BridgeTabSnapshot): boolean =>
 	a.isBookmarked === b.isBookmarked &&
 	a.isClosed === b.isClosed;
 
-const sameSnapshot = (a: BridgeTabSnapshot, b: BridgeTabSnapshot): boolean => {
-	const keys = Object.keys(b) as (keyof BridgeTabSnapshot)[];
-	return (
-		keys.length === Object.keys(a).length &&
-		keys.every((key) => Object.is(a[key], b[key]))
-	);
+const sameValue = (a: unknown, b: unknown): boolean =>
+	Object.is(a, b) ||
+	(typeof a === "object" && a !== null && typeof b === "object" && b !== null && JSON.stringify(a) === JSON.stringify(b));
+
+const sameRecord = (a: object, b: object): boolean => {
+	const keys = Object.keys(b);
+	return keys.length === Object.keys(a).length && keys.every((k) => sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 };
 
 function openTab(view: SidebarView, id: string): BridgeTabSnapshot | undefined {
@@ -217,7 +218,10 @@ type TabInitialStatePayload = Pick<
 	"activeSpaceId" | "activeTabId" | "spaces" | "tabs" | "favicons"
 >;
 
-export function applySidebarTabInitialState(data: TabInitialStatePayload): void {
+/** Applies tabs, folders and treeItems of initialState in one pass, building SidebarView once. */
+export function applySidebarInitialState(
+	data: TabInitialStatePayload & Partial<Pick<BridgeInitialStatePayload, "folders" | "treeItems">>,
+): void {
 	const activeSpaceId = data.activeSpaceId || "";
 	holdFavicons(data.favicons);
 	bySpace.clear();
@@ -225,16 +229,21 @@ export function applySidebarTabInitialState(data: TabInitialStatePayload): void 
 
 	if (activeSpaceId) {
 		const tabs = data.tabs.map(coerceTabSnapshot);
+		const folders = (data.folders || []).map(coerceTabFolderSnapshot);
+		const treeItems = data.treeItems || [];
 		bySpace.set(activeSpaceId, {
 			tabs,
 			activeTabId: resolveActiveTabId(tabs, data.activeTabId || ""),
 			hydrated: true,
-			folders: [],
-			treeItems: [],
-			view: computeSidebarView(tabs, [], []),
+			folders,
+			treeItems,
+			view: computeSidebarView(tabs, folders, treeItems),
 		});
 	}
 }
+
+export const applySidebarTabInitialState = (data: TabInitialStatePayload): void =>
+	applySidebarInitialState({ ...data, folders: [], treeItems: [] });
 
 export function applySidebarFolderInitialState(
 	data: BridgeInitialStatePayload,
@@ -248,6 +257,15 @@ export function applySidebarFolderInitialState(
 				? (data.folders || []).map(coerceTabFolderSnapshot)
 				: [];
 		const treeItems = space.id === activeSpaceId ? data.treeItems || [] : [];
+		if (
+			folders.length === 0 &&
+			treeItems.length === 0 &&
+			current.folders.length === 0 &&
+			current.treeItems.length === 0
+		) {
+			ensureSpaceSidebar(space.id);
+			continue;
+		}
 		bySpace.set(space.id, {
 			...current,
 			folders,
@@ -313,7 +331,7 @@ function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void 
 		const tab = withRuntime(coerceTabSnapshot(raw));
 		// A space switch resends every tab: keeping the unchanged ones' identity spares their rows.
 		const previous = previousById?.get(tab.id);
-		return previous && sameSnapshot(previous, tab) ? previous : tab;
+		return previous && sameRecord(previous, tab) ? previous : tab;
 	});
 	const tabIds = new Set(tabs.map((tab) => tab.id));
 
@@ -354,7 +372,8 @@ function replaceSpaceFromFullState(state: BridgeSpaceBrowserStatePayload): void 
 				(item.parentFolderId ?? null) === (held.parentFolderId ?? null)
 			);
 		}) &&
-		JSON.stringify(folders) === JSON.stringify(existing.folders);
+		folders.length === existing.folders.length &&
+		folders.every((folder, index) => sameRecord(folder, existing.folders[index]));
 	const view = unchanged ? existing.view : computeSidebarView(tabs, folders, treeItems);
 	const activeTabId = holdActivation(spaceId, view, state.activeTabId, existing?.activeTabId);
 	if (!unchanged) bySpace.set(spaceId, { tabs, activeTabId, hydrated: true, folders, treeItems, view });

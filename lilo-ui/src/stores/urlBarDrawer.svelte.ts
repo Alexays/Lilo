@@ -232,18 +232,15 @@ export function getPageZoom(fallback: number): number {
 	return _pageZoom && _pageZoom.tabId === getActiveTabId() ? _pageZoom.level : fallback;
 }
 
-/** Whether an address details card or drawer is mounted, so the sidebar lets it overflow without a broad CSS :has(). */
-export function hasOpenUrlSurface(): boolean {
-	return _openSurfaceCount > 0;
-}
+export const hasOpenUrlSurface = (): boolean => _openSurfaceCount > 0;
 
 /** Attachment keeping `_openSurfaceCount` in sync with the DOM lifetime of `.url-details` and `.url-drawer`. */
 export function trackOpenUrlSurface(): () => void {
 	_openSurfaceCount += 1;
-	let released = false;
+	let open = true;
 	return () => {
-		if (released) return;
-		released = true;
-		_openSurfaceCount = Math.max(0, _openSurfaceCount - 1);
+		if (!open) return;
+		open = false;
+		_openSurfaceCount -= 1;
 	};
 }

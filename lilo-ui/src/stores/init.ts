@@ -39,7 +39,7 @@ import { initUndoToastStore } from "./undoToast.svelte";
 import { initCaptureCardStore } from "./captureCard.svelte";
 import { initUrlBarDrawerStore } from "./urlBarDrawer.svelte";
 import { initFolderLockStore, setBiometricsAvailable } from "./folderLock.svelte";
-import { applySidebarFolderInitialState, applySidebarTabInitialState } from "./sidebar.svelte";
+import { applySidebarInitialState } from "./sidebar.svelte";
 import { initTabStore } from "./tabs.svelte";
 import { applyUIInitialState, initUIStore } from "./ui.svelte";
 import { applyTabLayoutInitialState, initTabLayoutStore } from "./tabLayout.svelte";
@@ -103,8 +103,7 @@ const CRITICAL_STATE_APPLIERS: InitialStateApplier[] = [
 	applyTabLayoutInitialState,
 	applySpaceInitialState,
 	applyProfileInitialState,
-	applySidebarTabInitialState,
-	applySidebarFolderInitialState,
+	applySidebarInitialState,
 	applyCommandBarInitialState,
 ];
 
