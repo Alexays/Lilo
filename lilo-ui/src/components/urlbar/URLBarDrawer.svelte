@@ -10,6 +10,7 @@
     pinSiteDrawer,
     setPopupBlockedDrawerOpen,
     setSiteDrawerOpen,
+    trackOpenUrlSurface,
     type UrlBarDrawer,
   } from "../../stores/urlBarDrawer.svelte";
   import type SiteDrawer from "./SiteDrawer.svelte";
@@ -78,6 +79,7 @@
     class:wide={shown.kind === "site"}
     role="group"
     onpointerdown={pinSiteDrawer}
+    {@attach trackOpenUrlSurface}
     {@attach shown.kind === "site" &&
       dismissable({ onDismiss: () => setSiteDrawerOpen(false), ignore: ".url-display", escape: true })}
     {@attach shown.kind === "popupBlocked" &&

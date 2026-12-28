@@ -21,6 +21,7 @@
   import { getActiveSpaceId } from "../../stores/spaces.svelte";
   import { getReadyUpdate } from "../../stores/settings.svelte";
   import { getMeeting } from "../../stores/meeting.svelte";
+  import { hasOpenUrlSurface } from "../../stores/urlBarDrawer.svelte";
   import { areTrafficLightsVisible, isSidebarVisible } from "../../stores/ui.svelte";
   import { getAddressPlacement, getTabPosition, hasPageToolbar, isAddressInPageToolbar, isAddressInRightTabs, isAddressVisible } from "../../stores/tabLayout.svelte";
   import { pressTabsHeader } from "../../stores/tabEdgeDrag.svelte";
@@ -110,7 +111,7 @@
   });
 </script>
 
-<div class="sidebar-viewport">
+<div class="sidebar-viewport" class:url-surface-open={hasOpenUrlSurface()}>
   <div
     class="sidebar-layout"
     class:pushed={isOverlayPanelOpen}
@@ -219,7 +220,7 @@
 
   /* The address details card or drawer grows past a narrow sidebar, over the page; the clip only matters while
      a side panel slides, which the card never shows over. */
-  .sidebar-viewport:has(:global(.url-details, .url-drawer)) {
+  .sidebar-viewport.url-surface-open {
     overflow: visible;
     contain: layout style;
     /* The containment makes this a stacking context: over the sibling resize handle, so the card covers it. */
@@ -254,7 +255,7 @@
     margin-left: auto;
   }
 
-  .compact-header .sidebar-header:has(.page-actions) :global(.nav-controls) {
+  .compact-header .sidebar-header.address-hidden :global(.nav-controls) {
     margin-left: 0;
   }
 

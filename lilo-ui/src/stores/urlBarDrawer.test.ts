@@ -99,3 +99,20 @@ test("an agent's action question shows ahead of an extension's prompt, which wai
 	drawer.respondToPermissionRequest(asked, false);
 	assert.equal(drawer.getActiveUrlBarDrawer()?.kind, "extensionPermission", "the extension's prompt is next, not lost");
 });
+
+test("open url surface tracking stays balanced across overlapping surfaces and idempotent cleanup", async () => {
+	const { drawer } = await loadDrawerStore();
+	assert.equal(drawer.hasOpenUrlSurface(), false);
+
+	const releaseDetails = drawer.trackOpenUrlSurface();
+	assert.equal(drawer.hasOpenUrlSurface(), true);
+	const releaseDrawer = drawer.trackOpenUrlSurface();
+	assert.equal(drawer.hasOpenUrlSurface(), true);
+
+	releaseDetails();
+	releaseDetails();
+	assert.equal(drawer.hasOpenUrlSurface(), true, "duplicate cleanup must not decrement the other surface");
+
+	releaseDrawer();
+	assert.equal(drawer.hasOpenUrlSurface(), false);
+});

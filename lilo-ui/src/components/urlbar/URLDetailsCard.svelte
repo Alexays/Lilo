@@ -33,6 +33,7 @@
 
 <script lang="ts">
   import { prefersReducedMotion } from "../../lib/motion/reducedMotion";
+  import { trackOpenUrlSurface } from "../../stores/urlBarDrawer.svelte";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
 
@@ -54,8 +55,9 @@
   role="group"
   aria-label={title || location.before + location.strong + location.after}
   transition:fly={{ y: -4, duration: prefersReducedMotion() ? 0 : 160, easing: cubicOut }}
+  {@attach trackOpenUrlSurface}
 >
-  <div class="heading">
+  <div class="heading" class:untitled={!title}>
     {#if title}<div class="title">{title}</div>{/if}
     <div class="location" class:code={location.code}>{location.before}<b>{location.strong}</b>{location.after}</div>
   </div>
@@ -171,7 +173,7 @@
   }
 
   /* A terminal's folder is the card's title: it reads like one. */
-  .heading:not(:has(.title)) .location.code {
+  .heading.untitled .location.code {
     font-size: var(--font-size-sm);
     color: var(--text-secondary);
   }
