@@ -125,7 +125,7 @@
   let folded = $state(false);
   const FOLD_MIN_WIDTH = 112;
   const FOLDED_WIDTH = 32;
-  const FOLDABLE = ".today-list > .strip-slot:not(.active, .icon-only):not(:has(> .strip-folder, > .strip-split, > .strip-conversation.active))";
+  const FOLDABLE = ".today-list > .strip-slot:not(.active, .icon-only, .group-slot, .active-conversation)";
 
   function measureEdges(): void {
     if (!scrollerEl) return;
@@ -245,12 +245,14 @@
   {@const zone = zoneRef(section)}
   {@const iconOnly = section !== "unpinned"}
   {@const zoneItems = getZoneItems(zone, baseItems[section])}
-  {#snippet slotContent(item: SidebarDndItem)}
+  {#snippet slotContent(
+    item: SidebarDndItem,
+    folder: ReturnType<typeof view.foldersById.get>,
+    conversation: TabState | undefined,
+  )}
     {#if isShadowItem(item)}
       <div class="strip-placeholder" aria-hidden="true"></div>
     {:else if item.kind === "folder"}
-      {@const folder = view.foldersById.get(item.id)}
-      {@const conversation = folder ? getConversationTab(folder.id, spaceId) : undefined}
       {#if folder && conversation}
         {#await import("./StripConversation.svelte") then { default: StripConversation }}
           <StripConversation {folder} tab={conversation} pages={folderTabs(folder.id).filter((tab) => tab.id !== conversation.id)} activeTabId={shownActiveId} />
@@ -267,25 +269,35 @@
   {/snippet}
   {#if baseItems[section].length > FLIP_MAX_ANIMATED_ITEMS}
     {#each zoneItems as item (item.id)}
+      {@const shadow = isShadowItem(item)}
+      {@const folder = !shadow && item.kind === "folder" ? view.foldersById.get(item.id) : undefined}
+      {@const conversation = folder ? getConversationTab(folder.id, spaceId) : undefined}
       <div
         class="strip-slot"
         class:icon-only={iconOnly}
-        class:active={item.id === shownActiveId && item.kind !== "folder" && !isShadowItem(item) && view.tabsById.has(item.id) && !(addressInActiveTab && !iconOnly)}
-        use:dndItem={{ item, zoneId: zone.id, disabled: isShadowItem(item), onCancel: resetSidebarDrag }}
+        class:group-slot={!!folder && !conversation}
+        class:active-conversation={!!conversation && conversation.id === shownActiveId}
+        class:active={item.id === shownActiveId && item.kind !== "folder" && !shadow && view.tabsById.has(item.id) && !(addressInActiveTab && !iconOnly)}
+        use:dndItem={{ item, zoneId: zone.id, disabled: shadow, onCancel: resetSidebarDrag }}
       >
-        {@render slotContent(item)}
+        {@render slotContent(item, folder, conversation)}
       </div>
     {/each}
   {:else}
     {#each zoneItems as item (item.id)}
+      {@const shadow = isShadowItem(item)}
+      {@const folder = !shadow && item.kind === "folder" ? view.foldersById.get(item.id) : undefined}
+      {@const conversation = folder ? getConversationTab(folder.id, spaceId) : undefined}
       <div
         class="strip-slot"
         class:icon-only={iconOnly}
-        class:active={item.id === shownActiveId && item.kind !== "folder" && !isShadowItem(item) && view.tabsById.has(item.id) && !(addressInActiveTab && !iconOnly)}
+        class:group-slot={!!folder && !conversation}
+        class:active-conversation={!!conversation && conversation.id === shownActiveId}
+        class:active={item.id === shownActiveId && item.kind !== "folder" && !shadow && view.tabsById.has(item.id) && !(addressInActiveTab && !iconOnly)}
         animate:translateFlip={{ duration: prefersReducedMotion() ? 0 : flipDurationForSidebarDndItem(item, { recentlyDraggedId: getRecentlyDroppedId(), itemCount: zoneItems.length }), easing: springEase }}
-        use:dndItem={{ item, zoneId: zone.id, disabled: isShadowItem(item), onCancel: resetSidebarDrag }}
+        use:dndItem={{ item, zoneId: zone.id, disabled: shadow, onCancel: resetSidebarDrag }}
       >
-        {@render slotContent(item)}
+        {@render slotContent(item, folder, conversation)}
       </div>
     {/each}
   {/if}
@@ -638,7 +650,7 @@
   }
 
   /* FOLDABLE in the script: an inactive tab or conversation pill, folded to its icon. */
-  .folded .today-list > .strip-slot:not(.active, .icon-only):not(:has(> :global(.strip-folder), > :global(.strip-split), > :global(.strip-conversation.active))) {
+  .folded .today-list > .strip-slot:not(.active, .icon-only, .group-slot, .active-conversation) {
     flex: none;
     width: 32px;
     min-width: 32px;
@@ -651,8 +663,7 @@
   }
 
   .strip-slot.icon-only,
-  .strip-slot:has(> :global(.strip-folder)),
-  .strip-slot:has(> :global(.strip-split)) {
+  .strip-slot.group-slot {
     flex: none;
     min-width: 32px;
   }
