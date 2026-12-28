@@ -1176,8 +1176,14 @@ pub fn place(profile: u64, incoming: Vec<(u64, PlacedTab)>, mute_reply_raw: u64)
     if status == StitchStatus::Ok {
         let mut profiles = PROFILES.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(state) = profiles.as_mut().and_then(|map| map.get_mut(&profile)) {
-            let live_views: HashSet<u64> = incoming.iter().map(|&(v, _)| v).collect();
-            state.last_placements.retain(|v, _| live_views.contains(v));
+            if incoming.len() <= 32 {
+                state
+                    .last_placements
+                    .retain(|v, _| incoming.iter().any(|&(live, _)| live == *v));
+            } else {
+                let live_views: HashSet<u64> = incoming.iter().map(|&(v, _)| v).collect();
+                state.last_placements.retain(|v, _| live_views.contains(v));
+            }
             for (view, placed) in incoming {
                 state.last_placements.insert(view, placed);
             }
@@ -1196,6 +1202,9 @@ fn compute_placement_batch(
     incoming: &[(u64, PlacedTab)],
     force_all_changed: bool,
 ) -> Vec<StitchTabPlacement> {
+    if incoming.is_empty() {
+        return Vec::new();
+    }
     let profiles = PROFILES.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(state) = profiles.as_ref().and_then(|map| map.get(&profile)) else {
         return incoming
@@ -1206,6 +1215,30 @@ fn compute_placement_batch(
             })
             .collect();
     };
+
+    // Fast path: index shifts only happen when an existing tab changed index inside the same window.
+    // Common settlements (idle ticks, tab switches, mute/audible updates, appends) skip all scratch maps.
+    let any_index_change = incoming.iter().any(|&(view, tab)| {
+        state
+            .last_placements
+            .get(&view)
+            .is_some_and(|prev| prev.window == tab.window && prev.index != tab.index)
+    });
+    if !any_index_change {
+        let mut batch = Vec::new();
+        for &(view, tab) in incoming {
+            if !force_all_changed && state.last_placements.get(&view) == Some(&tab) {
+                continue;
+            }
+            let is_shift = tab.flags & STITCH_EXTENSION_TAB_INDEX_SHIFT != 0;
+            batch.push(StitchTabPlacement {
+                view: StitchView { raw: view },
+                tab: tab.to_raw(is_shift),
+            });
+        }
+        drop(profiles);
+        return batch;
+    }
 
     // Identify tabs whose index changed within the same window. If multiple tabs shifted by the
     // same delta (+/- 1) because another tab moved, inserted, or closed, mark shifted neighbors.
@@ -2438,6 +2471,58 @@ mod tests {
             0,
             "shifted neighbor 20 suppresses spurious onMoved"
         );
+
+        unregister_profile(profile);
+    }
+
+    #[test]
+    fn place_tabs_fast_path_skips_unchanged_and_emits_only_changed_flags() {
+        let profile = test_profile_id();
+        register_profile(profile, false, None);
+        let tab = |index: i32, flags: u32| PlacedTab {
+            window: 1,
+            index,
+            opener: -1,
+            group: -1,
+            split_view: -1,
+            flags,
+        };
+        {
+            let mut profiles = PROFILES.lock().unwrap();
+            let state = profiles.as_mut().unwrap().get_mut(&profile).unwrap();
+            state.last_placements.insert(10, tab(0, TAB_ACTIVE));
+            state.last_placements.insert(20, tab(1, 0));
+            drop(profiles);
+        }
+
+        assert!(
+            compute_placement_batch(profile, &[], false).is_empty(),
+            "empty incoming returns empty batch"
+        );
+        assert!(
+            compute_placement_batch(profile, &[(10, tab(0, TAB_ACTIVE)), (20, tab(1, 0))], false)
+                .is_empty(),
+            "unchanged placements emit nothing"
+        );
+
+        // Pure tab switch: only flags change, indices stay identical.
+        let batch =
+            compute_placement_batch(profile, &[(10, tab(0, 0)), (20, tab(1, TAB_ACTIVE))], false);
+        assert_eq!(batch.len(), 2);
+        assert!(
+            batch
+                .iter()
+                .all(|p| p.tab.flags & STITCH_EXTENSION_TAB_INDEX_SHIFT == 0)
+        );
+
+        // Appending a new tab at the end does not shift existing tabs.
+        let batch = compute_placement_batch(
+            profile,
+            &[(10, tab(0, TAB_ACTIVE)), (20, tab(1, 0)), (30, tab(2, 0))],
+            false,
+        );
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].view.raw, 30);
 
         unregister_profile(profile);
     }
