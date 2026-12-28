@@ -281,6 +281,11 @@ stitch-surface {
   height: 100%;
 }
 
+/* Match the app's theme before a hosted page delivers its first frame, while blank tabs stay transparent. */
+stitch-surface[role="document"] {
+  background: var(--bg-primary);
+}
+
 html, body {
   background: transparent;
   height: 100vh;
