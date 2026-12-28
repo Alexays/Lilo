@@ -11,6 +11,7 @@
 //! Record, little endian: kind (u8). `PUT`: checked (i64), then the lengths of the site, color, icon url, type and
 //! bytes (u32 each), then their bytes. `REMOVE`: site length (u32), site.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io;
@@ -340,10 +341,10 @@ impl Favicons {
     pub fn get(&mut self, key: &str) -> Option<&Icon> {
         let icon = self.icons.get_mut(key)?;
         if icon.used != self.newest {
-            self.order.remove(&icon.used);
+            let owned = self.order.remove(&icon.used).unwrap_or_else(|| key.into());
             self.newest += 1;
             icon.used = self.newest;
-            self.order.insert(icon.used, key.into());
+            self.order.insert(icon.used, owned);
         }
         Some(icon)
     }
@@ -456,16 +457,21 @@ impl Favicons {
             if site.is_empty() || !seen.insert(site) {
                 continue;
             }
-            let key = key(partition, site);
+            let key: Cow<'_, str> = match partition {
+                Some(partition) => Cow::Owned(format!("{partition}/{site}")),
+                None => Cow::Borrowed(site),
+            };
             if let Some(window) = window
                 && self
                     .sent
                     .get(&window)
-                    .is_some_and(|lists| lists[list as usize].contains(key.as_str()))
+                    .is_some_and(|lists| lists[list as usize].contains(key.as_ref()))
             {
                 continue;
             }
-            let Some(icon) = self.get(&key) else { continue };
+            let Some(icon) = self.get(key.as_ref()) else {
+                continue;
+            };
             if !first {
                 out.push(b',');
             }
@@ -474,7 +480,7 @@ impl Favicons {
             out.push(b':');
             icon.write_data_url(out);
             if let Some(window) = window {
-                self.sent.entry(window).or_default()[list as usize].insert(key.into());
+                self.sent.entry(window).or_default()[list as usize].insert(key.into_owned().into());
             }
         }
         out.push(b'}');

@@ -87,10 +87,14 @@ pub fn site_host(url: &str) -> String {
     let host = authority
         .rsplit_once('@')
         .map_or(authority, |(_, host)| host);
-    let host = host.to_lowercase();
-    match host.strip_prefix("www.") {
-        Some(site) => site.to_owned(),
-        None => host,
+    let host = host
+        .get(..4)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("www."))
+        .map_or(host, |_| &host[4..]);
+    if host.is_ascii() {
+        host.to_ascii_lowercase()
+    } else {
+        host.to_lowercase()
     }
 }
 
@@ -849,14 +853,22 @@ impl Snapshot {
     pub fn matching(&self, terms: &[String]) -> Vec<u32> {
         let mut hits: Option<Vec<u32>> = None;
         for term in terms {
+            if hits.as_ref().is_some_and(Vec::is_empty) {
+                break;
+            }
             let pages = self.matches(term);
-            hits = Some(match hits {
-                None => pages,
-                Some(previous) => previous
-                    .into_iter()
-                    .filter(|p| pages.binary_search(p).is_ok())
-                    .collect(),
-            });
+            match &mut hits {
+                None => hits = Some(pages),
+                Some(previous) => {
+                    let mut at = 0;
+                    previous.retain(|&p| {
+                        while at < pages.len() && pages[at] < p {
+                            at += 1;
+                        }
+                        at < pages.len() && pages[at] == p
+                    });
+                }
+            }
         }
         hits.unwrap_or_default()
     }
@@ -887,5 +899,24 @@ impl Snapshot {
         self.holding(url)
             .into_iter()
             .find(|&index| self.bytes_at(HEADER + index as usize * PAGE) == url.as_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::site_host;
+
+    #[test]
+    fn site_host_strips_www_case_insensitively_and_keeps_port() {
+        assert_eq!(
+            site_host("https://WWW.Example.COM:8443/path?a=1"),
+            "example.com:8443"
+        );
+        assert_eq!(
+            site_host("https://user:pass@www.sub.example.org/"),
+            "sub.example.org"
+        );
+        assert_eq!(site_host("https://CAFÉ.example/menu"), "café.example");
+        assert_eq!(site_host("about:blank"), "");
     }
 }
