@@ -52,6 +52,17 @@
 </script>
 
 {#if id}
+  {#if !panel}
+    <div
+      class="popover-hit-shield"
+      aria-hidden="true"
+      onpointerdown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }}
+    ></div>
+  {/if}
   <section
     class="extension-surface float-surface"
     class:panel
@@ -90,7 +101,7 @@
   .extension-surface:not(.panel) {
     overflow: visible;
     border-radius: var(--radius-lg);
-    z-index: 65;
+    z-index: var(--z-popover);
     opacity: 0;
     transform: translateY(-6px) scale(0.97);
     transform-origin: var(--arrow-x, 50%) 0;

@@ -462,6 +462,15 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   color: var(--text-primary);
 }
 
+/* Intercepts pointer events behind floating popovers so hovers and clicks never bleed into the page. */
+.popover-hit-shield {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-popover) - 1);
+  background: transparent;
+  pointer-events: auto;
+}
+
 /* Opens from its anchor with the pop motion of utilities.css; `--pop-y: 6px` when it opens upward. */
 .float-popover {
   display: flex;

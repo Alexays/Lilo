@@ -107,6 +107,16 @@
 </script>
 
 <div
+  class="popover-hit-shield"
+  aria-hidden="true"
+  onpointerdown={(e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onclose();
+  }}
+  use:portal
+></div>
+<div
   class="extensions-popover float-surface float-popover"
   out:popoverOut|global
   role="menu"
