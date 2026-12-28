@@ -133,6 +133,118 @@ fn match_range(query: &[u16], target: &[u16], start: usize, end: usize) -> Optio
     Some(FuzzyMatch { score, highlights })
 }
 
+/// Appends lowercased UTF-16 code units of `text` to `out` without intermediate String allocation.
+fn push_lower_utf16(text: &str, out: &mut Vec<u16>) {
+    if text.is_ascii() {
+        out.extend(text.bytes().map(|b| u16::from(b.to_ascii_lowercase())));
+        return;
+    }
+    let mut buf = [0u16; 2];
+    for c in text.chars() {
+        for lower in c.to_lowercase() {
+            out.extend_from_slice(lower.encode_utf16(&mut buf));
+        }
+    }
+}
+
+/// Pre-encoded lowercased UTF-16 query reused across all candidates of one search pass.
+struct PreparedQuery {
+    units: Vec<u16>,
+    words: Vec<Vec<u16>>,
+}
+
+impl PreparedQuery {
+    fn new(query: &str) -> Self {
+        let mut units = Vec::with_capacity(query.len());
+        push_lower_utf16(query, &mut units);
+        let words = query
+            .split_whitespace()
+            .map(|word| {
+                let mut w = Vec::with_capacity(word.len());
+                push_lower_utf16(word, &mut w);
+                w
+            })
+            .collect();
+        Self { units, words }
+    }
+
+    fn match_units(&self, target: &[u16], split: Option<usize>) -> Option<FuzzyMatch> {
+        if self.units.is_empty() {
+            return Some(FuzzyMatch {
+                score: 1.0,
+                highlights: Vec::new(),
+            });
+        }
+        if !is_subsequence(&self.units, target, 0, target.len()) {
+            return None;
+        }
+        let Some(split) = split.filter(|&s| s < target.len()) else {
+            return match_range(&self.units, target, 0, target.len());
+        };
+        let first = match_range(&self.units, target, 0, split);
+        let second = match_range(&self.units, target, split + 1, target.len());
+        match (first, second) {
+            (Some(f), Some(s)) => Some(if f.score >= s.score { f } else { s }),
+            (Some(f), None) => Some(f),
+            (None, Some(s)) => Some(s),
+            (None, None) => {
+                for word in &self.words {
+                    let in_first =
+                        match_range(word, target, 0, split).map_or(f64::NEG_INFINITY, |m| m.score);
+                    let in_second = match_range(word, target, split + 1, target.len())
+                        .map_or(f64::NEG_INFINITY, |m| m.score);
+                    if in_first.max(in_second) < 0.0 {
+                        return None;
+                    }
+                }
+                match_range(&self.units, target, 0, target.len())
+            }
+        }
+    }
+
+    fn match_str(
+        &self,
+        target: &str,
+        split: Option<usize>,
+        scratch: &mut Vec<u16>,
+    ) -> Option<FuzzyMatch> {
+        if self.units.is_empty() {
+            return Some(FuzzyMatch {
+                score: 1.0,
+                highlights: Vec::new(),
+            });
+        }
+        scratch.clear();
+        push_lower_utf16(target, scratch);
+        self.match_units(scratch, split)
+    }
+
+    /// Matches against `"{title} {url}"` without allocating a concatenated `String`.
+    fn match_pair(
+        &self,
+        title: &str,
+        url: &str,
+        scratch: &mut Vec<u16>,
+    ) -> Option<(FuzzyMatch, usize)> {
+        if self.units.is_empty() {
+            return Some((
+                FuzzyMatch {
+                    score: 1.0,
+                    highlights: Vec::new(),
+                },
+                title.encode_utf16().count(),
+            ));
+        }
+        scratch.clear();
+        push_lower_utf16(title, scratch);
+        let split = scratch.len();
+        scratch.push(u16::from(b' '));
+        push_lower_utf16(url, scratch);
+        self.match_units(scratch, Some(split))
+            .map(|matched| (matched, split))
+    }
+}
+
 /// In-order match of `query` in `target` (lowercased internally). With `split = Some(idx)` (UTF-16
 /// offset of the `' '` separator), fields before and after score apart and the better score wins.
 pub fn fuzzy_match(query: &str, target: &str, split: Option<usize>) -> Option<FuzzyMatch> {
@@ -142,36 +254,9 @@ pub fn fuzzy_match(query: &str, target: &str, split: Option<usize>) -> Option<Fu
             highlights: Vec::new(),
         });
     }
-    let lower_q = query.to_lowercase();
-    let lower_t = target.to_lowercase();
-    let q_units: Vec<u16> = lower_q.encode_utf16().collect();
-    let t_units: Vec<u16> = lower_t.encode_utf16().collect();
-    if !is_subsequence(&q_units, &t_units, 0, t_units.len()) {
-        return None;
-    }
-    let Some(split) = split.filter(|&s| s < t_units.len()) else {
-        return match_range(&q_units, &t_units, 0, t_units.len());
-    };
-    let first = match_range(&q_units, &t_units, 0, split);
-    let second = match_range(&q_units, &t_units, split + 1, t_units.len());
-    match (first, second) {
-        (Some(f), Some(s)) => Some(if f.score >= s.score { f } else { s }),
-        (Some(f), None) => Some(f),
-        (None, Some(s)) => Some(s),
-        (None, None) => {
-            for word in lower_q.split_whitespace() {
-                let w_units: Vec<u16> = word.encode_utf16().collect();
-                let in_first = match_range(&w_units, &t_units, 0, split)
-                    .map_or(f64::NEG_INFINITY, |m| m.score);
-                let in_second = match_range(&w_units, &t_units, split + 1, t_units.len())
-                    .map_or(f64::NEG_INFINITY, |m| m.score);
-                if in_first.max(in_second) < 0.0 {
-                    return None;
-                }
-            }
-            match_range(&q_units, &t_units, 0, t_units.len())
-        }
-    }
+    let prepared = PreparedQuery::new(query);
+    let mut scratch = Vec::with_capacity(target.len());
+    prepared.match_str(target, split, &mut scratch)
 }
 
 /// Visits divided by one plus weeks since the last visit (matches `commandBarSearch.svelte.ts`).
@@ -202,12 +287,14 @@ pub fn rank_history(entries: Vec<Entry>, query: &str, now_ms: i64) -> Vec<Entry>
         return entries;
     }
     let now = now_ms as f64;
+    let prepared = PreparedQuery::new(query);
+    let mut scratch = Vec::with_capacity(256);
     let mut scored: Vec<(f64, usize, Entry)> = entries
         .into_iter()
         .enumerate()
         .map(|(idx, entry)| {
-            let title_match = fuzzy_match(query, &entry.title, None);
-            let url_match = fuzzy_match(query, &entry.url, None);
+            let title_match = prepared.match_str(&entry.title, None, &mut scratch);
+            let url_match = prepared.match_str(&entry.url, None, &mut scratch);
             let base = match (title_match, url_match) {
                 (Some(t), Some(u)) => t.score.max(u.score),
                 (Some(t), None) => t.score,
@@ -226,6 +313,7 @@ pub fn rank_history(entries: Vec<Entry>, query: &str, now_ms: i64) -> Vec<Entry>
     scored.into_iter().map(|(_, _, entry)| entry).collect()
 }
 
+#[derive(Clone)]
 struct RankedTab {
     id: Id,
     title: String,
@@ -307,6 +395,9 @@ pub(super) fn write_candidates_head(
         .and_then(parse_id)
         .or_else(|| space.and_then(|s| window.and_then(|w| tabs.active(w, s))));
 
+    let prepared = (!trimmed.is_empty()).then(|| PreparedQuery::new(trimmed));
+    let mut scratch = Vec::with_capacity(256);
+
     // 1. Fetch & rank history entries.
     let raw_history = if trimmed.is_empty() {
         history.recent_entries(history_limit)
@@ -324,7 +415,7 @@ pub(super) fn write_candidates_head(
         .into_iter()
         .enumerate()
         .map(|(order, entry)| {
-            if trimmed.is_empty() {
+            let Some(prepared) = &prepared else {
                 return RankedHistory {
                     entry,
                     score: 0.0,
@@ -332,9 +423,9 @@ pub(super) fn write_candidates_head(
                     title_highlights: Vec::new(),
                     subtitle_highlights: Vec::new(),
                 };
-            }
-            let title_m = fuzzy_match(trimmed, &entry.title, None);
-            let url_m = fuzzy_match(trimmed, &entry.url, None);
+            };
+            let title_m = prepared.match_str(&entry.title, None, &mut scratch);
+            let url_m = prepared.match_str(&entry.url, None, &mut scratch);
             let base = match (&title_m, &url_m) {
                 (Some(t), Some(u)) => t.score.max(u.score),
                 (Some(t), None) => t.score,
@@ -355,7 +446,7 @@ pub(super) fn write_candidates_head(
             }
         })
         .collect();
-    if !trimmed.is_empty() {
+    if prepared.is_some() {
         ranked_history.sort_by(|a, b| {
             b.score
                 .total_cmp(&a.score)
@@ -393,25 +484,21 @@ pub(super) fn write_candidates_head(
                 .get(Field::CustomTitle)
                 .filter(|s| !s.is_empty())
                 .or_else(|| tab.get(Field::Title))
-                .unwrap_or_default()
-                .to_owned();
-            let url = tab.get(Field::Url).unwrap_or_default().to_owned();
+                .unwrap_or_default();
+            let url = tab.get(Field::Url).unwrap_or_default();
             let is_pinned = node.section == Section::Pinned;
             let is_bookmarked = node.section == Section::Bookmarked;
             let is_closed = tab.closed();
-            let kind = tab.get(Field::Kind).unwrap_or("web").to_owned();
             let locked_root = node.parent.and_then(|p| locked_roots.get(&p).copied());
-
-            let haystack = format!("{title} {url}");
-            let title_utf16 = title.encode_utf16().count();
 
             // Locked folder check (never expose individual locked tabs).
             if let Some(root_id) = locked_root {
                 if !is_closed
-                    && !trimmed.is_empty()
                     && !matched_locked_set.contains(&root_id)
-                    && fuzzy_match(trimmed, &haystack, Some(title_utf16))
-                        .is_some_and(|m| m.score >= 0.0)
+                    && let Some(prepared) = &prepared
+                    && prepared
+                        .match_pair(title, url, &mut scratch)
+                        .is_some_and(|(m, _)| m.score >= 0.0)
                 {
                     matched_locked_set.insert(root_id);
                     matched_locked.push(root_id);
@@ -419,75 +506,63 @@ pub(super) fn write_candidates_head(
                 return;
             }
 
-            let last_active = runtime.last_active_at(id);
-            let boost = if last_active > 0.0 {
-                frecency_boost(1.0, last_active, now)
-            } else if let Some(&(visits, at)) = visits_by_url.get(&url) {
-                frecency_boost(visits, at, now)
-            } else {
-                0.0
-            };
-
-            let make_ranked = |m: Option<FuzzyMatch>| -> Option<RankedTab> {
-                if trimmed.is_empty() {
-                    return Some(RankedTab {
-                        id,
-                        title: title.clone(),
-                        url: url.clone(),
-                        is_pinned,
-                        is_closed,
-                        kind: kind.clone(),
-                        score: last_active,
-                        order: idx,
-                        title_highlights: Vec::new(),
-                        subtitle_highlights: Vec::new(),
-                    });
-                }
-                let m = m?;
-                if m.score < min_score {
-                    return None;
-                }
-                let (th, sh) = split_highlights(&m.highlights, title_utf16);
-                Some(RankedTab {
-                    id,
-                    title: title.clone(),
-                    url: url.clone(),
-                    is_pinned,
-                    is_closed,
-                    kind: kind.clone(),
-                    score: m.score + boost,
-                    order: idx,
-                    title_highlights: th,
-                    subtitle_highlights: sh,
-                })
-            };
-
-            let matched = if trimmed.is_empty() {
-                None
-            } else {
-                fuzzy_match(trimmed, &haystack, Some(title_utf16))
-            };
-
-            if !is_closed
-                && Some(id) != active_tab
-                && let Some(ranked) = make_ranked(matched.clone())
-            {
-                open_tabs.push(ranked);
+            let want_open = !is_closed && Some(id) != active_tab;
+            if is_bookmarked && !url.is_empty() {
+                seen_bookmark_urls.insert(url.to_owned());
             }
-            if is_bookmarked {
-                if !url.is_empty() {
-                    seen_bookmark_urls.insert(url.clone());
+            if !want_open && !is_bookmarked {
+                return;
+            }
+
+            let last_active = runtime.last_active_at(id);
+            let (score, title_highlights, subtitle_highlights) = if let Some(prepared) = &prepared {
+                let Some((m, title_utf16)) = prepared.match_pair(title, url, &mut scratch) else {
+                    return;
+                };
+                if m.score < min_score {
+                    return;
                 }
-                if let Some(ranked) = make_ranked(matched) {
-                    bookmarked_tabs.push(ranked);
-                }
+                let boost = if last_active > 0.0 {
+                    frecency_boost(1.0, last_active, now)
+                } else if let Some(&(visits, at)) = visits_by_url.get(url) {
+                    frecency_boost(visits, at, now)
+                } else {
+                    0.0
+                };
+                let (th, sh) = split_highlights(&m.highlights, title_utf16);
+                (m.score + boost, th, sh)
+            } else {
+                (last_active, Vec::new(), Vec::new())
+            };
+
+            let kind = tab.get(Field::Kind).unwrap_or("web");
+            let ranked = RankedTab {
+                id,
+                title: title.to_owned(),
+                url: url.to_owned(),
+                is_pinned,
+                is_closed,
+                kind: kind.to_owned(),
+                score,
+                order: idx,
+                title_highlights,
+                subtitle_highlights,
+            };
+
+            if want_open && is_bookmarked {
+                open_tabs.push(ranked.clone());
+                bookmarked_tabs.push(ranked);
+            } else if want_open {
+                open_tabs.push(ranked);
+            } else {
+                bookmarked_tabs.push(ranked);
             }
         });
     }
 
     // 3. Also include matching Chrome bookmarks not already represented as sidebar bookmarked tabs.
     let mut chrome_bookmarks: Vec<RankedBookmarkNode> = Vec::new();
-    if !trimmed.is_empty() {
+    if let Some(prepared) = &prepared {
         let mut order = 0usize;
         bookmarks.walk(|node, _| {
             let Some(url) = node.url.as_deref() else {
@@ -498,9 +573,7 @@ pub(super) fn write_candidates_head(
             }
             let idx = order;
             order += 1;
-            let haystack = format!("{} {url}", node.title);
-            let title_utf16 = node.title.encode_utf16().count();
-            if let Some(m) = fuzzy_match(trimmed, &haystack, Some(title_utf16))
+            if let Some((m, title_utf16)) = prepared.match_pair(&node.title, url, &mut scratch)
                 && m.score >= min_score
             {
                 let boost = visits_by_url
@@ -685,6 +758,32 @@ mod tests {
         // Split fields: spanning query requires each word to score >= 0 in one field.
         let target = "Alexays/Lilo: A Mac browser https://github.com/Alexays/Lilo";
         assert!(fuzzy_match("moulure porte", target, Some(27)).is_none());
+
+        // PreparedQuery::match_pair matches fuzzy_match identically across ASCII, Unicode, and multi-word queries.
+        let mut scratch = Vec::new();
+        for (query, title, url) in [
+            ("rust", "The Rust Book", "https://doc.rust.example/book"),
+            ("rock", "🚀 Rocket", "https://launch.example/rocket"),
+            ("café", "Café Menu", "https://cafe.example/menu"),
+            (
+                "lilo mac",
+                "Lilo: A Mac browser",
+                "https://lilo.example/mac",
+            ),
+            (
+                "moulure porte",
+                "Alexays/Lilo: A Mac browser",
+                "https://github.com/Alexays/Lilo",
+            ),
+        ] {
+            let prepared = PreparedQuery::new(query);
+            let joined = format!("{title} {url}");
+            let expected = fuzzy_match(query, &joined, Some(title.encode_utf16().count()));
+            let got = prepared
+                .match_pair(title, url, &mut scratch)
+                .map(|(m, _)| m);
+            assert_eq!(got, expected, "query={query:?} title={title:?}");
+        }
     }
 
     #[test]
