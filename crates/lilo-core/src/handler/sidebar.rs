@@ -335,6 +335,9 @@ fn favicons_of(
     partition: Option<&str>,
     sites: &[String],
 ) {
+    if sites.is_empty() {
+        return;
+    }
     let mark = out.len();
     out.extend_from_slice(b",\"favicons\":");
     let start = out.len();
@@ -467,6 +470,32 @@ pub(super) fn patch(
     window: u64,
     space: Id,
 ) {
+    let active = changes
+        .active
+        .iter()
+        .any(|&(at, changed, _)| at == window && changed == space);
+    // Pure tab switch: emit the sidebarChanged operation directly with zero temporary allocations.
+    if changes.entered.is_empty()
+        && changes.lists.is_empty()
+        && changes.upserted.is_empty()
+        && changes.left.is_empty()
+        && changes.tabs.is_empty()
+    {
+        if !active {
+            return;
+        }
+        out.extend_from_slice(b"{\"event\":\"browserStatePatch\",\"changedSpaceId\":");
+        write_id(out, space);
+        out.extend_from_slice(b",\"operations\":[{\"kind\":\"sidebarChanged\",\"spaceId\":");
+        write_id(out, space);
+        out.extend_from_slice(b",\"activeTabId\":");
+        match tabs.active(window, space) {
+            Some(id) => write_id(out, id),
+            None => out.extend_from_slice(b"\"\""),
+        }
+        out.extend_from_slice(b"}]}");
+        return;
+    }
     let in_space = |id: Id| tabs.node(id).is_some_and(|node| node.space == space);
     let mut items: Vec<Id> = Vec::new();
     let mut seen = HashSet::new();
@@ -529,10 +558,6 @@ pub(super) fn patch(
             }
         }
     }
-    let active = changes
-        .active
-        .iter()
-        .any(|&(at, changed, _)| at == window && changed == space);
     let mut fields: Vec<(Id, Vec<Field>)> = Vec::new();
     for &(id, field) in &changes.tabs {
         if !in_space(id) || upserted.contains(&id) {
@@ -623,12 +648,14 @@ pub(super) fn patch(
         return;
     }
     out.push(b']');
-    favicons_of(
-        out,
-        favicons,
-        window,
-        partition(tabs, space).as_deref(),
-        &sites,
-    );
+    if !sites.is_empty() {
+        favicons_of(
+            out,
+            favicons,
+            window,
+            partition(tabs, space).as_deref(),
+            &sites,
+        );
+    }
     out.push(b'}');
 }

@@ -106,13 +106,16 @@ pub fn blocked(window: u64, count: u32) {
 /// Sends each window the `mediaActivity` that `write` gives for it when it differs from its last, or `asking` its own.
 pub(crate) fn tell_media(asking: Option<u64>, write: impl Fn(u64, &mut Vec<u8>)) {
     let known: Vec<u64> = WINDOWS.with_borrow(|windows| windows.keys().copied().collect());
+    let mut event = Vec::new();
     for id in known {
-        let mut event = Vec::new();
+        event.clear();
         write(id, &mut event);
         let changed = WINDOWS.with_borrow_mut(|windows| {
             let window = windows.get_mut(&id)?;
             let changed = window.media != event;
-            window.media.clone_from(&event);
+            if changed {
+                window.media.clone_from(&event);
+            }
             Some(changed)
         });
         if changed == Some(true) || asking == Some(id) {
