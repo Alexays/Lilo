@@ -35,7 +35,7 @@
   import { getHangSeconds, getPageHang } from "../../stores/pageHang.svelte";
   import { terminalFolder, terminalTitle, formatTerminalDuration } from "../../lib/terminalTitle";
   import { titleUnread, unreadBadgeText } from "../../lib/titleUnread";
-  import { activateTab, getOpenTabs, isBlankTab, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, activateTabOnMouseDown, consumeMouseDownActivation, getOpenTabs, isBlankTab, type TabState } from "../../stores/tabs.svelte";
   import { getSpaceById } from "../../stores/spaces.svelte";
   import { isCommandBarDocked, isCommandBarOpen, openCommandBar, refocusCommandBar } from "../../stores/commandBar.svelte";
   import { cubicOut } from "svelte/easing";
@@ -95,7 +95,12 @@
 
   const tooltipURL = $derived(tooltipTabURL(tab.url));
 
+  function handleMouseDown(event: MouseEvent) {
+    if (interactive) activateTabOnMouseDown(event, tab.id, isActive);
+  }
+
   function handleClick(event: MouseEvent) {
+    if (consumeMouseDownActivation(tab.id)) return;
     if (interactive && !tabClickSelection(event, tab.id, tabItemEl?.closest(".space-page") ?? null)) switchToTab();
   }
 
@@ -439,6 +444,7 @@
   aria-selected={isActive || isSelected}
   aria-label={rowLabel}
   use:tooltip={tooltipContent}
+  onmousedown={handleMouseDown}
   onclick={handleClick}
   onauxclick={(e) => e.button === 1 && requestCloseTab()}
   oncontextmenu={handleContextMenu}

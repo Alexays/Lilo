@@ -19,7 +19,6 @@
   import type { DndActiveDrag } from "../../lib/dndEngine/store.svelte";
   import type { DndTargetContext } from "../../lib/dndEngine/types";
   import TabItem from "./TabItem.svelte";
-  import SavedTabEditor from "./SavedTabEditor.svelte";
   import { closeTabEditor, getEditingTab } from "../../stores/tabRename.svelte";
   import { clearTabSelection, getSelectedTabIds } from "../../stores/tabSelection.svelte";
   import { MAX_SPLIT_PANES, type BridgeSplitLayout } from "../../lib/bridge/protocol";
@@ -1156,7 +1155,9 @@
     {:else}
       {@const tab = tabsById.get(entry.id)}
       {#if tab && editingTab?.id === tab.id}
-        <SavedTabEditor {tab} homeURL={editingTab.homeURL} onclose={closeTabEditor} />
+        {#await import("./SavedTabEditor.svelte") then { default: SavedTabEditor }}
+          <SavedTabEditor {tab} homeURL={editingTab.homeURL} onclose={closeTabEditor} />
+        {/await}
       {:else if tab && stack}
         <div class="indented-tab-wrapper first-level">
           <TabItem
@@ -1366,7 +1367,9 @@
   {:else}
     {@const tab = tabsById.get(childEntry.id)}
     {#if tab && editingTab?.id === tab.id}
-      <SavedTabEditor {tab} homeURL={editingTab.homeURL} onclose={closeTabEditor} />
+      {#await import("./SavedTabEditor.svelte") then { default: SavedTabEditor }}
+        <SavedTabEditor {tab} homeURL={editingTab.homeURL} onclose={closeTabEditor} />
+      {/await}
     {:else if tab}
       <div class="indented-tab-wrapper" class:first-level={firstLevel}>
         <TabItem

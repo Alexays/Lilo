@@ -4,7 +4,7 @@
   import { tabActions } from "../../lib/bridge/actions";
   import { contextSelectionIds, isTabSelected, tabClickSelection } from "../../stores/tabSelection.svelte";
   import { hoverTabPreview, leaveTabPreview, previewSource } from "../../stores/tabPreview.svelte";
-  import { activateTab, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
+  import { activateTab, activateTabOnMouseDown, consumeMouseDownActivation, tabDisplayTitle, type TabState } from "../../stores/tabs.svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import { openCommandBar } from "../../stores/commandBar.svelte";
   import { closePageShell } from "../../stores/panels.svelte";
@@ -26,7 +26,12 @@
   });
   const selected = $derived(isTabSelected(tab.id));
 
+  function handleMouseDown(event: MouseEvent) {
+    if (activateTabOnMouseDown(event, tab.id, active)) closePageShell();
+  }
+
   function handleClick(event: MouseEvent) {
+    if (consumeMouseDownActivation(tab.id)) return;
     if (!tabClickSelection(event, tab.id, (event.currentTarget as HTMLElement).closest(".tab-strip"))) activate();
   }
 
@@ -77,6 +82,7 @@
     aria-label={site ? `${site.host}, ${title}` : title}
     tabindex={active ? 0 : -1}
     data-roving
+    onmousedown={handleMouseDown}
     onclick={handleClick}
   >
     <span class="strip-tab-icon">

@@ -15,6 +15,8 @@
   import { tabActions, sidebarActions } from "../../lib/bridge/actions";
   import {
     activateTab,
+    activateTabOnMouseDown,
+    consumeMouseDownActivation,
     getActiveTabId,
     getBookmarkedTabs,
     getTabsById,
@@ -48,7 +50,6 @@
   } from "../../stores/sidebarDnd.svelte";
   import { getPreviewTabMoveToSpace } from "../../stores/dropConfirmation.svelte";
   import { closeTabEditor, getEditingTab } from "../../stores/tabRename.svelte";
-  import SavedTabEditor from "./SavedTabEditor.svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import { announce } from "../../lib/announce";
   import { titleUnread, unreadBadgeText } from "../../lib/titleUnread";
@@ -324,7 +325,12 @@
                   disabled: dragActive || previewedTabId === bookmark.id,
                 }}
                 aria-label={bookmarkAriaLabel(bookmark, unreadBadge)}
-                onclick={() => openBookmark(bookmark)}
+                onmousedown={(e) => {
+                  if (interactive && !dragActive) activateTabOnMouseDown(e, bookmark.id, bookmark.id === activeTabId);
+                }}
+                onclick={() => {
+                  if (!consumeMouseDownActivation(bookmark.id)) openBookmark(bookmark);
+                }}
                 onkeydown={(event) => handleBookmarkTileKeydown(event, bookmark)}
                 oncontextmenu={(e) => handleBookmarkContextMenu(bookmark, e)}
                 onmouseenter={(e) => {
@@ -411,7 +417,9 @@
     </div>
     {#if editing}
       <div class="bookmark-editor">
-        <SavedTabEditor tab={editing.bookmark} homeURL={editing.homeURL} onclose={closeTabEditor} />
+        {#await import("./SavedTabEditor.svelte") then { default: SavedTabEditor }}
+          <SavedTabEditor tab={editing.bookmark} homeURL={editing.homeURL} onclose={closeTabEditor} />
+        {/await}
       </div>
     {/if}
   </div>

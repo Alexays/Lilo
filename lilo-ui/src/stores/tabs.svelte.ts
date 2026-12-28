@@ -11,6 +11,7 @@ import { openCommandBar, closeCommandBar, isCommandBarDocked, isCommandBarOpen, 
 import { dragExcludedTabId } from "./folders.svelte";
 import { getSpaceSidebar, initSidebarStore, optimisticallyActivateTab } from "./sidebar.svelte";
 import { clearTabPreview, getTabPreviewTabId } from "./tabPreview.svelte";
+import { selectTabOnly } from "./tabSelection.svelte";
 
 // Façade over the unified sidebar store (stores/sidebar.svelte.ts), which owns the state and
 // the bridge listeners. This module keeps the public tab-getter surface, the drag-context
@@ -22,6 +23,26 @@ export function activateTab(id: string): void {
 	// Hiding a closed favorite first would destroy the view Stitch can transfer to the page.
 	clearTabPreview(getTabPreviewTabId() !== id);
 	if (optimisticallyActivateTab(getActiveSpaceId(), id)) tabActions.switchTo(id);
+}
+
+let pressedTabId = "";
+
+/** Switches an inactive tab on primary mousedown so clicks feel immediate without breaking DnD or modifiers. */
+export function activateTabOnMouseDown(event: MouseEvent, id: string, active: boolean): boolean {
+	pressedTabId = "";
+	if (active || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+	const hit = event.target instanceof Element ? event.target.closest("button,input,.returns-home") : null;
+	if (hit && hit !== event.currentTarget) return false;
+	pressedTabId = id;
+	selectTabOnly(id);
+	activateTab(id);
+	return true;
+}
+
+export function consumeMouseDownActivation(id: string): boolean {
+	if (pressedTabId !== id) return false;
+	pressedTabId = "";
+	return true;
 }
 
 function resolveSpaceId(spaceId?: string): string {
