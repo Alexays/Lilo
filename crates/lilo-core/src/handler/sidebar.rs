@@ -107,6 +107,11 @@ fn fallback_title(url: &str) -> String {
     }
 }
 
+/// Whether `url` is still at the saved tab's `home` address.
+pub(super) fn same_home(url: &str, home: &str) -> bool {
+    url == home || home_key(url) == home_key(home)
+}
+
 /// A pinned or bookmarked tab away from its home shows the home's title beside its own.
 pub(super) fn home_title(tab: &Tab, section: Section) -> Option<String> {
     if section == Section::Unpinned {
@@ -114,7 +119,7 @@ pub(super) fn home_title(tab: &Tab, section: Section) -> Option<String> {
     }
     let home = tab.get(Field::HomeUrl)?;
     let url = tab.get(Field::Url)?;
-    if url == home || home_key(url) == home_key(home) {
+    if same_home(url, home) {
         return None;
     }
     Some(
