@@ -79,18 +79,18 @@ inherits = "dev"
 opt-level = 0
 
 [workspace.dependencies]
-stitch-embed = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e", features = ["hosted"] }
-stitch-awake = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-stitch-gpu = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-stitch-helper = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-stitch-media = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-stitch-rtc = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-stitch-swift = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
+stitch-embed = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7", features = ["hosted"] }
+stitch-awake = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+stitch-gpu = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+stitch-helper = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+stitch-media = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+stitch-rtc = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+stitch-sdk = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+stitch-swift = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
 
 # Stitch's own patches of its dependencies: cargo applies only the root workspace's.
 [patch.crates-io]
-rav1d = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-rustls = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-ruzstd = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
-wgpu = { git = "https://github.com/Alexays/Stitch.git", rev = "10099b57812212e25415950657c281b90833356e" }
+rav1d = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+rustls = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+ruzstd = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
+wgpu = { git = "https://github.com/Alexays/Stitch.git", rev = "d238310a9a80c80e9b2c79efd358632272f019b7" }
