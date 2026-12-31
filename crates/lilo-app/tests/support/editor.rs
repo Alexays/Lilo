@@ -23,6 +23,7 @@ pub fn check(context: &Context, app: &WindowApp, dir: &Path) -> Result<()> {
             width: 1280,
             height: 800,
             scale: 1.0,
+            insets: [0.0; 4],
         },
     )?;
     let win = Window::new_offscreen(&WindowConfig {

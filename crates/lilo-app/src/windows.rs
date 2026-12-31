@@ -406,6 +406,7 @@ impl App {
             width: width as u32,
             height: height as u32,
             scale: window.backing_scale() as f32,
+            insets: [0.0; 4],
         };
         let page = self.context.load_script_file_with(
             &self.package.resource("build/chrome-ui"),

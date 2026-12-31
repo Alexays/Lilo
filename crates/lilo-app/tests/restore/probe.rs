@@ -73,6 +73,7 @@ pub fn open(context: &Context) -> Result<ScriptedPage<'_>> {
         width: 1,
         height: 1,
         scale: 1.0,
+        insets: [0.0; 4],
     };
     Ok(context.load_script_file(
         &dir,

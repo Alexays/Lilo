@@ -37,6 +37,7 @@ fn color(context: &Context, dir: &Path, png: &[u8]) -> Result<&'static str> {
         width: 100,
         height: 100,
         scale: 1.0,
+        insets: [0.0; 4],
     };
     let mut page = context.load_html(
         br#"<body style="margin:0"><img width=100 height=100 src="frame.png">"#,

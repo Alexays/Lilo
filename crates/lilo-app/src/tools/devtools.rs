@@ -172,6 +172,7 @@ impl DevTools {
             width: width as u32,
             height: BAR as u32,
             scale: self.window.backing_scale() as f32,
+            insets: [0.0; 4],
         };
         let page = app.context.load_script_file(
             &app.package.resource("build/chrome-ui"),
