@@ -261,7 +261,9 @@ dmg: app
 
 ## Render scripts/dmg/background.html to the DMG background PNGs
 dmg-background:
-	@swift scripts/dmg/render.swift
+	@$(RUST_ENV); cargo build --target-dir "$$helpers" --locked --manifest-path "$$stitch/Cargo.toml" --config 'profile.dev.opt-level=0' --config 'profile.dev.package."*".opt-level=0' -p stitch-cli; \
+	"$$LILO_HELPERS/stitch" render scripts/dmg/background.html --width 640 --height 400 --scale 1 --out scripts/dmg/background.png; \
+	"$$LILO_HELPERS/stitch" render scripts/dmg/background.html --width 640 --height 400 --scale 2 --out scripts/dmg/background@2x.png
 
 ## Regenerate tabProtocol.gen.ts from bridge-schema/tab.json
 bridge-gen:
