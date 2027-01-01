@@ -366,7 +366,7 @@ impl Drop for Round {
 #[derive(Default)]
 pub(super) struct Lists {
     /// Whether the lists are kept fresh, which takes the network.
-    kept: Cell<bool>,
+    pub(super) kept: Cell<bool>,
     updating: Cell<bool>,
     /// Whether the choice of lists changed during an update.
     again: Cell<bool>,
@@ -411,7 +411,12 @@ impl App {
         if !on(settings, "contentBlockerEnabled") {
             return self.tell_lists();
         }
-        let Some(profile) = self.profiles.opened().first().map(|p| p.web.handle()) else {
+        let Some(profile) = self
+            .profiles
+            .opened()
+            .into_iter()
+            .find_map(|p| p.web_handle())
+        else {
             return;
         };
         if self.lists.updating.replace(true) {
@@ -458,7 +463,9 @@ impl App {
         let settings = &self.profiles.home.settings;
         let lists = compose(settings, &self.lists_dir(), &WindowApp::languages());
         for profile in self.profiles.opened() {
-            apply(&lists, profile.web.raw());
+            if let Some(raw) = profile.web_raw() {
+                apply(&lists, raw);
+            }
             for (_, private) in self.profiles.privates(&profile) {
                 apply(&lists, private);
             }

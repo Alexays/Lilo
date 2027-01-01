@@ -196,6 +196,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | revokeSitePermission | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | runImport | done | crates/lilo-app/tests/support/onboarding.rs |
 | runInTerminal | done | crates/lilo-app/tests/support/terminals.rs |
+| runWebkitMigration | done | crates/lilo-app/src/onboarding.rs |
 | sampleScreenColor | done | crates/lilo-app/tests/support/captures.rs |
 | savePageAs | done | crates/lilo-app/tests/support/files.rs |
 | scanImportSources | done | crates/lilo-app/tests/support/onboarding.rs |
@@ -253,6 +254,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | sidebarOverlayChanged | done | crates/lilo-app/src/controls.rs |
 | sidebarResized | done | crates/lilo-core/src/handler/tabs.rs |
 | signInAgent | done | crates/lilo-app/tests/support/talk.rs |
+| skipWebkitMigration | done | crates/lilo-app/src/onboarding.rs |
 | sleepHiddenTabs | done | crates/lilo-app/tests/support/sleep.rs |
 | splitTab | done | crates/lilo-app/tests/restore/checkpoint/snapshot/panes/removal.rs |
 | splitURL | done | crates/lilo-app/tests/support/split.rs |
@@ -445,6 +447,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | urlCopied | done | crates/lilo-app/src/address.rs |
 | urlCopyFailed | done | crates/lilo-app/tests/support/events.rs |
 | wallpaperColorChanged | done | crates/lilo-app/tests/support/tools.rs |
+| webkitMigrationResult | done | crates/lilo-app/src/onboarding.rs |
 | websiteDataLoaded | done | crates/lilo-app/src/browsing.rs |
 | windowChromeStateChanged | done | crates/lilo-app/src/controls.rs |
 | windowFocusChanged | done | crates/lilo-app/tests/support/events.rs |

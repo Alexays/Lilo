@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Willkommen bei Lilo.",
 			"agents": "Deine Agenten können sich verbinden."
+		},
+		"migration": {
+			"title": "Deine Daten werden übernommen",
+			"subtitle": "{count, plural, one{Lilo wurde auf die neue Engine aktualisiert und übernimmt deine angemeldeten Sitzungen und Websitedaten in einem Schritt.} other{Lilo wurde auf die neue Engine aktualisiert und übernimmt deine angemeldeten Sitzungen und Websitedaten für alle # Profile in einem Schritt.}}",
+			"keychainTitle": "Einmalige Schlüsselbund-Freigabe",
+			"keychainBody": "macOS fragt einmalig nach deinem Passwort, um deine Cookies zu schützen. Wähle „Immer erlauben“, damit nicht erneut gefragt wird.",
+			"localTitle": "Alles bleibt auf deinem Mac",
+			"localBody": "Deine Spaces, Tabs, Lesezeichen und dein Verlauf sind bereits da. Nichts verlässt deinen Computer.",
+			"skip": "Jetzt überspringen",
+			"running": "Daten werden übertragen...",
+			"retry": "Erneut versuchen",
+			"continueWithoutCookies": "Ohne Cookies fortfahren",
+			"deniedTitle": "Zugriff auf den Schlüsselbund verweigert",
+			"deniedBody": "Lilo benötigt den Schlüsselbund-Zugriff, um deinen Cookie-Speicher zu entsperren. Klicke auf „Erneut versuchen“ und wähle „Immer erlauben“, oder fahre ohne gespeicherte Cookies fort.",
+			"failedTitle": "Cookie-Speicher konnte nicht entsperrt werden",
+			"failedBody": "Versuche es erneut oder fahre für diese Sitzung ohne gespeicherte Cookies fort."
 		}
 	},
 	"historyPage": {

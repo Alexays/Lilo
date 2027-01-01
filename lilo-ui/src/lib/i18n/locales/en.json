@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Welcome to Lilo.",
 			"agents": "Your agents can connect to it."
+		},
+		"migration": {
+			"title": "Bringing your data over",
+			"subtitle": "{count, plural, one{Lilo upgraded to its new engine and will bring over your signed-in sessions and site data in one step.} other{Lilo upgraded to its new engine and will bring over your signed-in sessions and site data across your # profiles in one step.}}",
+			"keychainTitle": "One-time Keychain permission",
+			"keychainBody": "macOS will ask for your password once to protect your cookies. Choose Always Allow so you won't be asked again.",
+			"localTitle": "Everything stays on your Mac",
+			"localBody": "Your Spaces, tabs, bookmarks and history are already here. Nothing leaves your computer.",
+			"skip": "Skip for Now",
+			"running": "Moving Data...",
+			"retry": "Try Again",
+			"continueWithoutCookies": "Continue Without Cookies",
+			"deniedTitle": "Keychain access was not granted",
+			"deniedBody": "Lilo needs Keychain permission to unlock your cookie storage. Click Try Again and choose Always Allow, or continue this session without saved cookies.",
+			"failedTitle": "Couldn't unlock cookie storage",
+			"failedBody": "Try again, or continue this session without saved cookies."
 		}
 	},
 	"historyPage": {

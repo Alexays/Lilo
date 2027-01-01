@@ -168,7 +168,8 @@ impl Host {
     /// Preconnects up to `COLD_WARM_ORIGINS` unique `https://` origins from the active regular
     /// space's favorites and pinned tabs once the window is visually ready.
     pub(super) fn warm_origins(&self) {
-        if self.private_space().is_some()
+        if self.app.profiles.migration_pending()
+            || self.private_space().is_some()
             || !self
                 .core()
                 .settings

@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Welkom bij Lilo.",
 			"agents": "Je agents kunnen verbinding maken."
+		},
+		"migration": {
+			"title": "Je gegevens overzetten",
+			"subtitle": "{count, plural, one{Lilo is bijgewerkt naar de nieuwe engine en zet je aangemelde sessies en sitegegevens in één stap over.} other{Lilo is bijgewerkt naar de nieuwe engine en zet je aangemelde sessies en sitegegevens voor je # profielen in één stap over.}}",
+			"keychainTitle": "Eenmalige Sleutelhanger-toestemming",
+			"keychainBody": "macOS vraagt één keer om je wachtwoord om je cookies te beschermen. Kies Altijd toestaan zodat je niet opnieuw wordt gevraagd.",
+			"localTitle": "Alles blijft op je Mac",
+			"localBody": "Je Spaces, tabbladen, bladwijzers en geschiedenis zijn er al. Niets verlaat je computer.",
+			"skip": "Nu overslaan",
+			"running": "Gegevens overzetten...",
+			"retry": "Opnieuw proberen",
+			"continueWithoutCookies": "Doorgaan zonder cookies",
+			"deniedTitle": "Toegang tot Sleutelhanger niet verleend",
+			"deniedBody": "Lilo heeft toegang tot de Sleutelhanger nodig om je cookies te ontgrendelen. Klik op Opnieuw proberen en kies Altijd toestaan, of ga verder zonder opgeslagen cookies.",
+			"failedTitle": "Kon cookie-opslag niet ontgrendelen",
+			"failedBody": "Probeer het opnieuw of ga deze sessie verder zonder opgeslagen cookies."
 		}
 	},
 	"historyPage": {

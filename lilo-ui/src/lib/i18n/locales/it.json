@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Ti diamo il benvenuto in Lilo.",
 			"agents": "I tuoi agenti possono connettersi."
+		},
+		"migration": {
+			"title": "Trasferimento dei tuoi dati",
+			"subtitle": "{count, plural, one{Lilo è passato al nuovo motore e trasferirà le sessioni di accesso e i dati dei siti in un solo passaggio.} other{Lilo è passato al nuovo motore e trasferirà le sessioni di accesso e i dati dei siti dei tuoi # profili in un solo passaggio.}}",
+			"keychainTitle": "Autorizzazione unica del Portachiavi",
+			"keychainBody": "macOS ti chiederà la password una volta per proteggere i cookie. Scegli Consenti sempre per non ricevere altre richieste.",
+			"localTitle": "Tutto resta sul tuo Mac",
+			"localBody": "I tuoi Spazi, pannelli, segnalibri e la cronologia sono già qui. Nulla lascia il tuo computer.",
+			"skip": "Salta per ora",
+			"running": "Trasferimento in corso...",
+			"retry": "Riprova",
+			"continueWithoutCookies": "Continua senza cookie",
+			"deniedTitle": "Accesso al Portachiavi non concesso",
+			"deniedBody": "Lilo ha bisogno dell'accesso al Portachiavi per sbloccare i cookie. Fai clic su Riprova e scegli Consenti sempre, oppure continua questa sessione senza cookie salvati.",
+			"failedTitle": "Impossibile sbloccare i cookie",
+			"failedBody": "Riprova oppure continua questa sessione senza cookie salvati."
 		}
 	},
 	"historyPage": {

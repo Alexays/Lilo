@@ -202,6 +202,9 @@ impl Host {
     }
 
     pub(super) fn show(&self) -> Result<()> {
+        if self.app.profiles.migration_pending() {
+            return Ok(());
+        }
         self.announce();
         if self.shell_open.get() {
             chrome::send(self.id, Self::CLOSE_SHELL);

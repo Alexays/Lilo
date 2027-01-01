@@ -56,7 +56,9 @@ impl App {
 
     /// Brings every window up to what the extensions of a profile are, and ends the actions their loads settle.
     pub(super) fn publish_addons(&self, profile: &Rc<Profile>) {
-        let raw = profile.web.raw();
+        let Some(raw) = profile.web_raw() else {
+            return;
+        };
         let mut ended = Vec::new();
         for item in &mut profile.addons.borrow_mut().items {
             if (running(raw, &item.id).is_some() || !item.error.is_empty())
@@ -182,7 +184,10 @@ impl App {
         let Some(front) = self.front() else {
             return Ok(());
         };
-        let raw = front.session(front.private_space())?.raw();
+        let Ok(session) = front.session(front.private_space()) else {
+            return Ok(());
+        };
+        let raw = session.raw();
         let profile = front.profile();
         let mut items = Vec::new();
         let mut shortcuts = self.shortcuts.borrow_mut();
@@ -273,7 +278,9 @@ impl Host {
         let tab = self.extension_tab().unwrap_or(-1);
         self.addons.tab.set(tab);
         let profile = self.profile();
-        let live = profile.web.raw();
+        let Some(live) = profile.web_raw() else {
+            return;
+        };
         let catalog = profile.addons.borrow();
         let rows = catalog.rows(Some(live), session.raw(), tab);
         let check = catalog.update_check(&self.app.addons.look.borrow());
@@ -522,7 +529,7 @@ impl Host {
                     profile = Some(profiles.load(other, self.app.started.get())?);
                 }
                 if let Some(profile) = profile {
-                    self.list_other(&profile.addons.borrow(), Some(profile.web.raw()));
+                    self.list_other(&profile.addons.borrow(), profile.web_raw());
                 } else {
                     self.list_other(&Catalog::open(&profiles.home, other), None);
                 }

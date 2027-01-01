@@ -297,7 +297,7 @@ pub(super) struct Catalog {
     items: Vec<Addon>,
     log: Vec<Value<'static>>,
     /// Extensions wait for the first window to paint.
-    started: bool,
+    pub(super) started: bool,
 }
 
 impl Catalog {
@@ -567,7 +567,10 @@ pub(super) struct Shared {
 impl Profiles {
     /// Has the engine run what the records say, in the profile's session and those of its private spaces.
     pub fn sync_addons(&self, profile: &Profile, resume: bool) {
-        let regular = profile.web.raw();
+        let Some(web) = profile.web_handle() else {
+            return;
+        };
+        let regular = web.raw();
         let mut catalog = profile.addons.borrow_mut();
         if resume {
             catalog.started = true;
@@ -586,7 +589,7 @@ impl Profiles {
         }
         extensions::sync_extensions(regular, &catalog.wanted(false, resume));
         if resume {
-            catalog.reinstall(profile.web.handle());
+            catalog.reinstall(web);
         }
         for (_, private) in self.privates(profile) {
             extensions::sync_extensions(private, &catalog.wanted(true, false));

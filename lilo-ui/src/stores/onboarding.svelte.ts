@@ -20,8 +20,8 @@ import {
 	type OnboardingUsage,
 } from "../components/onboarding/onboardingModel";
 
-/** "full" is the onboarding; the others are the Import screen alone, opened from Settings, "passwords" without the browsers. */
-type OnboardingMode = "full" | "import" | "passwords";
+/** "full" is first-run onboarding; "import"/"passwords" open from Settings; "migration" is the one-time WebKit → Stitch upgrade sheet. */
+type OnboardingMode = "full" | "import" | "passwords" | "migration";
 
 const state = $state({
 	visible: false,
@@ -32,6 +32,7 @@ const state = $state({
 	/** Shown because it was never finished, not replayed from the menu or Settings. */
 	firstRun: false,
 	highRefreshDisplay: true,
+	migrationProfiles: 1,
 });
 
 const importState = $state({
@@ -53,6 +54,14 @@ export function initOnboardingStore(): void {
 	on("onboardingState", (data) => {
 		// Before the check: a replay from the menu arrives as `startOnboarding`, with no state of its own.
 		state.highRefreshDisplay = data.highRefreshDisplay;
+		if (data.webkitMigration) {
+			state.visible = true;
+			state.mode = "migration";
+			state.collapsed = false;
+			state.firstRun = false;
+			state.migrationProfiles = data.webkitMigrationProfiles ?? 1;
+			return;
+		}
 		if (!data.show) return;
 		state.visible = true;
 		state.mode = "full";

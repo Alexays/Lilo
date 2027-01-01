@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Witaj w Lilo.",
 			"agents": "Twoi agenci mogą się połączyć."
+		},
+		"migration": {
+			"title": "Przenoszenie Twoich danych",
+			"subtitle": "{count, plural, one{Lilo zaktualizowało się do nowego silnika i przeniesie Twoje zalogowane sesje oraz dane witryn w jednym kroku.} few{Lilo zaktualizowało się do nowego silnika i przeniesie Twoje zalogowane sesje oraz dane witryn z # profili w jednym kroku.} many{Lilo zaktualizowało się do nowego silnika i przeniesie Twoje zalogowane sesje oraz dane witryn z # profili w jednym kroku.} other{Lilo zaktualizowało się do nowego silnika i przeniesie Twoje zalogowane sesje oraz dane witryn z # profili w jednym kroku.}}",
+			"keychainTitle": "Jednorazowa zgoda Pęku kluczy",
+			"keychainBody": "macOS poprosi raz o Twoje hasło, aby zabezpieczyć pliki cookie. Wybierz Zawsze pozwalaj, aby nie pytać ponownie.",
+			"localTitle": "Wszystko zostaje na Twoim Macu",
+			"localBody": "Twoje Przestrzenie, karty, zakładki i historia już tu są. Nic nie opuszcza komputera.",
+			"skip": "Pomiń na razie",
+			"running": "Przenoszenie danych...",
+			"retry": "Spróbuj ponownie",
+			"continueWithoutCookies": "Kontynuuj bez plików cookie",
+			"deniedTitle": "Nie przyznano dostępu do Pęku kluczy",
+			"deniedBody": "Lilo potrzebuje dostępu do Pęku kluczy, aby odblokować pliki cookie. Kliknij Spróbuj ponownie i wybierz Zawsze pozwalaj albo kontynuuj tę sesję bez zapisanych plików cookie.",
+			"failedTitle": "Nie udało się odblokować plików cookie",
+			"failedBody": "Spróbuj ponownie lub kontynuuj tę sesję bez zapisanych plików cookie."
 		}
 	},
 	"historyPage": {

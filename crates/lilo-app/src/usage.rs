@@ -178,17 +178,16 @@ impl App {
         for profile in self.profiles.opened() {
             let private = self.profiles.privates(&profile).into_iter();
             for space in std::iter::once(None).chain(private.map(|(space, _)| Some(space))) {
-                // A session about to end has no process to tell.
-                let _ = self
-                    .profiles
-                    .session(&profile, space)?
-                    .processes(move |found| {
+                // A session about to end or deferred during migration has no process to tell.
+                if let Ok(session) = self.profiles.session(&profile, space) {
+                    let _ = session.processes(move |found| {
                         WindowApp::post(move || {
                             if let (Some(app), Ok(found)) = (addons::app(), found) {
                                 app.usage.sample(since, at, &found);
                             }
                         });
                     });
+                }
             }
         }
         if at > LONGEST {

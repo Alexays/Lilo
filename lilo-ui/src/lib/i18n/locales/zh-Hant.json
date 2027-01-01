@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "歡迎使用 Lilo。",
 			"agents": "你的代理程式可以連接了。"
+		},
+		"migration": {
+			"title": "正在移轉你的資料",
+			"subtitle": "{count, plural, other{Lilo 已升級至全新引擎，將一次移轉你 # 個設定檔中的登入狀態與網站資料。}}",
+			"keychainTitle": "一次性鑰匙圈權限",
+			"keychainBody": "macOS 將要求輸入一次密碼以保護你的 Cookie。選擇「永遠允許」，之後就不會再次詢問。",
+			"localTitle": "所有資料都留在你的 Mac 上",
+			"localBody": "你的空間、分頁、書籤與瀏覽紀錄都已就緒。不會有任何資料離開你的電腦。",
+			"skip": "暫時略過",
+			"running": "正在移轉資料...",
+			"retry": "重試",
+			"continueWithoutCookies": "不使用 Cookie 繼續",
+			"deniedTitle": "未授與鑰匙圈存取權限",
+			"deniedBody": "Lilo 需要鑰匙圈權限才能解鎖你的 Cookie 儲存空間。按一下「重試」並選擇「永遠允許」，或在本次工作階段中不使用已儲存的 Cookie 繼續。",
+			"failedTitle": "無法解鎖 Cookie 儲存空間",
+			"failedBody": "請重試，或在本次工作階段中不使用已儲存的 Cookie 繼續。"
 		}
 	},
 	"historyPage": {

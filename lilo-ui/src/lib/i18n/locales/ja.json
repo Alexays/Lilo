@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Lilo へようこそ。",
 			"agents": "エージェントから接続できます。"
+		},
+		"migration": {
+			"title": "データを引き継いでいます",
+			"subtitle": "{count, plural, other{Lilo は新しいエンジンにアップグレードされ、# 個のプロフィールにわたるログイン状態とサイトデータを一度に引き継ぎます。}}",
+			"keychainTitle": "キーチェーンの許可（一度だけ）",
+			"keychainBody": "Cookie を保護するため、macOS がパスワードを一度だけ求めます。次回以降表示されないよう「常に許可」を選んでください。",
+			"localTitle": "すべて Mac 内に保存されます",
+			"localBody": "スペース、タブ、ブックマーク、履歴はすでに移行されています。データが外部に送信されることはありません。",
+			"skip": "今はスキップ",
+			"running": "データを移動中...",
+			"retry": "もう一度試す",
+			"continueWithoutCookies": "Cookie なしで続行",
+			"deniedTitle": "キーチェーンへのアクセスが許可されませんでした",
+			"deniedBody": "Cookie ストレージのロックを解除するにはキーチェーンの許可が必要です。「もう一度試す」をクリックして「常に許可」を選ぶか、保存済み Cookie なしで続行してください。",
+			"failedTitle": "Cookie ストレージのロックを解除できませんでした",
+			"failedBody": "もう一度試すか、保存済み Cookie なしでこのセッションを続行してください。"
 		}
 	},
 	"historyPage": {

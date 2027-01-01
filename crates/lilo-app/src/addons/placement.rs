@@ -147,7 +147,9 @@ impl App {
     /// Tells the engine where every loaded tab is, and whether it is muted. What did not change is not sent.
     pub fn place_tabs(&self) {
         for profile in self.profiles.opened() {
-            self.place_session(&profile, None, profile.web.raw(), 0);
+            if let Some(raw) = profile.web_raw() {
+                self.place_session(&profile, None, raw, 0);
+            }
             for (space, raw) in self.profiles.privates(&profile) {
                 self.place_session(&profile, Some(space), raw, 0);
             }

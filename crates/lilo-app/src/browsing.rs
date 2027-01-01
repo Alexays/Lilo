@@ -110,7 +110,9 @@ impl Host {
                 Ok(())
             });
         };
-        let web = self.profile.borrow().web.handle();
+        let Some(web) = self.profile.borrow().web_handle() else {
+            return self.cleared(failure.as_deref(), false);
+        };
         if let Err(error) = web.clear_data(kinds, None, since, done) {
             let failure = failure.unwrap_or_else(|| failed(&error.to_string()));
             self.cleared(Some(&failure), false);
@@ -141,14 +143,11 @@ impl Host {
                 Ok(())
             });
         };
-        if self
-            .profile
-            .borrow()
-            .web
-            .handle()
-            .website_data(done)
-            .is_err()
-        {
+        let Some(web) = self.profile.borrow().web_handle() else {
+            chrome::send(window, &self.core().browsing_data_sizes(None));
+            return;
+        };
+        if web.website_data(done).is_err() {
             chrome::send(window, &self.core().browsing_data_sizes(None));
         }
     }
@@ -161,7 +160,9 @@ impl Host {
                 Ok(removed?)
             });
         };
-        let web = self.profile.borrow().web.handle();
+        let Some(web) = self.profile.borrow().web_handle() else {
+            return Ok(());
+        };
         web.clear_data(DataKinds::ALL, Some(site), 0, done)?;
         Ok(())
     }

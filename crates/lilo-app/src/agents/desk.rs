@@ -505,16 +505,16 @@ impl App {
             own.filter_map(|place| page::view(place.tab))
                 .collect::<Vec<_>>()
         };
-        let cleared = profile
-            .web
-            .handle()
-            .clear_data(DataKinds::ALL, None, 0, move |_| {
-                super::post(move |app| {
-                    for view in views(app) {
-                        let _ = view.navigate(Navigate::Reload);
-                    }
-                });
+        let Some(web) = profile.web_handle() else {
+            return false;
+        };
+        let cleared = web.clear_data(DataKinds::ALL, None, 0, move |_| {
+            super::post(move |app| {
+                for view in views(app) {
+                    let _ = view.navigate(Navigate::Reload);
+                }
             });
+        });
         cleared.is_ok() && profile.core.forget_visits().is_ok()
     }
 }

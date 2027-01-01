@@ -692,6 +692,7 @@ impl Host {
             | "setOnboardingStep"
             | "completeOnboarding"
             | "dismissDefaultBrowserInvite" => self.onboard(action, payload),
+            "runWebkitMigration" | "skipWebkitMigration" => self.webkit_migration(action)?,
             "requestWhatsNew" | "showWhatsNew" | "whatsNewPresented" | "dismissWhatsNew" => {
                 self.whats_new(action, payload)?;
             }

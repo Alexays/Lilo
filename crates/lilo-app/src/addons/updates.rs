@@ -362,7 +362,7 @@ impl Catalog {
 impl App {
     /// Asks the store for newer versions of the extensions of every opened profile.
     pub(super) fn look_for_extension_updates(&self) -> Result<()> {
-        if self.addons.look.borrow().checking {
+        if self.profiles.migration_pending() || self.addons.look.borrow().checking {
             return Ok(());
         }
         let session = self.front().ok_or("No window")?.session(None)?;
@@ -389,6 +389,9 @@ impl App {
 
     /// Looks by itself when the last look is old, once the launch has let the first window paint.
     pub(crate) fn recheck_extension_updates(&self) -> Result<()> {
+        if self.profiles.migration_pending() {
+            return Ok(());
+        }
         let settings = &self.profiles.home.settings;
         let answered = settings.get(LOOKED, |at| at?.parse().ok());
         let began = self.addons.look.borrow().began;
@@ -416,7 +419,9 @@ impl App {
             return;
         }
         drop(catalog);
-        let session = profile.web.handle();
+        let Some(session) = profile.web_handle() else {
+            return acknowledge(id, "update", Some("Extension update failed"));
+        };
         thread::spawn(move || {
             let staged = copy.store.join(format!(".asked-{}", copy.package.id));
             let unpacked = copy.package.unpack(session, &staged);

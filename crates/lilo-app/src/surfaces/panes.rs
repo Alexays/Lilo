@@ -80,6 +80,9 @@ impl Panes {
 
     /// Whether another selection or window left the panes behind. A shell over them mounts them once it closes.
     pub(crate) fn stale(&self, host: &Host) -> bool {
+        if host.app.profiles.migration_pending() {
+            return false;
+        }
         let (next, selected, waiting) = Self::plan(host);
         let now = (self.members.get(), self.selected.get(), self.waiting.get());
         !host.shell_open.get() && (next, selected, waiting) != now

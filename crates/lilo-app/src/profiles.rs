@@ -2,10 +2,14 @@ use super::{
     Core, EngineConfig, EngineHandle, Host, Id, OwnedProfile, ProfileConfig, ProfileHandle, Result,
     WindowApp, addons, chrome, filters, parse_id, served, spotlight,
 };
-use lilo_core::{extensions, handler::app::AppCore, page, session};
+use lilo_core::{
+    extensions,
+    handler::{app::AppCore, tabs::format_id},
+    page, session,
+};
 use std::sync::Arc;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     io,
     path::{Path, PathBuf},
@@ -15,10 +19,100 @@ use stitch_sdk::{ProfileEvent, ViewState};
 
 pub(super) type Key = Box<dyn Fn(&Path) -> io::Result<[u8; 32]>>;
 
+pub(super) const WEBKIT_MIGRATION_COMPLETED: &str = "webkitMigrationCompleted";
+
+/// Why a one-time WebKit → Stitch migration attempt did not finish.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum MigrationError {
+    Denied(String),
+    Other(String),
+}
+
+/// Resolves the cookie-sealing key at most once per run, passing an existing `Stitch` session
+/// folder whenever any profile already has one on disk so a missing or denied Keychain item never
+/// generates a fresh key over an unreadable cookie jar. Errors are not cached so the user can retry.
+pub(super) struct KeyCache {
+    key: Key,
+    cached: RefCell<Option<[u8; 32]>>,
+}
+
+impl KeyCache {
+    pub(super) fn new(key: Key) -> Self {
+        Self {
+            key,
+            cached: RefCell::default(),
+        }
+    }
+
+    pub(super) fn get(&self, home: &AppCore, session: &Path) -> io::Result<[u8; 32]> {
+        if let Some(bytes) = *self.cached.borrow() {
+            return Ok(bytes);
+        }
+        let existing = (!session.exists())
+            .then(|| {
+                home.profiles()
+                    .into_iter()
+                    .map(|id| home.profile_dir(id).join("Stitch"))
+                    .find(|dir| dir.exists())
+            })
+            .flatten();
+        let target = existing.as_deref().unwrap_or(session);
+        let bytes = (self.key)(target)?;
+        *self.cached.borrow_mut() = Some(bytes);
+        Ok(bytes)
+    }
+}
+
+/// Profiles that have legacy WebKit cookies or `localStorage` on disk and no Stitch cookie jar yet.
+pub(super) fn pending_webkit_profiles(home: &AppCore, webkit: &Path) -> Vec<Id> {
+    let stores = webkit.join("WebsiteDataStore");
+    home.profiles()
+        .into_iter()
+        .filter(|&id| {
+            let store = stores.join(format_id(id).to_ascii_lowercase());
+            let has_webkit = store.join("Cookies/Cookies.binarycookies").is_file()
+                || store.join("Origins").is_dir();
+            let has_stitch_cookies = home.profile_dir(id).join("Stitch/cookies").exists();
+            has_webkit && !has_stitch_cookies
+        })
+        .collect()
+}
+
+/// Returns how many profiles await one-time WebKit → Stitch migration.
+/// When `webkit` is present and no profile needs migration (fresh install or already migrated),
+/// marks `webkitMigrationCompleted = "true"` silently so future launches skip the check.
+pub(super) fn detect_webkit_migration(home: &AppCore, webkit: Option<&Path>) -> usize {
+    if home
+        .settings
+        .get(WEBKIT_MIGRATION_COMPLETED, |value| value == Some("true"))
+    {
+        return 0;
+    }
+    let Some(webkit) = webkit else {
+        return 0;
+    };
+    let count = pending_webkit_profiles(home, webkit).len();
+    if count == 0 {
+        home.settings.set(WEBKIT_MIGRATION_COMPLETED, Some("true"));
+    }
+    count
+}
+
 pub(super) struct Profile {
     pub core: Arc<Core>,
-    pub web: OwnedProfile,
+    /// Absent only while one-time WebKit → Stitch migration waits for user confirmation.
+    web: RefCell<Option<OwnedProfile>>,
     pub addons: RefCell<addons::Catalog>,
+}
+
+impl Profile {
+    pub fn web_handle(&self) -> Option<ProfileHandle> {
+        self.web.borrow().as_ref().map(OwnedProfile::handle)
+    }
+
+    pub fn web_raw(&self) -> Option<u64> {
+        self.web.borrow().as_ref().map(|web| web.raw())
+    }
 }
 
 /// The stores' writer tells when a write failed and when the next one worked, from its own thread.
@@ -35,7 +129,7 @@ fn tell_saved(change: &[u8]) {
 /// A profile opens the first time a window shows one of its spaces, and stays open until Lilo quits.
 pub(super) struct Profiles {
     pub home: Arc<AppCore>,
-    key: Key,
+    key: KeyCache,
     engine: EngineHandle,
     /// Where WebKit kept the stores of the profiles of this folder.
     pub webkit: Option<PathBuf>,
@@ -43,6 +137,12 @@ pub(super) struct Profiles {
     pub helpers: PathBuf,
     open: RefCell<Vec<Rc<Profile>>>,
     private: RefCell<HashMap<Id, (Arc<Core>, OwnedProfile)>>,
+    /// Waiting for user confirmation before querying Keychain and bringing over legacy WebKit data.
+    migration_pending: Cell<bool>,
+    /// Profiles with legacy WebKit data waiting to migrate.
+    migration_count: Cell<usize>,
+    /// User skipped migration or declined Keychain for this run: open sessions in memory without touching Keychain.
+    ephemeral_only: Cell<bool>,
 }
 
 impl Profiles {
@@ -58,15 +158,79 @@ impl Profiles {
             &helpers.join("stitch-gpu"),
         ))?;
         home.sweep();
+        let pending_count = detect_webkit_migration(&home, webkit.as_deref());
         Ok(Self {
             home,
-            key,
+            key: KeyCache::new(key),
             webkit,
             engine,
             helpers,
             open: RefCell::default(),
             private: RefCell::default(),
+            migration_pending: Cell::new(pending_count > 0),
+            migration_count: Cell::new(pending_count),
+            ephemeral_only: Cell::new(false),
         })
+    }
+
+    pub const fn migration_pending(&self) -> bool {
+        self.migration_pending.get()
+    }
+
+    pub const fn migration_profiles(&self) -> usize {
+        self.migration_count.get()
+    }
+
+    pub const fn ephemeral_only(&self) -> bool {
+        self.ephemeral_only.get()
+    }
+
+    fn attach_web(&self, profile: &Profile) -> Result<()> {
+        if profile.web.borrow().is_some() {
+            return Ok(());
+        }
+        let core = &profile.core;
+        let owner = Arc::downgrade(core);
+        let events = move |mut event: ProfileEvent| {
+            let Some(core) = owner.upgrade() else { return };
+            core.download_events(None, &mut event.events);
+            addons::receive(event);
+        };
+        if self.ephemeral_only.get() {
+            let web = Self::create(
+                core,
+                self.home.dir(),
+                &self.engine,
+                None,
+                false,
+                &[],
+                events,
+            )?;
+            *profile.web.borrow_mut() = Some(web);
+            return Ok(());
+        }
+        let session = core.dir().join("Stitch");
+        // Stitch replaces this file whole and synced, even when all is cleared: until it is there, nothing was kept.
+        let unused = matches!(session.join("cookies").try_exists(), Ok(false));
+        let cookie_key = self.key.get(&self.home, &session)?;
+        let web = Self::create(
+            core,
+            self.home.dir(),
+            &self.engine,
+            Some(&session),
+            false,
+            &cookie_key,
+            events,
+        )?;
+        *profile.web.borrow_mut() = Some(web);
+        if let Some(webkit) = &self.webkit {
+            // Its mark has to be there before Stitch writes the cookies, which end the first open.
+            core.bring_webkit_local_storage(webkit, unused);
+            if unused {
+                core.bring_webkit_cookies(webkit);
+            }
+        }
+        Ok(())
     }
 
     fn open_one(&self, id: Id) -> Result<Profile> {
@@ -77,32 +241,73 @@ impl Profiles {
                 spotlight::look(id);
             }
         })?);
-        let session = core.dir().join("Stitch");
-        // Stitch replaces this file whole and synced, even when all is cleared: until it is there, nothing was kept.
-        let unused = matches!(session.join("cookies").try_exists(), Ok(false));
-        let cookie_key = (self.key)(&session)?;
         let addons = RefCell::new(addons::Catalog::open(home, id));
-        let owner = Arc::downgrade(&core);
-        let web = Self::create(
-            &core,
-            home.dir(),
-            &self.engine,
-            Some(&session),
-            &cookie_key,
-            move |mut event| {
-                let Some(core) = owner.upgrade() else { return };
-                core.download_events(None, &mut event.events);
-                addons::receive(event);
-            },
-        )?;
+        let profile = Profile {
+            core,
+            web: RefCell::new(None),
+            addons,
+        };
+        if !self.migration_pending.get() {
+            self.attach_web(&profile)?;
+        }
+        Ok(profile)
+    }
+
+    /// Resolves the single Keychain key once, attaches all already-opened profiles, migrates every
+    /// other profile with pending WebKit data in one shot, and marks migration complete.
+    /// Leaves state untouched on Keychain denial/error so the user can retry or continue without cookies.
+    pub fn run_webkit_migration(&self) -> std::result::Result<(), MigrationError> {
+        if !self.migration_pending.get() {
+            return Ok(());
+        }
+        let first = self.home.first_profile();
+        let probe = self.home.profile_dir(first).join("Stitch");
+        if let Err(err) = self.key.get(&self.home, &probe) {
+            return Err(if err.kind() == io::ErrorKind::PermissionDenied {
+                MigrationError::Denied(err.to_string())
+            } else {
+                MigrationError::Other(err.to_string())
+            });
+        }
+        self.ephemeral_only.set(false);
+        // Profiles attach their web session only once nothing is pending; a failure makes it pending again, for a retry.
+        self.migration_pending.set(false);
+        if let Err(err) = self.attach_migrated() {
+            self.migration_pending.set(true);
+            return Err(MigrationError::Other(err.to_string()));
+        }
+        self.migration_count.set(0);
+        self.home
+            .settings
+            .set(WEBKIT_MIGRATION_COMPLETED, Some("true"));
+        Ok(())
+    }
+
+    fn attach_migrated(&self) -> Result<()> {
+        for profile in self.opened() {
+            self.attach_web(&profile)?;
+        }
         if let Some(webkit) = &self.webkit {
-            // Its mark has to be there before Stitch writes the cookies, which end the first open.
-            core.bring_webkit_local_storage(webkit, unused);
-            if unused {
-                core.bring_webkit_cookies(webkit);
+            for id in pending_webkit_profiles(&self.home, webkit) {
+                self.load(id, false)?;
             }
         }
-        Ok(Profile { core, web, addons })
+        Ok(())
+    }
+
+    /// Dismisses WebKit migration for this run without querying Keychain or marking it complete.
+    /// Sessions run in memory so the next launch can still offer a clean migration.
+    pub fn skip_webkit_migration(&self) -> Result<()> {
+        if !self.migration_pending.get() {
+            return Ok(());
+        }
+        self.ephemeral_only.set(true);
+        self.migration_pending.set(false);
+        self.migration_count.set(0);
+        for profile in self.opened() {
+            self.attach_web(&profile)?;
+        }
+        Ok(())
     }
 
     pub fn opened(&self) -> Vec<Rc<Profile>> {
@@ -112,11 +317,16 @@ impl Profiles {
     /// The profile, opened if it was not. Its extensions start with it when `resume`.
     pub fn load(&self, id: Id, resume: bool) -> Result<Rc<Profile>> {
         let known = |p: &&Rc<Profile>| p.core.profile_id() == id;
-        if let Some(profile) = self.open.borrow().iter().find(known) {
-            return Ok(Rc::clone(profile));
+        let existing = self.open.borrow().iter().find(known).map(Rc::clone);
+        if let Some(profile) = existing {
+            if resume && !self.migration_pending.get() && !profile.addons.borrow().started {
+                self.sync_addons(&profile, true);
+                spotlight::look(id);
+            }
+            return Ok(profile);
         }
         let profile = Rc::new(self.open_one(id)?);
-        if resume {
+        if resume && !self.migration_pending.get() {
             self.sync_addons(&profile, true);
             spotlight::look(id);
         }
@@ -132,10 +342,14 @@ impl Profiles {
         drop(open);
         if let Some(profile) = ended {
             profile.core.stop_downloads(None, false);
-            session::end(profile.web.raw());
+            if let Some(raw) = profile.web_raw() {
+                session::end(raw);
+            }
             // Its folder is about to go, so nothing may write there any more.
-            if let Some(profile) = Rc::into_inner(profile) {
-                profile.web.close();
+            if let Some(profile) = Rc::into_inner(profile)
+                && let Some(web) = profile.web.into_inner()
+            {
+                web.close();
             }
         }
     }
@@ -152,7 +366,7 @@ impl Profiles {
     /// The opened profile with the session `raw`, and its private space when that is whose session it is.
     pub fn named(&self, raw: u64) -> Option<(Rc<Profile>, Option<Id>)> {
         self.opened().into_iter().find_map(|profile| {
-            if profile.web.raw() == raw {
+            if profile.web_raw() == Some(raw) {
                 return Some((profile, None));
             }
             let spaces = self.privates(&profile);
@@ -168,7 +382,7 @@ impl Profiles {
         private: Option<Id>,
     ) -> stitch_sdk::Result<ProfileHandle> {
         let Some(space) = private else {
-            return Ok(profile.web.handle());
+            return profile.web_handle().ok_or(stitch_sdk::Error::Invalid);
         };
         let open = self.private.borrow();
         open.get(&space)
@@ -181,6 +395,7 @@ impl Profiles {
         root: &Path,
         engine: &EngineHandle,
         directory: Option<&Path>,
+        is_private: bool,
         cookie_key: &[u8],
         events: impl Fn(ProfileEvent) + Send + Sync + 'static,
     ) -> Result<OwnedProfile> {
@@ -194,12 +409,12 @@ impl Profiles {
         };
         config.options.remote = true;
         config.options.extension_host = true;
-        config.options.incognito = directory.is_none();
+        config.options.incognito = is_private;
         config.options.restore_session_cookies = core
             .settings
             .get("emptyWindowOnLaunch", |value| value != Some("true"));
         let profile = ProfileHandle::create_with(engine, &config, events)?;
-        extensions::register_profile(profile.raw(), directory.is_none(), directory.map(|_| core));
+        extensions::register_profile(profile.raw(), is_private, (!is_private).then_some(core));
         session::configure(core, profile.raw(), languages);
         filters::start(&core.settings, root, profile.raw());
         Ok(profile)
@@ -225,6 +440,7 @@ impl Profiles {
             self.home.dir(),
             &self.engine,
             None,
+            true,
             &[],
             move |mut event| {
                 if let Some(core) = owner.upgrade() {
@@ -266,7 +482,9 @@ impl Profiles {
             self.retire(space);
         }
         for profile in self.open.borrow().iter() {
-            session::end(profile.web.raw());
+            if let Some(raw) = profile.web_raw() {
+                session::end(raw);
+            }
         }
         result
     }
@@ -347,5 +565,183 @@ impl Host {
 impl super::Browser {
     pub fn private_space(&self) -> Option<Id> {
         self.front().private_space()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn temp_home(name: &str) -> (PathBuf, AppCore) {
+        let dir = std::env::temp_dir().join(format!("lilo-profiles-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let home = AppCore::open(&dir).unwrap();
+        (dir, home)
+    }
+
+    #[test]
+    fn key_cache_queries_keychain_at_most_once_across_profiles() {
+        let (dir, home) = temp_home("cache-once");
+        let (p1, _) = home.create_profile("Personal", None);
+        let (p2, _) = home.create_profile("Work", None);
+        let calls = Rc::new(Cell::new(0usize));
+        let calls_ref = Rc::clone(&calls);
+        let expected = [42u8; 32];
+        let cache = KeyCache::new(Box::new(move |_| {
+            calls_ref.set(calls_ref.get() + 1);
+            Ok(expected)
+        }));
+
+        let first = cache
+            .get(&home, &home.profile_dir(p1).join("Stitch"))
+            .unwrap();
+        let second = cache
+            .get(&home, &home.profile_dir(p2).join("Stitch"))
+            .unwrap();
+        let third = cache
+            .get(&home, &home.profile_dir(p1).join("Stitch"))
+            .unwrap();
+        assert_eq!(first, expected);
+        assert_eq!(second, expected);
+        assert_eq!(third, expected);
+        assert_eq!(calls.get(), 1);
+
+        drop(home);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn key_cache_passes_existing_stitch_dir_from_another_profile() {
+        let (dir, home) = temp_home("existing-stitch");
+        let (p1, _) = home.create_profile("Existing", None);
+        let (p2, _) = home.create_profile("New", None);
+        let existing_stitch = home.profile_dir(p1).join("Stitch");
+        std::fs::create_dir_all(&existing_stitch).unwrap();
+
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let seen_ref = Rc::clone(&seen);
+        let cache = KeyCache::new(Box::new(move |session| {
+            seen_ref.borrow_mut().push(session.to_path_buf());
+            Ok([9u8; 32])
+        }));
+
+        // Opening p2 (no Stitch dir yet) must pass p1's existing Stitch dir so profile_key never
+        // generates a fresh key over an unreadable cookie jar.
+        let _ = cache
+            .get(&home, &home.profile_dir(p2).join("Stitch"))
+            .unwrap();
+        assert_eq!(seen.borrow().as_slice(), &[existing_stitch]);
+
+        drop(home);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn key_cache_does_not_cache_errors_and_allows_retry() {
+        let (dir, home) = temp_home("retry");
+        let (p1, _) = home.create_profile("Default", None);
+        let session = home.profile_dir(p1).join("Stitch");
+        let attempts = Rc::new(Cell::new(0usize));
+        let attempts_ref = Rc::clone(&attempts);
+        let cache = KeyCache::new(Box::new(move |_| {
+            let n = attempts_ref.get() + 1;
+            attempts_ref.set(n);
+            if n == 1 {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                Ok([7u8; 32])
+            }
+        }));
+
+        let err = cache.get(&home, &session).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(attempts.get(), 1);
+
+        let key = cache.get(&home, &session).unwrap();
+        assert_eq!(key, [7u8; 32]);
+        assert_eq!(attempts.get(), 2);
+
+        // Subsequent call uses the cached key without calling again.
+        assert_eq!(cache.get(&home, &session).unwrap(), [7u8; 32]);
+        assert_eq!(attempts.get(), 2);
+
+        drop(home);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn detect_webkit_migration_skips_fresh_install_and_already_migrated() {
+        let (dir, home) = temp_home("fresh");
+        let webkit = dir.join("webkit");
+        std::fs::create_dir_all(&webkit).unwrap();
+
+        // Fresh install: no profiles / no WebKit data -> 0 pending, marked complete silently.
+        assert_eq!(detect_webkit_migration(&home, Some(&webkit)), 0);
+        assert!(
+            home.settings
+                .get(WEBKIT_MIGRATION_COMPLETED, |v| v == Some("true"))
+        );
+
+        // Reset flag and add a profile that ALREADY has Stitch/cookies alongside legacy WebKit data.
+        home.settings.set(WEBKIT_MIGRATION_COMPLETED, None);
+        let (p1, _) = home.create_profile("Default", None);
+        let store = webkit
+            .join("WebsiteDataStore")
+            .join(format_id(p1).to_ascii_lowercase());
+        std::fs::create_dir_all(store.join("Cookies")).unwrap();
+        std::fs::write(store.join("Cookies/Cookies.binarycookies"), b"cook").unwrap();
+        let stitch = home.profile_dir(p1).join("Stitch");
+        std::fs::create_dir_all(&stitch).unwrap();
+        std::fs::write(stitch.join("cookies"), b"sealed").unwrap();
+
+        assert_eq!(detect_webkit_migration(&home, Some(&webkit)), 0);
+        assert!(
+            home.settings
+                .get(WEBKIT_MIGRATION_COMPLETED, |v| v == Some("true"))
+        );
+
+        drop(home);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn detect_webkit_migration_finds_legacy_cookies_and_origins_until_completed() {
+        let (dir, home) = temp_home("upgrade");
+        let webkit = dir.join("webkit");
+        let (p1, _) = home.create_profile("Personal", None);
+        let (p2, _) = home.create_profile("Work", None);
+        let (p3, _) = home.create_profile("Empty", None);
+        let _ = p3;
+
+        // p1 has legacy Cookies.binarycookies
+        let store1 = webkit
+            .join("WebsiteDataStore")
+            .join(format_id(p1).to_ascii_lowercase());
+        std::fs::create_dir_all(store1.join("Cookies")).unwrap();
+        std::fs::write(store1.join("Cookies/Cookies.binarycookies"), b"cook").unwrap();
+
+        // p2 has legacy Origins/ (localStorage)
+        let store2 = webkit
+            .join("WebsiteDataStore")
+            .join(format_id(p2).to_ascii_lowercase());
+        std::fs::create_dir_all(store2.join("Origins")).unwrap();
+
+        // None webkit -> 0
+        assert_eq!(detect_webkit_migration(&home, None), 0);
+        // With webkit -> 2 profiles pending, completion flag still unset
+        assert_eq!(detect_webkit_migration(&home, Some(&webkit)), 2);
+        assert!(
+            home.settings
+                .get(WEBKIT_MIGRATION_COMPLETED, |v| v.is_none())
+        );
+
+        // Once marked complete, subsequent launch returns 0.
+        home.settings.set(WEBKIT_MIGRATION_COMPLETED, Some("true"));
+        assert_eq!(detect_webkit_migration(&home, Some(&webkit)), 0);
+
+        drop(home);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

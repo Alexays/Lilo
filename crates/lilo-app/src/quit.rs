@@ -111,6 +111,9 @@ impl App {
     /// Erases what sites keep in every profile, opened or not, if the settings ask for it. The pages are gone by then,
     /// so none writes again.
     pub(super) fn clear_on_quit(&self) -> super::Result<()> {
+        if self.profiles.migration_pending() || self.profiles.ephemeral_only() {
+            return Ok(());
+        }
         let home = &self.profiles.home;
         if !home
             .settings
@@ -123,8 +126,10 @@ impl App {
         let clearing = Arc::new(());
         for id in home.profiles() {
             let asked = self.profiles.load(id, false).and_then(|profile| {
+                let Some(web) = profile.web_handle() else {
+                    return Ok(());
+                };
                 let clearing = Arc::clone(&clearing);
-                let web = profile.web.handle();
                 Ok(web.clear_data(DataKinds::ALL, None, 0, move |_| drop(clearing))?)
             });
             result = result.and(asked);

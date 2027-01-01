@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Bienvenue dans Lilo.",
 			"agents": "Vos agents peuvent s'y connecter."
+		},
+		"migration": {
+			"title": "Transfert de vos données",
+			"subtitle": "{count, plural, one{Lilo est passé à son nouveau moteur et va transférer vos sessions connectées et vos données de sites en une seule étape.} other{Lilo est passé à son nouveau moteur et va transférer vos sessions connectées et vos données de sites pour vos # profils en une seule étape.}}",
+			"keychainTitle": "Autorisation unique du trousseau",
+			"keychainBody": "macOS va vous demander votre mot de passe une fois pour protéger vos cookies. Choisissez Toujours autoriser pour ne plus être sollicité.",
+			"localTitle": "Tout reste sur votre Mac",
+			"localBody": "Vos Espaces, onglets, favoris et votre historique sont déjà là. Rien ne quitte votre ordinateur.",
+			"skip": "Plus tard",
+			"running": "Transfert en cours...",
+			"retry": "Réessayer",
+			"continueWithoutCookies": "Continuer sans cookies",
+			"deniedTitle": "L'accès au trousseau a été refusé",
+			"deniedBody": "Lilo a besoin d'accéder au trousseau pour déverrouiller vos cookies. Cliquez sur Réessayer et choisissez Toujours autoriser, ou continuez cette session sans cookies enregistrés.",
+			"failedTitle": "Impossible de déverrouiller les cookies",
+			"failedBody": "Réessayez, ou continuez cette session sans cookies enregistrés."
 		}
 	},
 	"historyPage": {

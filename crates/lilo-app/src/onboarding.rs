@@ -1,6 +1,6 @@
 //! What Lilo says of itself at launch: the onboarding of an empty folder, the news of a version, and that the last run
 //! did not end well.
-use super::{Host, Result, Value, chrome, json};
+use super::{Host, Result, Value, chrome, json, profiles::MigrationError};
 use lilo_core::handler::app::AppCore;
 use lilo_store::settings::Settings;
 use std::cell::Cell;
@@ -79,8 +79,24 @@ impl Launch {
     }
 }
 
+/// Formats the `webkitMigrationResult` event for the chrome UI.
+fn migration_result(status: &str, error: Option<&str>) -> Vec<u8> {
+    let mut out = format!(r#"{{"event":"webkitMigrationResult","status":"{status}""#).into_bytes();
+    if let Some(error) = error {
+        out.extend_from_slice(br#","error":"#);
+        json::string(&mut out, error);
+    }
+    out.push(b'}');
+    out
+}
+
 /// Runs an onboarding command, and returns its reply.
-fn onboard(settings: &Settings, action: &str, payload: &Value<'_>) -> Option<Vec<u8>> {
+fn onboard(
+    settings: &Settings,
+    action: &str,
+    payload: &Value<'_>,
+    migration_profiles: usize,
+) -> Option<Vec<u8>> {
     match action {
         "setOnboardingStep" => {
             if let Some(step) = payload.get("step").and_then(Value::as_i64) {
@@ -97,8 +113,9 @@ fn onboard(settings: &Settings, action: &str, payload: &Value<'_>) -> Option<Vec
         _ => {
             let show = settings.get(COMPLETED, |done| done == Some("false"));
             let step: u32 = settings.get(STEP, |step| step?.parse().ok()).unwrap_or(0);
+            let migration = migration_profiles > 0;
             let mut out = format!(
-                r#"{{"event":"onboardingState","show":{show},"step":{step},"highRefreshDisplay":true,"usage":"#
+                r#"{{"event":"onboardingState","show":{show},"step":{step},"highRefreshDisplay":true,"webkitMigration":{migration},"webkitMigrationProfiles":{migration_profiles},"usage":"#
             )
             .into_bytes();
             settings.get("onboardingUsage", |usage| {
@@ -113,9 +130,36 @@ fn onboard(settings: &Settings, action: &str, payload: &Value<'_>) -> Option<Vec
 
 impl Host {
     pub(super) fn onboard(&self, action: &str, payload: &Value<'_>) {
-        if let Some(state) = onboard(&self.app.profiles.home.settings, action, payload) {
+        let profiles = &self.app.profiles;
+        let migration_profiles = if profiles.migration_pending() {
+            profiles.migration_profiles()
+        } else {
+            0
+        };
+        if let Some(state) = onboard(&profiles.home.settings, action, payload, migration_profiles) {
             chrome::send(self.id, &state);
         }
+    }
+
+    pub(super) fn webkit_migration(&self, action: &str) -> Result<()> {
+        let reply = match action {
+            "runWebkitMigration" => match self.app.profiles.run_webkit_migration() {
+                Ok(()) => {
+                    self.app.resume_after_migration()?;
+                    migration_result("done", None)
+                }
+                Err(MigrationError::Denied(err)) => migration_result("denied", Some(&err)),
+                Err(MigrationError::Other(err)) => migration_result("error", Some(&err)),
+            },
+            "skipWebkitMigration" => {
+                self.app.profiles.skip_webkit_migration()?;
+                self.app.resume_after_migration()?;
+                migration_result("done", None)
+            }
+            _ => return Ok(()),
+        };
+        chrome::broadcast(&reply);
+        Ok(())
     }
 
     pub(super) fn whats_new(&self, action: &str, payload: &Value<'_>) -> Result<()> {
@@ -160,11 +204,13 @@ mod tests {
         let settings = &home.settings;
         let run = |action, payload: &str| {
             let payload = json::parse(payload).unwrap();
-            let reply = onboard(settings, action, &payload)?;
+            let reply = onboard(settings, action, &payload, 0)?;
             let state = json::parse(&reply).unwrap().into_owned();
             let get = |key| state.get(key).cloned().unwrap();
             assert_eq!(get("event").as_str(), Some("onboardingState"));
             assert_eq!(get("usage").as_str(), Some("browse"));
+            assert!(!get("webkitMigration").truthy());
+            assert_eq!(get("webkitMigrationProfiles").as_i64(), Some(0));
             Some((get("show").truthy(), get("step").as_i64().unwrap()))
         };
         let state = || run("getOnboardingState", "{}").unwrap();
@@ -178,15 +224,30 @@ mod tests {
         settings.set(INVITED, None);
         run("dismissDefaultBrowserInvite", "{}");
         settings.set("onboardingUsage", Some("agents"));
-        let state = onboard(settings, "getOnboardingState", &Value::Null).unwrap();
-        assert!(
-            String::from_utf8(state)
-                .unwrap()
-                .contains(r#""usage":"agents""#)
-        );
+        let state = onboard(settings, "getOnboardingState", &Value::Null, 2).unwrap();
+        let text = String::from_utf8(state).unwrap();
+        assert!(text.contains(r#""usage":"agents""#));
+        assert!(text.contains(r#""webkitMigration":true,"webkitMigrationProfiles":2"#));
         assert!(settings.get(INVITED, |invited| invited == Some("true")));
         drop(home);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn webkit_migration_commands_and_results_serialize_cleanly() {
+        // Covers runWebkitMigration, skipWebkitMigration, and webkitMigrationResult.
+        let done = String::from_utf8(migration_result("done", None)).unwrap();
+        assert_eq!(done, r#"{"event":"webkitMigrationResult","status":"done"}"#);
+        let denied = String::from_utf8(migration_result("denied", Some("User canceled"))).unwrap();
+        assert_eq!(
+            denied,
+            r#"{"event":"webkitMigrationResult","status":"denied","error":"User canceled"}"#
+        );
+        let failed = String::from_utf8(migration_result("error", Some("disk full"))).unwrap();
+        assert_eq!(
+            failed,
+            r#"{"event":"webkitMigrationResult","status":"error","error":"disk full"}"#
+        );
     }
 
     #[test]

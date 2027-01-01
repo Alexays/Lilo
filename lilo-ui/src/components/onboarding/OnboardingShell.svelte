@@ -3,6 +3,7 @@
   import { fade } from "svelte/transition";
   import OnboardingIntro from "./OnboardingIntro.svelte";
   import OnboardingImport from "./OnboardingImport.svelte";
+  import OnboardingMigration from "./OnboardingMigration.svelte";
   import OnboardingYourLilo from "./OnboardingYourLilo.svelte";
   import OnboardingUsage from "./OnboardingUsage.svelte";
   import OnboardingAgents from "./OnboardingAgents.svelte";
@@ -16,15 +17,19 @@
   import {
     collapseOnboarding, expandOnboarding, finishOnboarding, getOnboarding, noteExternalNavigation,
   } from "../../stores/onboarding.svelte";
+  import { getMigrationState, skipWebkitMigration } from "../../stores/webkitMigration.svelte";
 
   const onboarding = getOnboarding();
+  const migration = getMigrationState();
+  const isMigration = $derived(onboarding.mode === "migration");
   const steps = $derived(onboardingSteps(onboarding.usage));
   const step = $derived(steps[onboarding.step]);
   // One dot per question on the sheet: the welcome is the window, the arrival a toast.
   const screens = $derived(steps.slice(1, -1));
   const agentsWelcome = $derived(onboarding.usage !== "browse" && getSetting("agentControlEnabled", "false") === "true");
   const arrivalText = $derived([t("onboarding.arrival.title"), agentsWelcome ? t("onboarding.arrival.agents") : ""].filter(Boolean).join(" "));
-  const title = $derived(step === "intro" ? t("onboarding.intro.headline")
+  const title = $derived(isMigration ? t("onboarding.migration.title")
+    : step === "intro" ? t("onboarding.intro.headline")
     : onboarding.mode === "passwords" ? t("onboarding.passwords.title") : t(`onboarding.${step}.title`));
 
   // A tab gaining a new real URL during the intro means a link came from another app. Only URL
@@ -47,20 +52,22 @@
   });
 
   function later(): void {
-    if (onboarding.mode === "full") collapseOnboarding();
+    if (isMigration) {
+      if (!migration.running) skipWebkitMigration();
+    } else if (onboarding.mode === "full") collapseOnboarding();
     else finishOnboarding();
   }
 
   // Escape does what the close button does, unless a surface above (the command bar) took the key. Return runs the
   // primary button from anywhere but a control that answers it itself.
   function handleWindowKeydown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || !onboarding.visible || onboarding.collapsed || step === "intro" || step === "arrival") return;
+    if (event.defaultPrevented || !onboarding.visible || onboarding.collapsed || (!isMigration && (step === "intro" || step === "arrival"))) return;
     if (event.key === "Escape") {
       event.preventDefault();
       later();
-    } else if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    } else if (event.key === "Enter" && !event.ctrlKey && !event.altKey && !event.shiftKey && (!event.metaKey || isMigration)) {
       const target = event.target as Element | null;
-      if (!target?.closest(".onb") || target.closest("button:not([role=radio]), input, textarea, select, a, label")) return;
+      if (!event.metaKey && (!target?.closest(".onb") || target.closest("button:not([role=radio]), input, textarea, select, a, label"))) return;
       const primary = document.querySelector<HTMLButtonElement>(".onb .ob-foot .ob-btn.primary:not([disabled])");
       if (!primary) return;
       event.preventDefault();
@@ -85,7 +92,7 @@
 
   // The arrival shows a toast and a tip, which nothing focuses: it is spoken, and closes on its own.
   $effect(() => {
-    if (step !== "arrival") return;
+    if (isMigration || step !== "arrival") return;
     announce(untrack(() => arrivalText));
     const timer = setTimeout(finishOnboarding, 6000);
     return () => clearTimeout(timer);
@@ -95,7 +102,16 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 {#if onboarding.visible}
-  {#if step === "arrival"}
+  {#if isMigration}
+    <div class="onb backdrop" role="dialog" aria-modal="true" aria-label={title} onclickcapture={ignoreRepeatClick}>
+      <div class="sheet">
+        <div class="top"></div>
+        <div class="screen" in:fade={{ duration: prefersReducedMotion() ? 150 : 200 }} {@attach keepFocusInScreen}>
+          <OnboardingMigration />
+        </div>
+      </div>
+    </div>
+  {:else if step === "arrival"}
     <div class="tip" role="note">
       <span class="tip-dot" aria-hidden="true"></span>
       <span>{t("onboarding.tips.search")}</span>

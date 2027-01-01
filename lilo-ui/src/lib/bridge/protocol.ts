@@ -995,6 +995,8 @@ export interface BridgeCommandPayloadMap {
 	setOnboardingStep: { step: number };
 	completeOnboarding: EmptyPayload;
 	dismissDefaultBrowserInvite: EmptyPayload;
+	runWebkitMigration: EmptyPayload;
+	skipWebkitMigration: EmptyPayload;
 
 	getProcessSnapshot: EmptyPayload;
 	focusProcessTab: { tabId: string; spaceId: string };
@@ -1128,7 +1130,8 @@ export interface BridgeEventPayloadMap {
 	importSourcesLoaded: { sources: ImportSourceInfo[] };
 	importProgress: ImportProgress;
 	importFinished: { summary: ImportSummaryItem[] };
-	onboardingState: { show: boolean; step: number; usage: string; highRefreshDisplay: boolean };
+	onboardingState: { show: boolean; step: number; usage: string; highRefreshDisplay: boolean; webkitMigration?: boolean; webkitMigrationProfiles?: number };
+	webkitMigrationResult: { status: "done" | "denied" | "error"; error?: string };
 	appIconsLoaded: { icons: { id: string; dataURL: string; seasonalDataURL?: string }[] };
 	// A space's persisted tab state was unreadable at restore: it was quarantined and the space
 	// restored empty. The banner names the space so the user knows what degraded.

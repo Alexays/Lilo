@@ -289,7 +289,9 @@
         // Revealed in the frame itself, after the onboarding state sent with the initial state: under
         // the intro, the onboarding shell reveals the chrome once the intro is mounted.
         const onboarding = getOnboarding();
-        if (!onboarding.visible || onboarding.step !== 0) document.documentElement.removeAttribute("data-booting");
+        if (!onboarding.visible || onboarding.mode !== "full" || onboarding.step !== 0) {
+          document.documentElement.removeAttribute("data-booting");
+        }
         chromeActions.markVisualReady(performance.timeOrigin + performance.now());
       });
       // Reveal deferred chrome (overlays/modals) in the same turn the skeleton becomes visible:

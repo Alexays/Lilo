@@ -64,6 +64,8 @@ pub(super) struct App {
     pub lists: filters::Lists,
     /// The last used comes last.
     windows: RefCell<Vec<Rc<Host>>>,
+    /// Saved windows waiting behind one-time WebKit → Stitch migration.
+    deferred_windows: RefCell<Vec<(u64, app::Window)>>,
     pub littles: RefCell<Vec<Rc<Little>>>,
     /// Whether a window painted its interface, which work that can wait lets go first.
     pub started: Cell<bool>,
@@ -147,6 +149,7 @@ impl App {
             addons: addons::Shared::default(),
             lists: filters::Lists::default(),
             windows: RefCell::default(),
+            deferred_windows: RefCell::default(),
             littles: RefCell::default(),
             started: Cell::default(),
             closed: Cell::default(),
@@ -198,15 +201,44 @@ impl App {
         app.follow_agents().unwrap_or_else(Host::alert);
         app.follow_conversations();
         if saved.len() > 0 {
-            // The first window is on screen before the others start.
-            let weak = Rc::downgrade(&app);
-            WindowApp::after(Duration::ZERO, move || {
-                if let Some(app) = weak.upgrade().filter(|app| !app.closed.get()) {
-                    app.reopen(saved).unwrap_or_else(Host::alert);
-                }
-            })?;
+            if app.profiles.migration_pending() {
+                *app.deferred_windows.borrow_mut() = saved.collect();
+            } else {
+                // The first window is on screen before the others start.
+                let weak = Rc::downgrade(&app);
+                WindowApp::after(Duration::ZERO, move || {
+                    if let Some(app) = weak.upgrade().filter(|app| !app.closed.get()) {
+                        app.reopen(saved).unwrap_or_else(Host::alert);
+                    }
+                })?;
+            }
         }
         Ok(app)
+    }
+
+    /// Resumes web sessions, extensions, filter lists, and secondary windows once WebKit migration finishes or is skipped.
+    pub(super) fn resume_after_migration(self: &Rc<Self>) -> Result<()> {
+        if self.started.get() {
+            let shown: Vec<_> = self.windows().into_iter().map(|w| w.profile()).collect();
+            for profile in &shown {
+                self.profiles.sync_addons(profile, true);
+                self.index_bookmarks(profile.core.profile_id());
+            }
+            self.recheck_extension_updates()?;
+        }
+        if self.lists.kept.get() {
+            self.keep_lists()?;
+        }
+        let deferred = self.deferred_windows.take();
+        if !deferred.is_empty() {
+            self.reopen(deferred.into_iter())?;
+        }
+        for window in self.windows() {
+            window.list_addons();
+            window.show()?;
+            window.soon(Host::warm_origins)?;
+        }
+        self.settle()
     }
 
     fn reopening(window: &app::Window) -> Opening {

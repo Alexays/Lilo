@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Boas-vindas ao Lilo.",
 			"agents": "Seus agentes podem se conectar a ele."
+		},
+		"migration": {
+			"title": "Trazendo seus dados",
+			"subtitle": "{count, plural, one{O Lilo foi atualizado para o novo motor e vai trazer suas sessões conectadas e dados de sites em uma única etapa.} other{O Lilo foi atualizado para o novo motor e vai trazer suas sessões conectadas e dados de sites dos seus # perfis em uma única etapa.}}",
+			"keychainTitle": "Permissão única das Chaves",
+			"keychainBody": "O macOS pedirá sua senha uma vez para proteger seus cookies. Escolha Permitir Sempre para não ser perguntado novamente.",
+			"localTitle": "Tudo fica no seu Mac",
+			"localBody": "Seus Espaços, abas, favoritos e histórico já estão aqui. Nada sai do seu computador.",
+			"skip": "Pular por agora",
+			"running": "Transferindo dados...",
+			"retry": "Tentar novamente",
+			"continueWithoutCookies": "Continuar sem cookies",
+			"deniedTitle": "O acesso às Chaves não foi concedido",
+			"deniedBody": "O Lilo precisa de permissão nas Chaves para desbloquear seus cookies. Clique em Tentar novamente e escolha Permitir Sempre, ou continue esta sessão sem cookies salvos.",
+			"failedTitle": "Não foi possível desbloquear os cookies",
+			"failedBody": "Tente novamente ou continue esta sessão sem cookies salvos."
 		}
 	},
 	"historyPage": {

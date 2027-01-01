@@ -111,7 +111,9 @@ impl App {
         }
         let store = catalog.store.clone();
         drop(catalog);
-        let session = profile.web.handle();
+        let Some(session) = profile.web_handle() else {
+            return;
+        };
         let package = Package::new(id);
         thread::spawn(move || {
             let staged = store.join(format!(".new-{}", package.id));

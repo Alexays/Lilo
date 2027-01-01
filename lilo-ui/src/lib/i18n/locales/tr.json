@@ -1874,6 +1874,22 @@
 		"arrival": {
 			"title": "Lilo'ya hoş geldiniz.",
 			"agents": "Ajanlarınız bağlanabilir."
+		},
+		"migration": {
+			"title": "Verileriniz aktarılıyor",
+			"subtitle": "{count, plural, one{Lilo yeni motoruna güncellendi ve açık oturumlarınız ile site verilerinizi tek adımda aktaracak.} other{Lilo yeni motoruna güncellendi ve # profilinizdeki açık oturumlar ile site verilerini tek adımda aktaracak.}}",
+			"keychainTitle": "Tek seferlik Anahtar Zinciri izni",
+			"keychainBody": "macOS çerezlerinizi korumak için parolanızı bir kez soracak. Tekrar sorulmaması için Her Zaman İzin Ver'i seçin.",
+			"localTitle": "Her şey Mac'inizde kalır",
+			"localBody": "Alanlarınız, sekmeleriniz, yer imleriniz ve geçmişiniz zaten burada. Hiçbir veri bilgisayarınızdan çıkmaz.",
+			"skip": "Şimdilik Atla",
+			"running": "Veriler Aktarılıyor...",
+			"retry": "Yeniden Dene",
+			"continueWithoutCookies": "Çerezler Olmadan Devam Et",
+			"deniedTitle": "Anahtar Zinciri erişimi verilmedi",
+			"deniedBody": "Lilo'nun çerez deponuzun kilidini açması için Anahtar Zinciri izni gerekir. Yeniden Dene'ye tıklayıp Her Zaman İzin Ver'i seçin veya bu oturuma kayıtlı çerezler olmadan devam edin.",
+			"failedTitle": "Çerez deposunun kilidi açılamadı",
+			"failedBody": "Yeniden deneyin veya bu oturuma kayıtlı çerezler olmadan devam edin."
 		}
 	},
 	"historyPage": {

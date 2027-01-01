@@ -291,6 +291,8 @@ export const onboardingActions = {
 	load: emitEmpty("getOnboardingState"),
 	setStep: (step: number): void => emit("setOnboardingStep", { step }),
 	complete: emitEmpty("completeOnboarding"),
+	runWebkitMigration: emitEmpty("runWebkitMigration"),
+	skipWebkitMigration: emitEmpty("skipWebkitMigration"),
 };
 
 export const processManagerActions = {
