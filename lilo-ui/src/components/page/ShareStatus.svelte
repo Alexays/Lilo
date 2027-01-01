@@ -53,10 +53,6 @@
     box-shadow: inset 0 0 0 2px var(--accent-ring);
   }
 
-  .share-status.sidebar-hidden {
-    left: var(--chrome-content-left-hidden);
-  }
-
   .capsule {
     display: flex;
     align-items: center;

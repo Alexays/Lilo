@@ -1042,7 +1042,7 @@ impl Tabs {
             space.history.retain(|tab| open_in(&self.nodes, id, *tab));
         }
         self.active
-            .retain(|&(_, space), tab| tab.is_none_or(|id| open_in(&self.nodes, space, id)));
+            .retain(|&(_, space), tab| tab.is_some_and(|id| open_in(&self.nodes, space, id)));
     }
 
     // MARK: - Reads
@@ -1059,7 +1059,8 @@ impl Tabs {
         self.nodes.get(&id)
     }
 
-    /// The tab `window` shows in `space`: its own choice, or the space's last activated open tab.
+    /// The tab `window` shows in `space`: its own choice, or the space's last activated open
+    /// unlocked tab, else the first open unlocked tab in sidebar order.
     pub fn active(&self, window: u64, space: Id) -> Option<Id> {
         match self.active.get(&(window, space)) {
             Some(tab) => *tab,
@@ -1067,29 +1068,47 @@ impl Tabs {
         }
     }
 
-    /// The last activated open tab, one no other window selects if there is one, and never `except`.
+    /// The last activated open unlocked tab, else the first one in sidebar order: each time one no other window selects
+    /// if there is one, and never `except`.
     fn last_open(&self, window: u64, space: Id, except: Option<Id>) -> Option<Id> {
-        let history = self.space(space)?.history().copied();
-        let mut open = history.filter(|&id| Some(id) != except && open_in(&self.nodes, space, id));
         let elsewhere = |id| {
             self.shown().any(|(other, shown)| {
                 let selected = self.active.get(&(other, shown)).copied().flatten();
                 other != window && shown == space && selected == Some(id)
             })
         };
-        let first = open.next()?;
-        if !elsewhere(first) {
-            return Some(first);
-        }
-        open.find(|&id| !elsewhere(id)).or(Some(first))
+        let pick = |mut tabs: &mut dyn Iterator<Item = Id>| {
+            let first = tabs.next()?;
+            if !elsewhere(first) {
+                return Some(first);
+            }
+            Iterator::find(&mut tabs, |&id| !elsewhere(id)).or(Some(first))
+        };
+        let history = self.space(space)?.history().copied();
+        pick(&mut history.filter(|&id| {
+            Some(id) != except && open_in(&self.nodes, space, id) && !self.locked(id)
+        }))
+        .or_else(|| {
+            let sidebar = self.open_tabs(space).into_iter();
+            pick(&mut sidebar.filter(|&id| Some(id) != except))
+        })
     }
 
     /// Records the space `window` shows, none when it closed: its sidebar hears what changes there.
+    /// Switching to a space clears a prior explicit `None` selection so any open unlocked tab shows.
     pub fn show(&mut self, window: u64, space: Option<Id>) {
         match space {
-            Some(space) => self.shown.insert(window, space),
-            None => self.shown.remove(&window),
-        };
+            Some(space) => {
+                if self.shown.insert(window, space) != Some(space)
+                    && self.active.get(&(window, space)) == Some(&None)
+                {
+                    self.active.remove(&(window, space));
+                }
+            }
+            None => {
+                self.shown.remove(&window);
+            }
+        }
     }
 
     pub fn shown_space(&self, window: u64) -> Option<Id> {
@@ -1274,7 +1293,7 @@ impl Tabs {
     fn open_tabs(&self, space: Id) -> Vec<Id> {
         let mut ids = Vec::new();
         self.walk(space, |id, node, _| {
-            if node.open_tab() {
+            if node.open_tab() && !self.locked(id) {
                 ids.push(id);
             }
         });
@@ -1882,8 +1901,21 @@ impl Tabs {
         }
     }
 
+    /// Drops `window`'s selection in `space` once no open unlocked tab remains there, rather than
+    /// pinning `None` (which would hide tabs arriving later).
+    fn clear_active(&mut self, window: u64, space: Id, at: i64) {
+        let left = self.active.remove(&(window, space)).flatten();
+        if let Some(left) = left
+            && let Some(node) = self.nodes.get_mut(&left)
+            && node.viewed_at.is_some()
+        {
+            node.viewed_at = Some(at);
+        }
+        self.changes.active.push((window, space, None));
+    }
+
     /// Moves each window showing what is no longer an open tab of its space to the most recently activated one left, else
-    /// the first in the sidebar.
+    /// the first open unlocked tab in the sidebar.
     fn reselect(&mut self, now: i64) {
         let stale: Vec<(u64, Id)> = self
             .active
@@ -1892,10 +1924,11 @@ impl Tabs {
             .map(|(&key, _)| key)
             .collect();
         for (window, space) in stale {
-            let next = self
-                .last_open(window, space, None)
-                .or_else(|| self.open_tabs(space).first().copied());
-            self.activate_raw(window, space, next, now);
+            if let Some(next) = self.last_open(window, space, None) {
+                self.activate_raw(window, space, Some(next), now);
+            } else {
+                self.clear_active(window, space, now);
+            }
         }
     }
 
@@ -2090,14 +2123,12 @@ impl Tabs {
         Ok(())
     }
 
-    /// Leaves `window` on another open tab than `id` when it is on it and there is one.
+    /// Leaves `window` on another open unlocked tab than `id` when it is on it and there is one.
     pub fn step_aside(&mut self, window: u64, space: Id, id: Id, now: i64) {
         if self.active(window, space) != Some(id) {
             return;
         }
-        let next = self
-            .last_open(window, space, Some(id))
-            .or_else(|| self.open_tabs(space).into_iter().find(|&tab| tab != id));
+        let next = self.last_open(window, space, Some(id));
         if next.is_some() {
             self.activate_raw(window, space, next, now);
         }

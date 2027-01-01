@@ -1480,6 +1480,11 @@
 		"lockedDescription": "Déverrouillez le dossier pour revenir à ses onglets.",
 		"usePassword": "Utiliser le mot de passe"
 	},
+	"emptySpace": {
+		"regionLabel": "Espace vide",
+		"hint": "Aucun onglet ouvert dans cet espace.",
+		"hintWithSaved": "Aucun onglet ouvert. Ouvrez un nouvel onglet ou choisissez un onglet enregistré."
+	},
 	"pageHang": {
 		"stuck": "Bloquée depuis {seconds} s",
 		"title": "{host} ne répond plus",

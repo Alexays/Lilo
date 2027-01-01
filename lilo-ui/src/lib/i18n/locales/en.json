@@ -1480,6 +1480,11 @@
 		"lockedDescription": "Unlock the folder to get back to its tabs.",
 		"usePassword": "Use password"
 	},
+	"emptySpace": {
+		"regionLabel": "Empty Space",
+		"hint": "No open tabs in this Space.",
+		"hintWithSaved": "No open tabs. Open a new tab or pick a saved tab."
+	},
 	"pageHang": {
 		"stuck": "Stuck for {seconds} s",
 		"title": "{host} isn't responding",

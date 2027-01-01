@@ -1480,6 +1480,11 @@
 		"lockedDescription": "Sekmelerine dönmek için klasörün kilidini açın.",
 		"usePassword": "Parola kullan"
 	},
+	"emptySpace": {
+		"regionLabel": "Boş alan",
+		"hint": "Bu alanda açık sekme yok.",
+		"hintWithSaved": "Açık sekme yok. Yeni bir sekme açın veya kayıtlı bir sekme seçin."
+	},
 	"pageHang": {
 		"stuck": "{seconds} sn'dir takılı",
 		"title": "{host} yanıt vermiyor",

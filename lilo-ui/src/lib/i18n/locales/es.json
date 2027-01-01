@@ -1480,6 +1480,11 @@
 		"lockedDescription": "Desbloquea la carpeta para volver a sus pestañas.",
 		"usePassword": "Usar contraseña"
 	},
+	"emptySpace": {
+		"regionLabel": "Espacio vacío",
+		"hint": "No hay pestañas abiertas en este Espacio.",
+		"hintWithSaved": "No hay pestañas abiertas. Abre una pestaña nueva o elige una guardada."
+	},
 	"pageHang": {
 		"stuck": "Bloqueada desde hace {seconds} s",
 		"title": "{host} no responde",

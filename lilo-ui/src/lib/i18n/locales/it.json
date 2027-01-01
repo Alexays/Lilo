@@ -1480,6 +1480,11 @@
 		"lockedDescription": "Sblocca la cartella per tornare alle sue schede.",
 		"usePassword": "Usa password"
 	},
+	"emptySpace": {
+		"regionLabel": "Spazio vuoto",
+		"hint": "Nessuna scheda aperta in questo spazio.",
+		"hintWithSaved": "Nessuna scheda aperta. Apri una nuova scheda o scegline una salvata."
+	},
 	"pageHang": {
 		"stuck": "Bloccata da {seconds} s",
 		"title": "{host} non risponde",

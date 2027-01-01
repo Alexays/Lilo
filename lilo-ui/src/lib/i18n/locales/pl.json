@@ -1480,6 +1480,11 @@
 		"lockedDescription": "Odblokuj folder, aby wrócić do jego kart.",
 		"usePassword": "Użyj hasła"
 	},
+	"emptySpace": {
+		"regionLabel": "Pusta przestrzeń",
+		"hint": "Brak otwartych kart w tej przestrzeni.",
+		"hintWithSaved": "Brak otwartych kart. Otwórz nową kartę lub wybierz zapisaną kartę."
+	},
 	"pageHang": {
 		"stuck": "Zawieszona od {seconds} s",
 		"title": "{host} nie odpowiada",

@@ -1480,6 +1480,11 @@
 		"lockedDescription": "解鎖資料夾以返回其中的分頁。",
 		"usePassword": "使用密碼"
 	},
+	"emptySpace": {
+		"regionLabel": "空白空間",
+		"hint": "此空間中沒有開啟的分頁。",
+		"hintWithSaved": "沒有開啟的分頁。新增分頁或選擇一個已儲存的分頁。"
+	},
 	"pageHang": {
 		"stuck": "已卡住 {seconds} 秒",
 		"title": "{host} 沒有回應",

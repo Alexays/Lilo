@@ -1,7 +1,6 @@
 <script lang="ts">
   import ExtensionSurface from "../extensions/ExtensionSurface.svelte";
   import Peek from "./Peek.svelte";
-  import SplitDivider from "./SplitDivider.svelte";
   import { t } from "../../lib/i18n/state.svelte";
   import { getTabDriver } from "../../stores/agents.svelte";
   import { getResponsiveMode } from "../../stores/responsiveMode.svelte";
@@ -37,10 +36,12 @@
       ></stitch-surface>
     </div>
   {/each}
-  {#each getDividers() as cut, i (cut.before + ":" + cut.after)}
-    <SplitDivider {cut} number={i + 1} />
-  {/each}
   {#if panes.length}
+    {#await import("./SplitDivider.svelte") then divider}
+      {#each getDividers() as cut, i (cut.before + ":" + cut.after)}
+        <divider.default {cut} number={i + 1} />
+      {/each}
+    {/await}
     {#await import("./SplitPaneHandle.svelte") then handle}
       {#each panes as pane (pane.tabId)}
         <handle.default {pane} title={tabDisplayTitle(getTabsById().get(pane.tabId)?.title ?? "")} />

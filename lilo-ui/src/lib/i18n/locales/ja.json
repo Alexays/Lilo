@@ -1480,6 +1480,11 @@
 		"lockedDescription": "フォルダのロックを解除してタブに戻れます。",
 		"usePassword": "パスワードを使用"
 	},
+	"emptySpace": {
+		"regionLabel": "空のスペース",
+		"hint": "このスペースには開いているタブがありません。",
+		"hintWithSaved": "開いているタブがありません。新規タブを開くか、保存済みのタブを選んでください。"
+	},
 	"pageHang": {
 		"stuck": "{seconds} 秒間応答なし",
 		"title": "{host}が応答していません",

@@ -400,6 +400,9 @@ html[data-tabs-hidden][data-address='page']:is([data-tab-position='left'], [data
   bottom: var(--chrome-content-bottom);
   border-radius: var(--chrome-overlay-boundary-radius);
 }
+.chrome-content-overlay-root.sidebar-hidden {
+  left: var(--chrome-content-left-hidden);
+}
 
 /* The sidebar's palette, for every surface that sits on the window frame: sidebar, strip, page toolbar. */
 .tabs-surface {

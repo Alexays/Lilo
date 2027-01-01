@@ -1,0 +1,3 @@
+kind: Fixed
+body: Keep an open tab selected when you switch spaces or close the selected tab, and show a clear empty state in a space with no open tab.
+time: 2027-01-01T20:05:22.862321+01:00

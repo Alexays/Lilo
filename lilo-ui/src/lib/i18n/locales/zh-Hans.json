@@ -1480,6 +1480,11 @@
 		"lockedDescription": "解锁文件夹以返回其中的标签页。",
 		"usePassword": "使用密码"
 	},
+	"emptySpace": {
+		"regionLabel": "空白空间",
+		"hint": "此空间中没有打开的标签页。",
+		"hintWithSaved": "没有打开的标签页。新建标签页或选择一个已保存的标签页。"
+	},
 	"pageHang": {
 		"stuck": "已卡住 {seconds} 秒",
 		"title": "{host} 无响应",

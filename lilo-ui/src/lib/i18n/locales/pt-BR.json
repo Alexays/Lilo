@@ -1480,6 +1480,11 @@
 		"lockedDescription": "Desbloqueie a pasta para voltar às suas abas.",
 		"usePassword": "Usar senha"
 	},
+	"emptySpace": {
+		"regionLabel": "Espaço vazio",
+		"hint": "Nenhuma aba aberta neste Espaço.",
+		"hintWithSaved": "Nenhuma aba aberta. Abra uma nova aba ou escolha uma aba salva."
+	},
 	"pageHang": {
 		"stuck": "Travada há {seconds} s",
 		"title": "{host} não está respondendo",

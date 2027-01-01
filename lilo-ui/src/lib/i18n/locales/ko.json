@@ -1480,6 +1480,11 @@
 		"lockedDescription": "폴더의 잠금을 해제하면 탭으로 돌아갈 수 있습니다.",
 		"usePassword": "암호 사용"
 	},
+	"emptySpace": {
+		"regionLabel": "빈 스페이스",
+		"hint": "이 스페이스에 열려 있는 탭이 없습니다.",
+		"hintWithSaved": "열려 있는 탭이 없습니다. 새 탭을 열거나 저장된 탭을 선택하세요."
+	},
 	"pageHang": {
 		"stuck": "{seconds}초째 멈춤",
 		"title": "{host} 응답 없음",

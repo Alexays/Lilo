@@ -1480,6 +1480,11 @@
 		"lockedDescription": "Ontgrendel de map om terug te gaan naar de tabbladen.",
 		"usePassword": "Gebruik wachtwoord"
 	},
+	"emptySpace": {
+		"regionLabel": "Lege ruimte",
+		"hint": "Geen open tabbladen in deze ruimte.",
+		"hintWithSaved": "Geen open tabbladen. Open een nieuw tabblad of kies een opgeslagen tabblad."
+	},
 	"pageHang": {
 		"stuck": "Vastgelopen sinds {seconds} s",
 		"title": "{host} reageert niet",

@@ -10,6 +10,7 @@
   import FindBar from "./page/FindBar.svelte";
   import HoldToQuit from "./page/HoldToQuit.svelte";
   import HoverLinkBar from "./page/HoverLinkBar.svelte";
+  import EmptySpaceState from "./page/EmptySpaceState.svelte";
   import ErrorPage from "./page/ErrorPage.svelte";
   import ContentPlaceholder from "./page/ContentPlaceholder.svelte";
   import PageHangCard from "./page/PageHangCard.svelte";
@@ -130,6 +131,7 @@
 <TabPreviewCard />
 <TabSwitcher />
 <SidebarLinkDrop />
+<EmptySpaceState />
 <ErrorPage />
 <ContentPlaceholder />
 <!-- Agent conversations load only once the setting is on and something shows them. -->
