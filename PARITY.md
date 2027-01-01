@@ -159,6 +159,7 @@ States: `done` names the test that covers it, `untested` is written without one,
 | permissionResponse | done | crates/lilo-app/tests/restore/checkpoint/snapshot/permissions.rs |
 | preloadTopHit | done | crates/lilo-app/tests/support/pages.rs |
 | prepareSpaceSwitch | done | crates/lilo-app/tests/support/pages.rs |
+| prepareTab | untested |  |
 | previewAgentClient | done | crates/lilo-app/tests/support/control.rs |
 | previewConversationArtifact | done | crates/lilo-app/tests/support/agents.rs |
 | quickLookDownload | done | crates/lilo-app/tests/support/files.rs |
